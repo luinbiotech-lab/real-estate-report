@@ -81,4 +81,11 @@ const spoken = page.slice(page.indexOf('const spokenSummary'), page.indexOf('};'
 const unverifiedLine = spoken.split('\n').find((line) => line.includes("rateStatus === 'unverified'"));
 expect(Boolean(unverifiedLine) && !unverifiedLine.includes('won('), '원문 대조 전 금액을 음성으로 읽으면 안 됩니다.');
 
+// 2026-11-30: 운영 Permissions-Policy가 microphone=()이면 /ask 음성 입력이 운영에서 막힘. 같은 출처(self)만 허용, 카메라는 계속 차단.
+for (const file of ['vercel.json', 'server/frontend.mjs']) {
+  const source = readFileSync(file, 'utf8');
+  expect(source.includes('camera=(), microphone=(self)'), `${file}: Permissions-Policy는 camera=(), microphone=(self) 이어야 합니다.`);
+  expect(!/microphone=\*/.test(source), `${file}: 마이크를 모든 출처에 열면 안 됩니다.`);
+}
+
 console.log(`Advisor calculators validation: PASS (${checks} checks)`);
