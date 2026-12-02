@@ -225,7 +225,7 @@ try {
         if (entry.id === 7 && !squash(raw).includes(squash('M 010 9953 1270'))) problems.push(`상세 7(PDF ${index + 2}쪽)에 연락처 띠 없음`);
       });
       const closing = pdfPageText(reportPath, plan.length + 2);
-      // 2026-11-16 font lock: "DAON" (Tinos) and "소개" (Noto Sans KR) are two fonts on one line, and pdftotext's layout
+      // 2026-11-16 font lock: "DA:ON" (Tinos; "DAON" before 2026-12-02) and "소개" (Noto Sans KR) are two fonts on one line, and pdftotext's layout
       // mode may emit them as separate blocks. Accept the joined phrase or both words on the closing page (raw order).
       const closingRaw = squash(execFileSync('pdftotext', ['-enc', 'UTF-8', '-raw', '-f', String(plan.length + 2), '-l', String(plan.length + 2), reportPath, '-'], { encoding: 'utf8' }));
       if (!squash(closing).includes(squash('DA:ON 소개')) && !closingRaw.includes(squash('DA:ON 소개'))) problems.push('마지막 쪽에 DA:ON 소개 없음');
