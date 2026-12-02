@@ -26,3 +26,14 @@
 .daon-one-page-master .d1-facts-grid{grid-auto-rows:auto;align-content:stretch}
 .daon-one-page-master .d1-fact{min-height:5.4mm}
 .daon-one-page-master .d1-fact>span.d1-fact-value{font-size:9.4px;line-height:1.18;padding-top:.5mm;padding-bottom:.5mm}
+/* 7P DRAFT 2026-12-02 */
+.daon-detail-master .dd-basis-list>div>b{color:#073963}
+.daon-detail-master .dd-card-meta{display:block;margin-top:1.4mm;padding-top:1.2mm;border-top:.2mm dashed #d9cdb5;font-size:7.6px;font-weight:700;color:#8f5d1d;letter-spacing:-.1px}
+.daon-detail-master .dd-analysis-first{margin-bottom:2.4mm;border-left:1.2mm solid #b47a25}
+.daon-detail-master .dd-roadmap-flow{position:relative}
+.daon-detail-master .dd-roadmap-flow>article{position:relative}
+.daon-detail-master .dd-roadmap-flow>article:not(:last-child):after{content:"→";position:absolute;right:-3.4mm;top:50%;transform:translateY(-50%);z-index:2;width:5mm;height:5mm;border-radius:50%;background:#b47a25;color:#fff;font-size:9px;font-weight:900;display:grid;place-items:center}
+.daon-detail-master .dd-contact-band{background:#032f56}
+.daon-detail-master .dd-contact-band b{color:#f3cd81}
+.daon-detail-master .dd-basis-list>div{grid-template-columns:10mm 30mm 1fr;min-height:13mm;align-items:center}
+.daon-detail-master .dd-basis-list>div>p{white-space:normal;overflow:visible;text-overflow:clip;display:block;-webkit-line-clamp:unset;line-height:1.4;word-break:keep-all;font-size:10.4px}

@@ -107,10 +107,10 @@ function NumberedPoint({ index, title, copy, icon }: { index: number; title: str
   return <article className="dd-number-card"><span>{String(index).padStart(2, '0')}</span><div><b>{title}</b><p>{copy}</p></div>{icon && <Icon name={icon} className="dd-icon dd-number-icon" />}</article>;
 }
 
-function GoldCard({ title, copy, wide = false, icon, photo, index }: { title: string; copy: string; wide?: boolean; icon?: DetailIconName; photo?: string | null; index?: number }) {
+function GoldCard({ title, copy, wide = false, icon, photo, index, meta }: { title: string; copy: string; wide?: boolean; icon?: DetailIconName; photo?: string | null; index?: number; meta?: string }) {
   if (!copy) return null;
   if (photo) return <article className="dd-gold-card photo-card"><figure className="dd-image"><img src={photo} alt={title} /></figure><div className="dd-photo-card-copy"><b>{index !== undefined && <span className="dd-badge">{String(index).padStart(2, '0')}</span>}{title}</b><p>{copy}</p></div></article>;
-  return <article className={`dd-gold-card${icon ? ' with-icon' : ''}`} style={wide ? { gridColumn: '1 / -1' } : undefined}>{icon ? <span className="dd-icon-badge"><Icon name={icon} /></span> : <span>●</span>}<div><b>{title}</b><p>{copy}</p></div></article>;
+  return <article className={`dd-gold-card${icon ? ' with-icon' : ''}`} style={wide ? { gridColumn: '1 / -1' } : undefined}>{icon ? <span className="dd-icon-badge"><Icon name={icon} /></span> : <span>●</span>}<div><b>{title}</b><p>{copy}</p>{meta && <small className="dd-card-meta">{meta}</small>}</div></article>;
 }
 
 function Insight({ title, copy, icon, compact = false, kicker }: { title: string; copy?: string; icon: DetailIconName; compact?: boolean; kicker?: string }) {
@@ -233,6 +233,14 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
   const estimateBasis = priceEstimate?.state === 'estimated' ? (priceEstimate.deals ?? []).map((deal) => deal.landPricePerPyeong).filter((value) => Number.isFinite(value) && value > 0).sort((a, b) => a - b) : [];
   // The API keeps only the 8 most recent deals; the estimate itself uses comparableCount deals. Never print 8 as the basis count.
   const estimateBasisCount = priceEstimate?.state === 'estimated' ? Math.max(priceEstimate.comparableCount ?? 0, estimateBasis.length) : 0;
+  // DRAFT 2026-12-02: page-1 points grouped by where each line comes from (label = source field, never inferred from text).
+  const firstOf = (item: ReportValue<string>) => splitLines(item, 1)[0] || '';
+  const p1Basis = ([
+    ['입지', firstOf(model.location.locationAnalysis) || display(model.land.roadCondition), 'pin'],
+    ['사용성', firstOf(model.investment.recommendedUse), 'building'],
+    ['확장성', firstOf(model.investment.developmentPlan), 'chart'],
+    ['검증', joinPresent(' · ', display(model.land.zoning), display(model.building.completionDate) && `사용승인 ${display(model.building.completionDate)}`, '건축물대장·토지이용계획 기준, 계약 전 재확인'), 'search'],
+  ] as Array<[string, string, DetailIconName]>).filter(([, text]) => has(text));
   const occupancyParking = joinPresent(' · ', display(model.pricing.occupancyStatus), parkingField && `현장 주차 ${parkingField}${parkingFieldNote}`);
 
   return <div className="daon-detail-master" data-template-id={DAON_DETAIL_MASTER_TEMPLATE_ID} data-template-version={DAON_DETAIL_MASTER_TEMPLATE_VERSION}>
@@ -245,8 +253,10 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
           <NumberedPoint index={2} title={'도로·접근 조건'} copy={display(model.land.roadCondition)} />
         </div>
       </div>
-      {points.length > 0 && <SectionBar right="KEY INVESTMENT POINTS">매입 검토 포인트</SectionBar>}
-      {points.length > 0 && <div className={`dd-key-list${points.slice(0, 4).some((point) => splitLabel(point).label) ? ' has-labels' : ''}`}>{points.slice(0, 4).map((point, i) => { const { label, text } = splitLabel(point); return <div key={i} className={label ? '' : 'no-label'}><span>{i + 1}</span>{label ? <b><Icon name={KEY_ICONS[i] || 'pin'} />{label}</b> : <b className="dd-label-empty" />}<p>{text}</p></div>; })}</div>}
+      {p1Basis.length >= 3 && <SectionBar right="KEY INVESTMENT POINTS">매입 검토 포인트</SectionBar>}
+      {p1Basis.length >= 3 && <div className="dd-key-list has-labels dd-basis-list">{p1Basis.map(([label, text, icon], i) => <div key={label}><span>{i + 1}</span><b><Icon name={icon} />{label}</b><p>{text}</p></div>)}</div>}
+      {p1Basis.length < 3 && points.length > 0 && <SectionBar right="KEY INVESTMENT POINTS">매입 검토 포인트</SectionBar>}
+      {p1Basis.length < 3 && points.length > 0 && <div className={`dd-key-list${points.slice(0, 4).some((point) => splitLabel(point).label) ? ' has-labels' : ''}`}>{points.slice(0, 4).map((point, i) => { const { label, text } = splitLabel(point); return <div key={i} className={label ? '' : 'no-label'}><span>{i + 1}</span>{label ? <b><Icon name={KEY_ICONS[i] || 'pin'} />{label}</b> : <b className="dd-label-empty" />}<p>{text}</p></div>; })}</div>}
       <Insight icon="building" title="매입의 핵심은 “건물” 하나가 아니라 선택지입니다." copy={display(model.investment.overallOpinion, '현재 활용, 리포지셔닝, 장기 보유가치를 함께 검토할 수 있도록 자료를 확정합니다.')} />
     </Page>
 
@@ -280,6 +290,7 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
         <SectionBar right="PRICE LAYERS">가격 4단계</SectionBar>
         <div className="dd-price-layers" data-testid="dd-price-layers" style={{ gridTemplateColumns: equalColumns(priceCells.length) }}>{priceCells.map((cell) => <div key={cell.key} data-price-layer={cell.key} data-price-unit={cell.unit} data-long={cell.value.length > 13 ? 'true' : undefined}><small>{cell.label}</small><strong>{cell.value}</strong><span>{cell.sub}</span><em>{cell.badge}</em></div>)}</div>
         {(askingLine || multipleLine || brokerRationale) && <p className="dd-price-layers-note">{joinPresent(' ', askingLine, multipleLine, brokerRationale && `중개사 확정 근거: ${brokerRationale}`)}</p>}
+        <div className="dd-analysis-box dd-analysis-first"><b>해석</b><p>{display(model.investment.overallOpinion, '단순 평균으로 적정가격을 확정하지 않고, 입지·규모·도로조건·건물상태를 함께 검토합니다.')}</p></div>
       </> : <>
         <SectionBar>가격 포지션</SectionBar>
         <div className="dd-price-position"><div><small>본건 토지 평당</small><strong>{display(model.pricing.landUnitPrice)}</strong></div><div><b>가격을 설득하는 핵심은 “평균보다 싸다”가 아닙니다.</b><p>도로조건, 명도·실사용 가능성, 기존 건물의 활용성과 같은 개별 조건을 확인된 비교사례와 함께 설명합니다.</p></div></div>
@@ -298,14 +309,14 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
         {comparableMismatch.length > 0 && <p className="dd-estimate-basis">* 원문 평당가가 거래금액÷대지면적과 0.5% 넘게 달라 계산값으로 표시했습니다(원문 표기: {comparableMismatch.map((row) => `${row.label} 원문 ${formatCompactWon(row.landUnitPrice)}`).join(', ')}).</p>}
         {comparables.length > 0 && estimateBasis.length > 0 && <p className="dd-estimate-basis">※ 위 막대는 중개사가 선정한 사례입니다. 「주변 실거래 토지 단가」·「거래가능가격 추정」은 별도의 공개 실거래 후보 {estimateBasisCount}건({estimateScopeLabel(priceEstimate)}·최근 6개월)으로 산출했습니다. {estimateBasis.length < estimateBasisCount ? `그중 최근 ${estimateBasis.length}건 평당가` : '산출 근거 평당가'}(낮은 순): {estimateBasis.map((value) => formatEok(value)).join(' · ')}</p>}
       </>}
-      <div className="dd-analysis-box"><b>해석</b><p>{display(model.investment.overallOpinion, '단순 평균으로 적정가격을 확정하지 않고, 입지·규모·도로조건·건물상태를 함께 검토합니다.')}</p></div>
+      {priceCells.length <= 1 && <div className="dd-analysis-box"><b>해석</b><p>{display(model.investment.overallOpinion, '단순 평균으로 적정가격을 확정하지 않고, 입지·규모·도로조건·건물상태를 함께 검토합니다.')}</p></div>}
       <SectionBar>가격을 매입 논리로 바꾸는 세 가지 포인트</SectionBar>
       <div className={`dd-reason-three${imageAt(0) ? ' with-photos' : ''}`} style={{ gridTemplateColumns: equalColumns(p4ReasonCount) }}><GoldCard photo={imageAt(0)} index={1} icon="chart" title="총액과 규모의 균형" copy={display(model.land.landAreaPyeong) ? `${display(model.land.landAreaPyeong)} 토지와 기존 건물을 함께 확보하는 구조를 검토합니다.` : '토지와 기존 건물을 함께 확보하는 구조를 검토합니다.'} /><GoldCard photo={imageAt(1)} index={2} icon="pin" title="입지 프리미엄의 근거" copy={display(model.land.roadCondition)} /><GoldCard photo={imageAt(2)} index={3} icon="search" title="리스크의 투명성" copy={risks[0] || '공적자료·현장·권리관계를 확인해 가격 리스크를 투명하게 제시합니다.'} /></div>
     </Page>}
 
     {shows(5) && <Page page={5} number={pageNumber(5)} eyebrow="VALUE CREATION SCENARIOS" title="가치 확장 시나리오" en="VALUE CREATION SCENARIOS" source="활용 제안은 인허가·구조·소방·주차 등 별도 검토가 필요합니다" subtitle="매입 후 바로 실행할 수 있는 세 가지 방향" snapshot={snapshot} model={model}>
       <SectionBar right="VALUE CREATION ROADMAP">가치 확장 로드맵</SectionBar>
-      <div className="dd-roadmap" style={{ gridTemplateColumns: equalColumns(p5RoadmapCount) }}><NumberedPoint icon="building" index={1} title="즉시 사용" copy={display(model.pricing.occupancyStatus)} /><NumberedPoint icon="chart" index={2} title="리포지셔닝" copy={display(model.investment.features, '파사드·동선·공간 재구성 검토')} /><NumberedPoint icon="edit" index={3} title="중장기 검토" copy={display(model.investment.developmentPlan, '리노베이션 또는 신축 여부 검토')} /></div>
+      <div className="dd-roadmap dd-roadmap-flow" style={{ gridTemplateColumns: equalColumns(p5RoadmapCount) }}><NumberedPoint icon="building" index={1} title="즉시 사용" copy={display(model.pricing.occupancyStatus)} /><NumberedPoint icon="chart" index={2} title="재구성" copy={display(model.investment.features, '파사드·동선·공간 재구성 검토')} /><NumberedPoint icon="edit" index={3} title="중장기 검토" copy={display(model.investment.developmentPlan, '리노베이션 또는 신축 여부 검토')} /></div>
       {scenarios.length > 0 && <SectionBar right="USE CASE SCENARIOS">활용 시나리오</SectionBar>}
       {scenarios.length > 0 && <div className={`dd-scenarios${hasPhotos ? '' : ' no-photo'}`} style={{ gridTemplateColumns: equalColumns(scenarios.length) }}>{scenarios.map((line, i) => { const { label, text } = splitLabel(line); const title = label || `활용안 ${i + 1}`; const evidence = label ? [] : scenarioEvidence(text, scenarioFacts); return <article key={i} className={evidence.length ? 'has-evidence' : undefined}>{hasPhotos && <ImageSlot src={imageAt(i)} caption={title} />}<h3>{title}</h3><p>{text}</p>{evidence.length > 0 && <ul className="dd-scenario-evidence">{evidence.map((item) => <li key={item}>{item}</li>)}</ul>}</article>; })}</div>}
       {!hasPhotos && useBasis.length > 1 && <><SectionBar right="USE BASIS">활용 판단 기준 (건축물대장)</SectionBar><div className="dd-info-table dd-use-basis">{useBasis.map(([label, value]) => <InfoRow key={label} label={label} value={value} />)}</div></>}
@@ -313,11 +324,11 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
     </Page>}
 
     {shows(6) && <Page page={6} number={pageNumber(6)} eyebrow="BUILDING & DEVELOPMENT REVIEW" title="건물 및 개발 검토" en="BUILDING & DEVELOPMENT REVIEW" source="자료기준: 일반건축물대장" subtitle="기존 건물의 활용성과 중장기 개발 검토 포인트" snapshot={snapshot} model={model}>
-      {hasPhotos && <SectionBar>현황 건물에서 읽는 실사용 가치</SectionBar>}
-      {hasPhotos && <div className="dd-photo-three"><ImageSlot src={imageAt(0)} caption="본건 및 주변 건물 전경" /><ImageSlot src={imageAt(1)} caption="주변 랜드마크·배후수요" /><ImageSlot src={imageAt(2)} caption="주변 도로·생활권 전경" /></div>}
       {metrics.length > 0 && <SectionBar>건물 지표</SectionBar>}
       {metrics.length > 0 && <div className="dd-metrics" style={{ gridTemplateColumns: equalColumns(metrics.length) }}>{metrics.map(([label, value]) => <div key={label}><span>●</span><small>{label}{(label === '단순 건폐율' || label === '단순 용적률') && <em>(산출)</em>}</small><strong>{value}</strong></div>)}</div>}
       {(calcCoverage || calcFar) && <p className="dd-metric-note">※ 건축물대장 {[calcCoverage && '건폐율', calcFar && '용적률'].filter(Boolean).join('·')} 미기재. {[calcCoverage && '건폐율=건축면적÷대지면적', calcFar && '용적률=지상층 면적 합계÷대지면적'].filter(Boolean).join(', ')}으로 단순 산출한 값이며 공부상 수치가 아닙니다.</p>}
+      {hasPhotos && <SectionBar>현황 건물에서 읽는 실사용 가치</SectionBar>}
+      {hasPhotos && <div className="dd-photo-three"><ImageSlot src={imageAt(0)} caption="본건 및 주변 건물 전경" /><ImageSlot src={imageAt(1)} caption="주변 랜드마크·배후수요" /><ImageSlot src={imageAt(2)} caption="주변 도로·생활권 전경" /></div>}
       {buildingFacts.length > 0 && <SectionBar>건물·토지 개요</SectionBar>}
       {buildingFacts.length > 0 && <div className="dd-info-table dd-building-facts">{buildingFacts.map(([label, value]) => <InfoRow key={label} label={label} value={value} />)}</div>}
       <SectionBar>매입 후 의사결정 포인트</SectionBar>
@@ -327,7 +338,7 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
 
     <Page page={7} number={pageNumber(7)} eyebrow="TRANSACTION READINESS" title="결론 및 제안" en="TRANSACTION READINESS" source="등기·공적자료는 계약 전 재확인" subtitle="권리·공적자료·인허가 체크와 매입 결론" snapshot={snapshot} model={model}>
       <SectionBar>거래 전 확인해야 할 핵심</SectionBar>
-      <div className="dd-dd-grid"><GoldCard icon="pin" title="토지이용" copy={joinPresent(' · ', display(model.land.zoning), display(model.land.roadCondition))} /><GoldCard icon="building" title="건축물대장" copy={joinPresent(' · ', display(model.building.totalFloorAreaSqm) && `연면적 ${display(model.building.totalFloorAreaSqm)}`, display(model.building.buildingAreaPyeong) && `건축면적 ${display(model.building.buildingAreaPyeong)}`, parkingOfficial && `공부상 주차 ${parkingOfficial}`)} /><GoldCard icon="document" title="권리·규제 확인" copy={risks[0] || '등기·권리관계는 최신 등기사항전부증명서로 재확인합니다.'} wide={!has(occupancyParking)} />{has(occupancyParking) && <GoldCard icon="people" title="명도·현장 주차" copy={occupancyParking} />}</div>
+      <div className="dd-dd-grid"><GoldCard icon="pin" title="토지이용" meta="자료: 토지이용계획 · 계약 전 확인원 재발급" copy={joinPresent(' · ', display(model.land.zoning), display(model.land.roadCondition))} /><GoldCard icon="building" title="건축물대장" meta="자료: 일반건축물대장 · 위반건축물 여부 확인" copy={joinPresent(' · ', display(model.building.totalFloorAreaSqm) && `연면적 ${display(model.building.totalFloorAreaSqm)}`, display(model.building.buildingAreaPyeong) && `건축면적 ${display(model.building.buildingAreaPyeong)}`, parkingOfficial && `공부상 주차 ${parkingOfficial}`)} /><GoldCard icon="document" title="권리·규제 확인" meta="계약 전 확인: 등기사항전부증명서 · 토지거래허가" copy={risks[0] || '등기·권리관계는 최신 등기사항전부증명서로 재확인합니다.'} wide={!has(occupancyParking)} />{has(occupancyParking) && <GoldCard icon="people" title="명도·현장 주차" meta="현장 확인: 명도 범위 계약서 특약 · 주차 실측" copy={occupancyParking} />}</div>
       <SectionBar>매수자 체크리스트</SectionBar>
       <ol className="dd-checklist"><li>최신 토지·건물 등기사항전부증명서 재발급</li><li>토지거래허가구역 적용 여부 및 매수인 요건 확인</li><li>대지 경계·접도 폭·현황도로·건축선 확인</li><li>주차·일조·높이·피난·내진 등 신축/대수선 사전검토</li><li>누수·균열·설비·전기용량·배수 등 현장실사</li><li>잔금일 기준 명도 및 인도 범위 계약서 명문화</li></ol>
       <div className="dd-acquisition with-icon"><span className="dd-icon-badge large solid"><Icon name="edit" /></span><div><b>ACQUISITION CASE</b><p>{display(model.investment.overallOpinion, '확인된 토지·건물·입지·명도·권리 정보를 종합해 매입 판단 근거를 확정합니다.')}</p></div></div>
