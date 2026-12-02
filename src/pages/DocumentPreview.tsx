@@ -26,6 +26,7 @@ import '../assets/fonts/report-font-lock/index.css';
 import '../daon-master-refinement.css';
 import '../daon-one-page-quality.css';
 import '../report-layout-guard.css';
+import '../daon-master-draft-20261202.css';
 
 type PreviewState =
   | { routeKey: string; phase: 'loading' }

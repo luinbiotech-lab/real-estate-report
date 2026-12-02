@@ -21,6 +21,7 @@ import '../daon-master-refinement.css';
 import '../daon-one-page-quality.css';
 import '../daon-detail-quality.css';
 import '../report-layout-guard.css';
+import '../daon-master-draft-20261202.css';
 
 /*
  * Fixed-engine render page (2026-11-16). Loaded only by the server renderer (api/_lib/reportPdf.mjs) in headless
