@@ -2,7 +2,7 @@
    1P: reading order 호가 → 비교 근거 → 협의 가격, larger figures for the two decision prices, no empty space under the
    key points, and fact values never clipped. All labels and basis lines are kept as they are. */
 .daon-one-page-master .d1-sheet{grid-template-rows:27mm 21mm 10mm 1fr 30mm 8mm 11mm 21mm}
-.daon-one-page-master .d1-price-band.d1-price-band-layers small{font-size:10px}
+.daon-one-page-master .d1-price-band.d1-price-band-layers small:not(.d1-price-unit){font-size:10px}
 .daon-one-page-master .d1-price-band.d1-price-band-layers small:not(.d1-price-unit):before{display:inline-block;margin-right:1.2mm;padding:.2mm 1.2mm;border-radius:.8mm;font-size:7.4px;font-weight:800;letter-spacing:.2px;vertical-align:1px}
 .daon-one-page-master .d1-price-band-layers>div[data-price-layer="asking"] small:not(.d1-price-unit):before{content:"① 호가";background:#8f5d1d;color:#fff}
 .daon-one-page-master .d1-price-band-layers>div[data-price-layer="official"] small:not(.d1-price-unit):before,
