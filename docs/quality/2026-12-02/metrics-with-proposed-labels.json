@@ -1,0 +1,216 @@
+{
+ "proposal": [
+  {
+   "page": 1,
+   "chars": 974,
+   "minFont": 5.5,
+   "maxFont": 27,
+   "bodyMedian": 10.4,
+   "headingMax": 27,
+   "clamped": [],
+   "imgs": [
+    {
+     "w": 78,
+     "h": 64,
+     "fit": "fill",
+     "cropPct": 0
+    },
+    {
+     "w": 64,
+     "h": 53,
+     "fit": "fill",
+     "cropPct": 0
+    }
+   ],
+   "rows": 12,
+   "numbers": 12
+  }
+ ],
+ "report": [
+  {
+   "page": 1,
+   "chars": 134,
+   "minFont": 9.5,
+   "maxFont": 24,
+   "bodyMedian": 12.5,
+   "headingMax": 24,
+   "clamped": [],
+   "imgs": [
+    {
+     "w": 211,
+     "h": 174,
+     "fit": "fill",
+     "cropPct": 0
+    }
+   ],
+   "rows": 0,
+   "numbers": 0
+  },
+  {
+   "page": 2,
+   "chars": 503,
+   "minFont": 7.4,
+   "maxFont": 34,
+   "bodyMedian": 12,
+   "headingMax": 34,
+   "clamped": [
+    "방배동 815-11 코너빌딩"
+   ],
+   "imgs": [
+    {
+     "w": 69,
+     "h": 57,
+     "fit": "fill",
+     "cropPct": 0
+    }
+   ],
+   "rows": 0,
+   "numbers": 6
+  },
+  {
+   "page": 3,
+   "chars": 489,
+   "minFont": 7.4,
+   "maxFont": 31,
+   "bodyMedian": 13.4,
+   "headingMax": 31,
+   "clamped": [
+    "PROPERTY PROFILE"
+   ],
+   "imgs": [
+    {
+     "w": 69,
+     "h": 57,
+     "fit": "fill",
+     "cropPct": 0
+    }
+   ],
+   "rows": 10,
+   "numbers": 10
+  },
+  {
+   "page": 4,
+   "chars": 498,
+   "minFont": 7.4,
+   "maxFont": 31,
+   "bodyMedian": 12.4,
+   "headingMax": 31,
+   "clamped": [
+    "LOCATION LEVERAGE"
+   ],
+   "imgs": [
+    {
+     "w": 69,
+     "h": 57,
+     "fit": "fill",
+     "cropPct": 0
+    }
+   ],
+   "rows": 0,
+   "numbers": 1
+  },
+  {
+   "page": 5,
+   "chars": 1056,
+   "minFont": 7.4,
+   "maxFont": 24.5,
+   "bodyMedian": 11.5,
+   "headingMax": 24.5,
+   "clamped": [
+    "MARKET POSITION & PRICE RATION",
+    "입지 프리미엄의 근거"
+   ],
+   "imgs": [
+    {
+     "w": 69,
+     "h": 57,
+     "fit": "fill",
+     "cropPct": 0
+    }
+   ],
+   "rows": 7,
+   "numbers": 47
+  },
+  {
+   "page": 6,
+   "chars": 815,
+   "minFont": 6.8,
+   "maxFont": 31,
+   "bodyMedian": 11.8,
+   "headingMax": 31,
+   "clamped": [
+    "VALUE CREATION SCENARIOS"
+   ],
+   "imgs": [
+    {
+     "w": 69,
+     "h": 57,
+     "fit": "fill",
+     "cropPct": 0
+    }
+   ],
+   "rows": 4,
+   "numbers": 8
+  },
+  {
+   "page": 7,
+   "chars": 629,
+   "minFont": 7.4,
+   "maxFont": 27,
+   "bodyMedian": 13.4,
+   "headingMax": 27,
+   "clamped": [
+    "BUILDING & DEVELOPMENT REVIEW"
+   ],
+   "imgs": [
+    {
+     "w": 69,
+     "h": 57,
+     "fit": "fill",
+     "cropPct": 0
+    }
+   ],
+   "rows": 7,
+   "numbers": 7
+  },
+  {
+   "page": 8,
+   "chars": 534,
+   "minFont": 7.4,
+   "maxFont": 31,
+   "bodyMedian": 14.5,
+   "headingMax": 31,
+   "clamped": [
+    "TRANSACTION READINESS"
+   ],
+   "imgs": [
+    {
+     "w": 69,
+     "h": 57,
+     "fit": "fill",
+     "cropPct": 0
+    },
+    {
+     "w": 55,
+     "h": 45,
+     "fit": "fill",
+     "cropPct": 0
+    }
+   ],
+   "rows": 0,
+   "numbers": 2
+  },
+  {
+   "page": 9,
+   "chars": 544,
+   "minFont": 6,
+   "maxFont": 32,
+   "bodyMedian": 13,
+   "headingMax": 32,
+   "clamped": [],
+   "imgs": [],
+   "rows": 0,
+   "numbers": 0
+  }
+ ]
+}
