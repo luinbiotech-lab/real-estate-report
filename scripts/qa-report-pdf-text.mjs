@@ -228,7 +228,7 @@ try {
       // 2026-11-16 font lock: "DAON" (Tinos) and "소개" (Noto Sans KR) are two fonts on one line, and pdftotext's layout
       // mode may emit them as separate blocks. Accept the joined phrase or both words on the closing page (raw order).
       const closingRaw = squash(execFileSync('pdftotext', ['-enc', 'UTF-8', '-raw', '-f', String(plan.length + 2), '-l', String(plan.length + 2), reportPath, '-'], { encoding: 'utf8' }));
-      if (!squash(closing).includes(squash('DAON 소개')) && !closingRaw.includes(squash('DAON 소개'))) problems.push('마지막 쪽에 DAON 소개 없음');
+      if (!squash(closing).includes(squash('DA:ON 소개')) && !closingRaw.includes(squash('DA:ON 소개'))) problems.push('마지막 쪽에 DA:ON 소개 없음');
       if (!/Contact/i.test(closing) || !digits(closing).includes(phone)) problems.push('마지막 쪽에 Contact·연락처 없음');
       if (oneText) {
         for (const value of ['41억 5,000만', '168.1', '제2종일반주거지역']) {

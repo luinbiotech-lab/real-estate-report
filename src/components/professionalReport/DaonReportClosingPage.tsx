@@ -6,12 +6,12 @@ export function DaonReportClosingPage({ model }: { model: ProfessionalReportView
   return <article className="daon-frame-page daon-closing-page" data-master-page="closing">
     <header className="df-brand-head">
       <div className="df-side-copy">좋은 자산이<br/>좋은 내일을<br/>만듭니다.<i /></div>
-      <div className="df-brand-center"><strong>DAON</strong><span>REAL ESTATE PROFESSIONAL REPORT</span><p>도심의 가치를 잇는 전문적인 부동산 솔루션</p></div>
+      <div className="df-brand-center"><strong>DA:ON</strong><span>REAL ESTATE PROFESSIONAL REPORT</span><p>도심의 가치를 잇는 전문적인 부동산 솔루션</p></div>
       <div className="df-trust">TRUST<br/>VALUE<br/>SOLUTION<small>당신의 더 큰 가치와<br/>함께합니다.</small></div>
     </header>
 
     <section className="df-closing-lead">
-      <h1>DAON 소개</h1>
+      <h1>DA:ON 소개</h1>
       <h2>고객의 가치를 먼저 생각하는 든든한 부동산 파트너</h2>
       <p>다온에셋 부동산중개는 자산의 현재 가치와 미래 가치를 함께 읽어내는 제안형 부동산 솔루션을 지향합니다. 매각 제안서, 투자 분석, 입지 해석, 개발 호재 분석까지 고객의 의사결정에 필요한 핵심 정보를 정돈된 보고서로 제공합니다.</p>
     </section>
@@ -35,6 +35,6 @@ export function DaonReportClosingPage({ model }: { model: ProfessionalReportView
     </section>
 
     <div className="df-closing-quote">“당신의 더 큰 가치와 함께합니다.”</div>
-    <footer className="df-frame-footer"><b>DAON</b><span>REAL ESTATE PROFESSIONAL REPORT</span><em>고객의 가치를 먼저 생각하는 든든한 파트너, 다온입니다.</em></footer>
+    <footer className="df-frame-footer"><b>DA:ON</b><span>REAL ESTATE PROFESSIONAL REPORT</span><em>고객의 가치를 먼저 생각하는 든든한 파트너, 다온입니다.</em></footer>
   </article>;
 }
