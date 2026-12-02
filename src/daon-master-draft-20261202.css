@@ -29,11 +29,35 @@
 /* 7P DRAFT 2026-12-02 */
 .daon-detail-master .dd-basis-list>div>b{color:#073963}
 .daon-detail-master .dd-card-meta{display:block;margin-top:1.4mm;padding-top:1.2mm;border-top:.2mm dashed #d9cdb5;font-size:7.6px;font-weight:700;color:#8f5d1d;letter-spacing:-.1px}
-.daon-detail-master .dd-analysis-first{margin-bottom:2.4mm;border-left:1.2mm solid #b47a25}
-.daon-detail-master .dd-roadmap-flow{position:relative}
-.daon-detail-master .dd-roadmap-flow>article{position:relative}
-.daon-detail-master .dd-roadmap-flow>article:not(:last-child):after{content:"→";position:absolute;right:-3.4mm;top:50%;transform:translateY(-50%);z-index:2;width:5mm;height:5mm;border-radius:50%;background:#b47a25;color:#fff;font-size:9px;font-weight:900;display:grid;place-items:center}
 .daon-detail-master .dd-contact-band{background:#032f56}
 .daon-detail-master .dd-contact-band b{color:#f3cd81}
 .daon-detail-master .dd-basis-list>div{grid-template-columns:10mm 30mm 1fr;min-height:13mm;align-items:center}
 .daon-detail-master .dd-basis-list>div>p{white-space:normal;overflow:visible;text-overflow:clip;display:block;-webkit-line-clamp:unset;line-height:1.4;word-break:keep-all;font-size:10.4px}
+/* Blank space (owner 2026-12-02 "페이지별 공백"): sections no longer float apart on auto margins; the page's own
+   content blocks take the free height and their rows stretch evenly. */
+.daon-detail-master .dd-body>.dd-section-bar:not(:first-child),.daon-detail-master .dd-body>.dd-insight,.daon-detail-master .dd-body>.dd-acquisition{margin-top:3.2mm}
+.daon-detail-master .dd-body>.dd-p1-top,.daon-detail-master .dd-body>.dd-profile-grid,.daon-detail-master .dd-body>.dd-dd-grid,.daon-detail-master .dd-body>.dd-reason-three{flex:1 1 auto}
+.daon-detail-master .dd-body>.dd-key-list,.daon-detail-master .dd-body>.dd-info-table,.daon-detail-master .dd-body>.dd-checklist,.daon-detail-master .dd-body>.dd-floor-placeholder{flex:1 1 auto;grid-auto-rows:1fr;align-content:stretch}
+.daon-detail-master .dd-body>.dd-info-table{display:grid}
+.daon-detail-master .dd-body>.dd-info-table>.dd-info-row{align-items:center}
+.daon-detail-master .dd-body>.dd-checklist li,.daon-detail-master .dd-body>.dd-key-list>div{align-items:center}
+.daon-detail-master .dd-body>.dd-floor-placeholder>div{flex:1}
+.daon-detail-master .dd-profile-grid.no-photo{min-height:0;height:auto}
+.daon-detail-master .dd-location-grid.no-map{min-height:0;height:auto;flex:0 0 auto}
+.daon-detail-master .dd-location-cards .dd-gold-card p{font-size:9.6px;line-height:1.5}
+.daon-detail-master .dd-location-cards .dd-gold-card b{font-size:12.5px}
+/* Editing fixes: lists that now have room use a readable size; the hero tag line was ~5px. */
+.daon-detail-master .dd-key-list>div>p{font-size:11px;line-height:1.45}
+.daon-detail-master .dd-basis-list>div>p{font-size:11.2px}
+.daon-detail-master .dd-hero-copy span{font-size:9px;letter-spacing:.2px}
+.daon-detail-master .dd-card-meta{font-size:9px}
+.daon-detail-master .dd-checklist li{font-size:11.4px}
+.daon-detail-master .dd-body>.dd-profile-grid.no-photo{display:flex;flex-direction:column}
+.daon-detail-master .dd-profile-grid.no-photo>.dd-info-table{flex:1;display:grid;grid-auto-rows:1fr}
+.daon-detail-master .dd-body>.dd-key-list.three{flex:.8 1 auto}
+.daon-detail-master .dd-info-row span{font-size:10.2px}
+.daon-detail-master .dd-info-row b{font-size:9.6px}
+.daon-detail-master .dd-location-grid.no-map .dd-gold-card{min-height:44mm}
+.daon-detail-master .dd-body>.dd-key-list.three{flex:1 1 auto}
+.daon-detail-master .dd-body>.dd-key-list.three>div>p{font-size:12.4px;font-weight:600;color:#12335a}
+.daon-detail-master .dd-body>.dd-key-list.three>div>span{width:8.4mm;height:8.4mm;font-size:10px}
