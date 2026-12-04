@@ -61,11 +61,34 @@
 .daon-detail-master .dd-body>.dd-key-list.three{flex:1 1 auto}
 .daon-detail-master .dd-body>.dd-key-list.three>div>p{font-size:12.4px;font-weight:600;color:#12335a}
 .daon-detail-master .dd-body>.dd-key-list.three>div>span{width:8.4mm;height:8.4mm;font-size:10px}
-/* 2026-12-04 photo-condition check (루인 UNSURE on a69e4a3): with photos on page 4 the comparables box was fixed at
-   50mm and its 7 bar rows (minmax(0,1fr)) shrank below their two-line label, so labels overlapped. Give rows the same
-   9.2mm minimum as the no-photo layout and let the three photo cards take the remaining height instead. No-photo
-   layout (루치오's 12/2 "current" choice for page 4) is unchanged. */
-.daon-detail-master .daon-detail-page-4:has(.dd-reason-three.with-photos) .dd-comparables.has-bars{height:auto;flex:0 0 auto}
-.daon-detail-master .daon-detail-page-4:has(.dd-reason-three.with-photos) .dd-comparables.has-bars>.dd-bars{grid-auto-rows:minmax(9.2mm,auto)}
-.daon-detail-master .daon-detail-page-4 .dd-body>.dd-reason-three.with-photos{height:auto;min-height:34mm;flex:1 1 0}
-.daon-detail-master .daon-detail-page-4 .dd-reason-three.with-photos>.dd-gold-card.photo-card{grid-template-rows:minmax(16mm,1fr) auto;height:100%;box-sizing:border-box}
+/* 2026-12-04 inner-clip check (all text leaves vs their nearest overflow:hidden box): with a landscape photo the
+   profile table's last row (개별공시지가) was cut because the grid could shrink below its content (explicit
+   min-height overrides flex min-content); with a long 권리 text the page-7 card grew past its fixed 35mm and lost its
+   title and meta line. Neither block may shrink below its content now; cards size to their text. */
+.daon-detail-master .dd-body>.dd-profile-grid{flex-shrink:0}
+.daon-detail-master .dd-body>.dd-dd-grid{height:auto;flex:0 0 auto;grid-auto-rows:minmax(35mm,auto)}
+.daon-detail-master .dd-dd-grid>.dd-gold-card{height:auto;min-height:35mm}
+.daon-detail-master .dd-dd-grid>.dd-gold-card p{display:block;-webkit-line-clamp:unset;overflow:visible}
+/* The profile photo must not size the grid (a portrait photo's natural height made the block taller than the page and
+   pushed the photo strip and insight off the bottom); the grid is as tall as its table, the photo fills it. */
+.daon-detail-master .dd-profile-grid>.dd-image{position:relative;min-height:0}
+.daon-detail-master .dd-profile-grid>.dd-image>img{position:absolute;inset:0}
+/* Page 6 (building) with photos overflowed by 83px and cut the closing insight. The three decision cards hold one or
+   two short sentences, so they size to their text instead of a 56mm floor, and the photo strip may shrink to 16mm. */
+html:root .daon-detail-master .daon-detail-page-6 .dd-body>.dd-reason-three{min-height:0;height:auto}
+html:root .daon-detail-master .daon-detail-page-6 .dd-reason-three>.dd-gold-card{height:auto}
+html:root .daon-detail-master .daon-detail-page-6 .dd-body>.dd-photo-three{min-height:16mm}
+/* Page 4 with 6 comparables + 2 footnotes + a 4-line 리스크 text overflowed by 42px: tighter gaps between blocks
+   (4.6mm → 2.4mm) and comparable rows 9.2 → 8.8mm. Nothing else changes. */
+html:root .daon-detail-master .daon-detail-page-4 .dd-body>.dd-price-layers-note,
+html:root .daon-detail-master .daon-detail-page-4 .dd-body>.dd-comparables,
+html:root .daon-detail-master .daon-detail-page-4 .dd-body>.dd-estimate-basis,
+html:root .daon-detail-master .daon-detail-page-4 .dd-body>.dd-analysis-box{margin-bottom:2.4mm}
+html:root .daon-detail-master .daon-detail-page-4 .dd-body>.dd-analysis-box{margin-top:0}
+html:root .daon-detail-master .daon-detail-page-4 .dd-comparables.has-bars>.dd-bars{grid-auto-rows:minmax(8.8mm,auto)}
+/* Page 4 reason cards: never truncate the text (line-clamp hid the end of a long 리스크 text). */
+.daon-detail-master .daon-detail-page-4 .dd-reason-three>.dd-gold-card p{display:block;-webkit-line-clamp:unset;overflow:visible}
+/* 1P facts (inner-clip check 2026-12-04): a long 현재 이용·명도 text or a long address was cut inside its cell because
+   the facts block had a fixed 41mm. It now grows with its text (41mm minimum) and the photo above gives up the height. */
+.daon-one-page-master .d1-sheet .d1-left{grid-template-rows:minmax(0,1fr) minmax(41mm,auto)}
+.daon-one-page-master .d1-sheet .d1-fact{overflow:visible}

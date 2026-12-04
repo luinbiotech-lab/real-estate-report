@@ -310,7 +310,10 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
       </>}
       <div className="dd-analysis-box"><b>해석</b><p>{display(model.investment.overallOpinion, '단순 평균으로 적정가격을 확정하지 않고, 입지·규모·도로조건·건물상태를 함께 검토합니다.')}</p></div>
       <SectionBar>가격을 매입 논리로 바꾸는 세 가지 포인트</SectionBar>
-      <div className={`dd-reason-three${imageAt(0) ? ' with-photos' : ''}`} style={{ gridTemplateColumns: equalColumns(p4ReasonCount) }}><GoldCard photo={imageAt(0)} index={1} icon="chart" title="총액과 규모의 균형" copy={display(model.land.landAreaPyeong) ? `${display(model.land.landAreaPyeong)} 토지와 기존 건물을 함께 확보하는 구조를 검토합니다.` : '토지와 기존 건물을 함께 확보하는 구조를 검토합니다.'} /><GoldCard photo={imageAt(1)} index={2} icon="pin" title="입지 프리미엄의 근거" copy={display(model.land.roadCondition)} /><GoldCard photo={imageAt(2)} index={3} icon="search" title="리스크의 투명성" copy={risks[0] || '공적자료·현장·권리관계를 확인해 가격 리스크를 투명하게 제시합니다.'} /></div>
+      {/* 2026-12-04 (루인 review of af6630f): with photos, 7 comparable rows + footnotes left too little height and the
+          3rd card's text was cut. Page 4 is the price page; its three reasons are always text cards now (the layout
+          루치오 approved on 12/2 for this page). Photos stay on pages 1·2·3·5·6. */}
+      <div className="dd-reason-three" style={{ gridTemplateColumns: equalColumns(p4ReasonCount) }}><GoldCard index={1} icon="chart" title="총액과 규모의 균형" copy={display(model.land.landAreaPyeong) ? `${display(model.land.landAreaPyeong)} 토지와 기존 건물을 함께 확보하는 구조를 검토합니다.` : '토지와 기존 건물을 함께 확보하는 구조를 검토합니다.'} /><GoldCard index={2} icon="pin" title="입지 프리미엄의 근거" copy={display(model.land.roadCondition)} /><GoldCard index={3} icon="search" title="리스크의 투명성" copy={risks[0] || '공적자료·현장·권리관계를 확인해 가격 리스크를 투명하게 제시합니다.'} /></div>
     </Page>}
 
     {shows(5) && <Page page={5} number={pageNumber(5)} eyebrow="VALUE CREATION SCENARIOS" title="가치 확장 시나리오" en="VALUE CREATION SCENARIOS" source="활용 제안은 인허가·구조·소방·주차 등 별도 검토가 필요합니다" subtitle="매입 후 바로 실행할 수 있는 세 가지 방향" snapshot={snapshot} model={model}>
