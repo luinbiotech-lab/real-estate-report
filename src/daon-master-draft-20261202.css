@@ -61,3 +61,11 @@
 .daon-detail-master .dd-body>.dd-key-list.three{flex:1 1 auto}
 .daon-detail-master .dd-body>.dd-key-list.three>div>p{font-size:12.4px;font-weight:600;color:#12335a}
 .daon-detail-master .dd-body>.dd-key-list.three>div>span{width:8.4mm;height:8.4mm;font-size:10px}
+/* 2026-12-04 photo-condition check (루인 UNSURE on a69e4a3): with photos on page 4 the comparables box was fixed at
+   50mm and its 7 bar rows (minmax(0,1fr)) shrank below their two-line label, so labels overlapped. Give rows the same
+   9.2mm minimum as the no-photo layout and let the three photo cards take the remaining height instead. No-photo
+   layout (루치오's 12/2 "current" choice for page 4) is unchanged. */
+.daon-detail-master .daon-detail-page-4:has(.dd-reason-three.with-photos) .dd-comparables.has-bars{height:auto;flex:0 0 auto}
+.daon-detail-master .daon-detail-page-4:has(.dd-reason-three.with-photos) .dd-comparables.has-bars>.dd-bars{grid-auto-rows:minmax(9.2mm,auto)}
+.daon-detail-master .daon-detail-page-4 .dd-body>.dd-reason-three.with-photos{height:auto;min-height:34mm;flex:1 1 0}
+.daon-detail-master .daon-detail-page-4 .dd-reason-three.with-photos>.dd-gold-card.photo-card{grid-template-rows:minmax(16mm,1fr) auto;height:100%;box-sizing:border-box}
