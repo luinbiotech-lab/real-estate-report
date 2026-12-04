@@ -1,0 +1,40 @@
+import { chromium } from 'playwright';
+import { readFileSync, writeFileSync } from 'node:fs';
+const [mode, outPdf1, outPdfR, outJson, mainName] = process.argv.slice(2);
+const IMG = { land43: './verif-images/land43.jpg', port34: './verif-images/port34.jpg', wide169: './verif-images/wide169.jpg', map: './verif-images/naver-static-map-bangbae-815-11-2026-11-11.png' };
+const src = JSON.parse(readFileSync('./docs/review/pr83-a69e4a3/estimate-source.json', 'utf8'));
+const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1200, height: 1600 } });
+const base = 'http://127.0.0.1:4175';
+await p.route('**/__qa__/*', (r) => { const n = r.request().url().split('/__qa__/')[1].split('.')[0]; return r.fulfill({ status: 200, contentType: n === 'map' ? 'image/png' : 'image/jpeg', body: readFileSync(IMG[n]) }); });
+await p.goto(base, { waitUntil: 'networkidle' }); await p.waitForTimeout(2000);
+// LOCAL PREVIEW ONLY (IndexedDB in this test browser). Values from production discovery 2026-11-11; never written to a server.
+const others = ['land43','port34','wide169'].filter((n) => n !== mainName);
+const patch = { mainImage: `/__qa__/${mainName}.jpg`, mapImage: '/__qa__/map.png', additionalImages: others.map((n) => `/__qa__/${n}.jpg`), internalPhotoAllowed: false, latitude: 37.4913849061126, longitude: 126.989728458049, officialLandPricePerSqm: 11010000, officialLandPriceYear: '2026', estimatedOfficialLandValue: 1850781000, landCategory: '대', landUseSituation: '주상용' };
+// PROPOSED short labels (not broker-approved): shortened from the stored recommendedUse / developmentPlan text, no new facts.
+if (mode === 'labels') Object.assign(patch, { shortUseLabel: '사옥·주거업무·F&B·갤러리', shortDevelopmentLabel: '기존 활용·리노베이션·신축 비교' });
+await p.evaluate((patch) => new Promise((res, rej) => { const q = indexedDB.open('real-estate-report'); q.onsuccess = () => { const tx = q.result.transaction('properties', 'readwrite'); const st = tx.objectStore('properties'); const g = st.getAll(); g.onsuccess = () => { const t = g.result.find((x) => String(x.propertyNumber || '').includes('815-11') && x.recordClassSource === 'local-bootstrap'); Object.assign(t, patch); st.put(t); tx.oncomplete = () => res(t.id); }; }; q.onerror = rej; }), patch);
+await p.evaluate((src) => new Promise((res, rej) => { const q = indexedDB.open('real-estate-report'); q.onsuccess = () => { const tx = q.result.transaction('propertyDataSources', 'readwrite'); tx.objectStore('propertyDataSources').put(src); tx.oncomplete = () => res(1); tx.onerror = () => rej(tx.error); }; }), src);
+await p.evaluate(([names, mainName]) => new Promise((res, rej) => { const q = indexedDB.open('real-estate-report'); q.onsuccess = () => { const db = q.result; const tx0 = db.transaction('properties'); const g = tx0.objectStore('properties').getAll(); g.onsuccess = () => { const t = g.result.find((x) => String(x.propertyNumber || '').includes('815-11') && x.recordClassSource === 'local-bootstrap'); const tx = db.transaction('propertyMedia', 'readwrite'); const st = tx.objectStore('propertyMedia'); [mainName, ...names].forEach((n, i) => st.put({ id: `${t.id}-verif-${n}`, propertyId: t.id, mediaType: 'image', category: 'exterior', storagePath: `verif/${n}`, url: `/__qa__/${n}.jpg`, fileName: `${n}.jpg`, mimeType: 'image/jpeg', caption: i === 0 ? '외관(검증용 대체 이미지)' : (n === 'wide169' ? '도로(검증용 대체 이미지)' : '주변(검증용 대체 이미지)'), aiTags: [], verificationStatus: 'confirmed', sortOrder: i, isPrimary: i === 0, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() })); tx.oncomplete = () => res(t.id); tx.onerror = () => rej(tx.error); }; }; q.onerror = rej; }), [others, mainName]);
+const metrics = {};
+for (const [kind, out] of [['proposal', outPdf1], ['report', outPdfR]]) {
+  await p.goto(`${base}/document/${kind}/daon-bangbae-815-11`, { waitUntil: 'networkidle' });
+  await p.waitForSelector('.d1-sheet, .daon-detail-page', { timeout: 60000 }); await p.waitForTimeout(2500);
+  await p.emulateMedia({ media: 'print' });
+  metrics[kind] = await p.evaluate(() => {
+    const pages = [...document.querySelectorAll('.d1-sheet, .daon-frame-page, .daon-detail-page')];
+    return pages.map((pg, i) => {
+      const leaves = [...pg.querySelectorAll('*')].filter((e) => !e.children.length && e.textContent.trim());
+      const sizes = leaves.map((e) => parseFloat(getComputedStyle(e).fontSize));
+      const clamped = leaves.filter((e) => { const cs = getComputedStyle(e); return (cs.webkitLineClamp && cs.webkitLineClamp !== 'none' || /hidden|clip/.test(cs.overflow)) && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1); }).map((e) => e.textContent.trim().slice(0, 30));
+      const h = [...pg.querySelectorAll('h1,h2,h3,strong,b')].map((e) => parseFloat(getComputedStyle(e).fontSize));
+      const imgs = [...pg.querySelectorAll('img')].filter((im) => im.naturalWidth).map((im) => { const r = im.getBoundingClientRect(); const fit = getComputedStyle(im).objectFit; const boxAR = r.width / r.height, natAR = im.naturalWidth / im.naturalHeight; const crop = fit === 'cover' ? Math.round((1 - Math.min(boxAR, natAR) / Math.max(boxAR, natAR)) * 100) : 0; return { w: Math.round(r.width), h: Math.round(r.height), fit, cropPct: crop }; });
+      const chars = pg.innerText.replace(/\s/g, '').length;
+      const rows = pg.querySelectorAll('tr, [class*="row"], .dd-info-row, .d1-fact').length;
+      return { page: i + 1, chars, minFont: Math.min(...sizes), maxFont: Math.max(...sizes), bodyMedian: sizes.sort((a, b) => a - b)[Math.floor(sizes.length / 2)], headingMax: h.length ? Math.max(...h) : 0, clamped, imgs, rows, numbers: (pg.innerText.match(/\d[\d,.]*\s*(억|만|원|%|㎡|평)/g) || []).length };
+    });
+  });
+  await p.pdf({ path: out, printBackground: true, preferCSSPageSize: true });
+  await p.emulateMedia({ media: 'screen' });
+}
+writeFileSync(outJson, JSON.stringify(metrics, null, 1));
+await b.close();
