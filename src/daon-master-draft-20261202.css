@@ -92,3 +92,7 @@ html:root .daon-detail-master .daon-detail-page-4 .dd-comparables.has-bars>.dd-b
    the facts block had a fixed 41mm. It now grows with its text (41mm minimum) and the photo above gives up the height. */
 .daon-one-page-master .d1-sheet .d1-left{grid-template-rows:minmax(0,1fr) minmax(41mm,auto)}
 .daon-one-page-master .d1-sheet .d1-fact{overflow:visible}
+/* 2026-12-05 long-text review: when one reason card grows (long risk note), keep the three card titles on one line. */
+html:root .daon-detail-master .daon-detail-page-4 .dd-body>.dd-reason-three{height:auto;min-height:53mm}
+html:root .daon-detail-master .daon-detail-page-4 .dd-reason-three>.dd-gold-card{height:auto}
+html:root .daon-detail-master .daon-detail-page-4 .dd-reason-three>.dd-gold-card>div{align-self:start}

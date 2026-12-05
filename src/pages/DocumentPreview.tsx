@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Button, CircularProgress } from '@mui/material';
 import { ArrowBackRounded, PictureAsPdfRounded, PrintRounded } from '@mui/icons-material';
-import { useFixedReportPdf } from '../hooks/useFixedReportPdf';
+import { useFixedReportPdf, useReportLayoutFit } from '../hooks/useFixedReportPdf';
 import { FixedPdfStatus } from '../components/professionalReport/FixedPdfStatus';
 import { useReactToPrint } from 'react-to-print';
 import { propertyDataRoomRepository } from '../repositories/propertyDataRoomRepository';
@@ -57,6 +57,7 @@ export default function DocumentPreview() {
   });
   const buildPdfBase = () => (current.phase === 'ready' ? { version: 1 as const, kind: 'proposal' as const, property: current.property, priceEstimate: current.priceEstimate } : null);
   const fixedPdf = useFixedReportPdf(contentRef, buildPdfBase, current.phase === 'ready' ? `${current.property.name}_DAON_1P_MASTER` : 'DAON_1P_MASTER');
+  useReportLayoutFit(contentRef, current);
   // Which output the pre-publish dialog continues to: the fixed-engine PDF (default) or the browser print fallback.
   const [pendingOutput, setPendingOutput] = useState<'pdf' | 'print'>('pdf');
 
@@ -107,7 +108,7 @@ export default function DocumentPreview() {
   const property = current.property;
   const blankFields = [...onePageBlankFields(property), ...onePageLengthWarnings(property)];
   const blankAcknowledgedNow = !needsBlankFieldConfirmation(blankFields, blankAcknowledged);
-  const runOutput = (output: 'pdf' | 'print') => { if (output === 'pdf') void fixedPdf.save(); else print(); };
+  const runOutput = (output: 'pdf' | 'print') => { if (output === 'pdf') void fixedPdf.save(); else fixedPdf.guardPrint(print); };
   const requestOutput = (output: 'pdf' | 'print') => {
     setPendingOutput(output);
     if (!blankAcknowledgedNow) { setBlankDialogOpen(true); return; }
@@ -120,7 +121,7 @@ export default function DocumentPreview() {
       <Button variant="outlined" startIcon={<PrintRounded />} onClick={() => requestOutput('print')} title="이 기기의 인쇄 기능을 씁니다. 기기마다 크기·여백이 달라질 수 있습니다.">브라우저 인쇄</Button>
       <Button variant="contained" startIcon={<PictureAsPdfRounded />} disabled={fixedPdf.state.phase === 'working'} onClick={() => requestOutput('pdf')}>{fixedPdf.state.phase === 'working' ? 'PDF 만드는 중…' : 'PDF 저장'}</Button>
     </div>
-    <FixedPdfStatus state={fixedPdf.state} onClose={fixedPdf.reset} onFallbackPrint={() => { fixedPdf.reset(); print(); }} className="preview-blank-notice" />
+    <FixedPdfStatus state={fixedPdf.state} onClose={fixedPdf.reset} onFallbackPrint={() => { fixedPdf.reset(); fixedPdf.guardPrint(print); }} className="preview-blank-notice" />
     <ReportBlankFieldsNotice fields={blankFields} acknowledged={blankAcknowledgedNow} className="preview-blank-notice" />
     <ReportBlankFieldsDialog
       open={blankDialogOpen}

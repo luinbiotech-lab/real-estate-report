@@ -392,6 +392,12 @@ jobs:
         if: success() || failure()
         run: node scripts/visual-report-regression.mjs
 
+      # 루인 review 2026-12-05 (#86 7427905191): stored snapshot / 7-line / 11-line risk note, with and without photos,
+      # print the card title and the whole note through the fixed engine; text that cannot fit blocks PDF and browser print.
+      - name: Report long-text output and overflow guard (fixed engine + browser print)
+        if: success() || failure()
+        run: node scripts/qa-report-long-text.mjs
+
       - name: Upload E2E screenshots and results
         if: always()
         uses: actions/upload-artifact@v4
