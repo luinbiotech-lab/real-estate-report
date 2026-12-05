@@ -3,8 +3,8 @@
  *
  * Every MASTER page is a fixed A4 box whose cards and body clip overflow. A long stored sentence (for example an 11-line
  * risk note) used to disappear silently inside a card. This module:
- *   1. finds every text that is cut by any clipping box on its page (vertical), with no "…" to show it,
- *   2. shrinks a detail page's body content in small steps (zoom 0.96 → 0.92 → 0.88) until nothing is cut,
+ *   1. finds every text fragment cut by any clipping box on its page (horizontal or vertical), with no "…" to show it,
+ *   2. shrinks a detail page's body content in small steps (zoom 0.98 → 0.96) until nothing is cut,
  *   3. reports what is still cut, with the page and section, so PDF save and browser print can be blocked.
  * The same code runs in the preview, before browser print, and in the fixed PDF engine (render.html), so the three
  * output paths cannot disagree. It never edits or shortens report text.
@@ -13,12 +13,14 @@
 export type ReportLayoutIssue = { page: number; pageTitle: string; section: string; text: string };
 
 export const REPORT_PAGE_SELECTOR = '.d1-sheet, .daon-frame-page, .daon-detail-page';
-/** Smallest body scale: 7.6px card text stays at or above about 6.7px (about 5pt) when printed. */
-export const REPORT_FIT_STEPS = [0.96, 0.92, 0.88] as const;
+/**
+ * Body scale steps. 루인 (2026-12-05): 6.7px (about 5pt) is not a readable floor, so shrinking stops at 0.96: 7.6px card
+ * text stays at about 7.3px (5.5pt). Anything that still does not fit is blocked with where to fix it.
+ */
+export const REPORT_FIT_STEPS = [0.98, 0.96] as const;
 const FIT_TARGET = ':scope > .dd-body > *';
 
 const visible = (style: CSSStyleDeclaration) => style.display !== 'none' && style.visibility !== 'hidden';
-const clips = (style: CSSStyleDeclaration) => /hidden|clip/.test(`${style.overflow} ${style.overflowY}`);
 const clean = (value: string | null | undefined) => (value || '').replace(/\s+/g, ' ').trim();
 
 function pageTitle(page: Element): string {
@@ -43,29 +45,73 @@ function pageNumber(page: Element, index: number): number {
   return Number.isFinite(printed) && printed > 0 ? printed : index + 1;
 }
 
+/**
+ * Values that must never print shortened, not even with a visible "…": prices (루인 review 2026-12-05 7437654274).
+ */
+export const REPORT_ESSENTIAL_SELECTOR = '.d1-price-band strong, .dd-price-card strong, .dd-price-position strong, .dd-metrics strong';
+const TOLERANCE = 1.5; // px; card borders are 0.25–0.35mm and the border box is compared
+const INK_BAND = 0.35; // half-height of the ink band, as a share of the text rect height
+
+type Clipper = { el: Element; box: DOMRect; ellipsis: boolean; clamp: boolean };
+
+/**
+ * Checks every visible text fragment (Range client rects of each text node, so text inside a parent that also has child
+ * elements is checked too) against every clipping box between it and the page, both horizontally and vertically.
+ * Allowed only: a designed one-line "…" (text-overflow: ellipsis) or a designed line clamp, both of which show "…",
+ * and never for REPORT_ESSENTIAL_SELECTOR values.
+ */
 function pageIssues(page: Element, index: number): ReportLayoutIssue[] {
   const issues: ReportLayoutIssue[] = [];
   const title = pageTitle(page);
   const number = pageNumber(page, index);
-  for (const el of page.querySelectorAll('*')) {
-    if (el.children.length || !clean(el.textContent)) continue;
+  const doc = page.ownerDocument;
+  const clippers = new Map<Element, Clipper[]>();
+  const clippersOf = (el: Element): Clipper[] => {
+    const hit = clippers.get(el);
+    if (hit) return hit;
+    const parent = el === page ? [] : (el.parentElement ? clippersOf(el.parentElement) : []);
     const style = getComputedStyle(el);
+    const own: Clipper[] = /hidden|clip/.test(`${style.overflow} ${style.overflowX} ${style.overflowY}`)
+      ? [{ el, box: el.getBoundingClientRect(), ellipsis: style.textOverflow === 'ellipsis', clamp: !!style.getPropertyValue('-webkit-line-clamp') && style.getPropertyValue('-webkit-line-clamp') !== 'none' }]
+      : [];
+    const list = [...own, ...parent];
+    clippers.set(el, list);
+    return list;
+  };
+  const walker = doc.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+  const range = doc.createRange();
+  const seen = new Set<Element>();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const host = node.parentElement;
+    if (!host || !node.textContent?.trim() || /^(STYLE|SCRIPT|TITLE)$/.test(host.tagName)) continue;
+    const style = getComputedStyle(host);
     if (!visible(style)) continue;
-    const r = el.getBoundingClientRect();
-    if (!r.height) continue;
-    // Silent cut only: a clipping box hides part of the text with no mark. A line clamp ends with a visible "…" and is the
-    // MASTER's designed shortening (the 1P already warns about it and offers short labels), so it is not counted here.
+    range.selectNodeContents(node);
+    const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+    if (!rects.length) continue;
+    const essential = !!host.closest(REPORT_ESSENTIAL_SELECTOR);
     let cut = false;
-    // Any clipping ancestor on the page, up to and including the page itself.
-    for (let a: Element | null = el.parentElement; !cut && a; a = a.parentElement) {
-      if (clips(getComputedStyle(a))) {
-        const ar = a.getBoundingClientRect();
-        if (r.bottom > ar.bottom + 1 || r.top < ar.top - 1) cut = true;
+    let parts = rects.map((r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom }));
+    for (const clip of clippersOf(host)) {
+      const b = clip.box;
+      const horizontal = parts.some((r) => r.right > b.right + TOLERANCE || r.left < b.left - TOLERANCE);
+      // A text rect is the font's whole content area (ascent + descent, about 1.2–1.45em), taller than the ink and than a
+      // tight line box; glyph ink sits within about the middle 70% of it, so that band is compared vertically.
+      const vertical = parts.some((r) => { const c = (r.top + r.bottom) / 2; const h = (r.bottom - r.top) * INK_BAND; return c + h > b.bottom + TOLERANCE || c - h < b.top - TOLERANCE; });
+      if ((horizontal && !(clip.ellipsis && !essential)) || (vertical && !(clip.clamp && !essential))) { cut = true; break; }
+      // A designed "…" (ellipsis or line clamp) hides the rest on purpose: only what it shows is checked further out.
+      if (horizontal || vertical) {
+        parts = parts
+          .filter((r) => (r.top + r.bottom) / 2 < b.bottom && (r.top + r.bottom) / 2 > b.top && r.left < b.right && r.right > b.left)
+          .map((r) => ({ left: Math.max(r.left, b.left), right: Math.min(r.right, b.right), top: r.top, bottom: r.bottom }));
       }
-      if (a === page) break;
     }
-    if (cut) issues.push({ page: number, pageTitle: title, section: sectionOf(el, page), text: clean(el.textContent).slice(0, 40) });
+    if (cut && !seen.has(host)) {
+      seen.add(host);
+      issues.push({ page: number, pageTitle: title, section: sectionOf(host, page), text: clean(host.textContent).slice(0, 40) });
+    }
   }
+  range.detach();
   return issues;
 }
 

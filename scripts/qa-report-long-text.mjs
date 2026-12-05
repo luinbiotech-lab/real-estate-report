@@ -24,6 +24,11 @@ const NOTE_7 = '2026.09.02 등기 열람분상 과거 가처분 및 근저당권
 const NOTE_11 = '2026.09.02 등기 열람분상 과거 가처분 및 근저당권 설정은 말소 기록이 확인됩니다. 계약 체결 전 최신 등기사항전부증명서로 재확인하고, 토지거래허가구역 해당 여부와 위반건축물 표시 여부도 함께 확인합니다. 신축·용도변경은 별도 인허가 검토가 필요합니다.';
 const NOTE_TOO_LONG = `${NOTE_11} 임차인 명도 범위와 보증금 반환 일정은 계약서 특약으로 정리하고, 인접 필지 경계와 도로 지분은 측량 성과도로 다시 확인합니다. 공사 중 소음·분진 민원 가능성도 검토합니다. 일조권 사선 제한과 주차장 설치 기준이 신축 규모에 미치는 영향도 설계 단계에서 다시 산정해야 하며, 금융 조건 변동에 따른 총사업비 증가 가능성도 함께 봅니다.`;
 
+// 루인 review 2026-12-05 (#86 7437654274): a long ID with no spaces in the first risk sentence.
+const LONG_TOKEN = `${'A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6Q7R8'.repeat(8)}UNIQUE_END`;
+const NOTE_TOKEN = `등기 식별번호 ${LONG_TOKEN} 확인 필요.`;
+const MID_TOKEN = `${'A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6Q7R8'.repeat(3)}MID_END`; // fits once it wraps
+
 const CASES = [
   { key: 'stored-photo', title: '저장된 Snapshot 다시 열기 · 사진 있음', note: null, noPhotos: false, reopen: true },
   { key: 'stored-nophoto', title: '저장된 Snapshot 다시 열기 · 사진 없음', note: null, noPhotos: true, reopen: true },
@@ -177,6 +182,72 @@ try {
     const frames = await page.evaluate(() => document.querySelectorAll('iframe').length);
     assert(!frames, `인쇄용 iframe ${frames}개 생김`);
     return `인쇄 창 없음 · ${(await status.innerText()).slice(0, 80)}`;
+  });
+
+
+  // Long ID with no spaces (루인 7437654274 sample 1): it must wrap and print whole, or be blocked; never saved cut.
+  const tokenId = 'qa-longtext-token';
+  await seedReportFixture(page, { id: tokenId, name: '[테스트] 긴 식별자', fx: { key: 'lt-token', short: false, broker: true, sparse: false, managerName: '', noPhotos: false }, overrides: { risks: NOTE_TOKEN } });
+  console.log('\n== token: 공백 없는 긴 식별자');
+  await check('token', '긴 식별자: 통째로 인쇄되거나 저장 차단(잘린 채 저장 금지)', async () => {
+    await openDetail(tokenId);
+    const { text, result } = await savePdf('token');
+    if (/저장을 멈췄습니다/.test(text)) return `차단 · ${text.slice(0, 90)}`;
+    assert(result?.pdf, `저장 실패: ${result?.error || text}`);
+    const file = path.join(OUT, 'long-token.pdf');
+    await writeFile(file, result.pdf);
+    const all = squash([...Array(pageCount(file)).keys()].map((i) => pageText(file, i + 1, true)).join(''));
+    assert(all.includes(LONG_TOKEN), `PDF에 식별자 전체 없음(UNIQUE_END ${all.includes('UNIQUE_END') ? '있음' : '없음'})`);
+    return `줄바꿈되어 ${LONG_TOKEN.length}자 전체 인쇄(UNIQUE_END 포함)`;
+  });
+
+  const midId = 'qa-longtext-midtoken';
+  await seedReportFixture(page, { id: midId, name: '[테스트] 중간 식별자', fx: { key: 'lt-midtoken', short: false, broker: true, sparse: false, managerName: '', noPhotos: false }, overrides: { risks: `등기 식별번호 ${MID_TOKEN} 확인 필요.` } });
+  await check('token', '중간 길이 식별자: 칸 안에서 줄바꿈되어 전체 인쇄', async () => {
+    await openDetail(midId);
+    const { text, result } = await savePdf('midtoken');
+    assert(result?.pdf && /PDF를 저장했습니다/.test(text), `저장 안 됨: ${text}`);
+    const file = path.join(OUT, 'long-midtoken.pdf');
+    await writeFile(file, result.pdf);
+    const all = squash([...Array(pageCount(file)).keys()].map((i) => pageText(file, i + 1, true)).join(''));
+    assert(all.includes(MID_TOKEN), 'PDF에 식별자 전체 없음');
+    assert(!(result.inspection?.issues || []).length, JSON.stringify(result.inspection?.issues));
+    return `${MID_TOKEN.length}자 전체 인쇄 · 잘림 0`;
+  });
+
+  // Detector unit cases on the real page (루인 sample 2 and designed "…").
+  await check('detector', '작은 박스 속 <p><strong>HEAD</strong> 긴 본문</p>·가로 넘침·말줄임 판정', async () => {
+    const out = await page.evaluate(async () => {
+      const m = await import('/src/domain/professionalReport/reportLayoutFit.ts');
+      const long = '가'.repeat(400);
+      const make = (inner) => { const host = document.createElement('div'); host.innerHTML = `<div class="d1-sheet" style="position:relative;width:600px;height:400px;overflow:hidden">${inner}</div>`; document.body.appendChild(host); const n = m.findReportLayoutIssues(host).length; host.remove(); return n; };
+      return {
+        mixedChildren: make(`<div style="width:175px;height:30px;overflow:hidden"><p style="margin:0;font-size:12px"><strong>HEAD</strong> ${long}</p></div>`),
+        horizontalNoWrap: make(`<div style="width:175px;overflow:hidden;white-space:nowrap">${'X'.repeat(120)}</div>`),
+        designedEllipsis: make(`<div style="width:175px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${'X'.repeat(120)}</div>`),
+        designedClamp: make(`<p style="width:175px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden">${long}</p>`),
+        priceEllipsis: make(`<div class="dd-price-card"><strong style="display:block;width:60px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">41억 5,000만원 매도희망가</strong></div>`),
+        fits: make(`<div style="width:175px;height:60px;overflow:hidden"><p style="margin:0;font-size:12px"><strong>HEAD</strong> 짧은 본문</p></div>`),
+      };
+    });
+    assert(out.mixedChildren > 0, `자식 있는 글 잘림 감지 못함 ${JSON.stringify(out)}`);
+    assert(out.horizontalNoWrap > 0, `가로 잘림 감지 못함 ${JSON.stringify(out)}`);
+    assert(out.designedEllipsis === 0 && out.designedClamp === 0, `의도된 말줄임을 잘림으로 봄 ${JSON.stringify(out)}`);
+    assert(out.priceEllipsis > 0, `가격 말줄임을 통과시킴 ${JSON.stringify(out)}`);
+    assert(out.fits === 0, `들어맞는 글을 잘림으로 봄 ${JSON.stringify(out)}`);
+    return JSON.stringify(out);
+  });
+
+  // The 1P's designed "…" (long text without short labels) must still save: blocked only for silent cuts.
+  await check('detector', '1P 의도된 말줄임은 저장 허용', async () => {
+    const id1 = 'qa-longtext-1p';
+    await seedReportFixture(page, { id: id1, name: '[테스트] 1P 말줄임', fx: { key: 'lt-1p', short: false, broker: false, sparse: false, managerName: '' } });
+    await page.goto(`${BASE_URL}/document/proposal/${id1}`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('.d1-sheet', { timeout: 30_000 });
+    const ellipsized = await page.evaluate(() => [...document.querySelectorAll('.d1-sheet *')].filter((e) => { const s = getComputedStyle(e); return (s.textOverflow === 'ellipsis' && e.scrollWidth > e.clientWidth + 1) || (s.webkitLineClamp && s.webkitLineClamp !== 'none' && e.scrollHeight > e.clientHeight + 1); }).length);
+    const { text } = await savePdf('1p-ellipsis');
+    assert(/PDF를 저장했습니다/.test(text), text);
+    return `말줄임 ${ellipsized}곳 · 저장됨`;
   });
 
   // Engine guard alone (browser check skipped): squeeze the card on the server page and expect LAYOUT_OVERFLOW.
