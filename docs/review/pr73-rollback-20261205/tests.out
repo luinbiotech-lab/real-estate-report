@@ -1,0 +1,50 @@
+    t     |                     r                     
+----------+-------------------------------------------
+ T1 purge | {"rows_deleted": 1, "contacts_erased": 2}
+(1 row)
+
+    t    |  name  | contact_erased | marked 
+---------+--------+----------------+--------
+ T1 rows | A-89일 | f              | f
+ T1 rows | B-91일 | t              | t
+(2 rows)
+
+           t           |                     r                     
+-----------------------+-------------------------------------------
+ T2 2nd run idempotent | {"rows_deleted": 0, "contacts_erased": 0}
+(1 row)
+
+                  t                   
+--------------------------------------
+ T3 anon execute purge (expect ERROR)
+(1 row)
+
+psql:/tmp/claude-0/-home-user/8e1a9819-0c37-5ff8-8918-b3d952e7d19a/scratchpad/pr73/20-tests.sql:11: ERROR:  permission denied for function daon_purge_inquiry_contacts
+                     t                     
+-------------------------------------------
+ T4 anon insert w/o contact (expect ERROR)
+(1 row)
+
+psql:/tmp/claude-0/-home-user/8e1a9819-0c37-5ff8-8918-b3d952e7d19a/scratchpad/pr73/20-tests.sql:12: ERROR:  new row for relation "public_listing_inquiries" violates check constraint "public_listing_inquiries_contact_or_purged"
+                      t                       
+----------------------------------------------
+ T5 anon set contact_purged_at (expect ERROR)
+(1 row)
+
+psql:/tmp/claude-0/-home-user/8e1a9819-0c37-5ff8-8918-b3d952e7d19a/scratchpad/pr73/20-tests.sql:13: ERROR:  permission denied for table public_listing_inquiries
+                 t                 
+-----------------------------------
+ T6 anon normal insert (expect OK)
+(1 row)
+
+                           t                            
+--------------------------------------------------------
+ T7 staff clears contact w/o purged mark (expect ERROR)
+(1 row)
+
+psql:/tmp/claude-0/-home-user/8e1a9819-0c37-5ff8-8918-b3d952e7d19a/scratchpad/pr73/20-tests.sql:17: ERROR:  new row for relation "public_listing_inquiries" violates check constraint "public_listing_inquiries_contact_or_purged"
+      t      |        jobname         |  schedule   |                   command                    
+-------------+------------------------+-------------+----------------------------------------------
+ T8 cron job | daon-inquiry-retention | 10 18 * * * | select private.daon_purge_inquiry_contacts()
+(1 row)
+
