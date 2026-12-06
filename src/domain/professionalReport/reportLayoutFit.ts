@@ -10,7 +10,8 @@
  * output paths cannot disagree. It never edits or shortens report text.
  */
 
-export type ReportLayoutIssue = { page: number; pageTitle: string; section: string; text: string };
+/** field: the data-room input whose text overflows the page (the cut text is often a neighbour pushed out by it). */
+export type ReportLayoutIssue = { page: number; pageTitle: string; section: string; text: string; field?: string };
 
 export const REPORT_PAGE_SELECTOR = '.d1-sheet, .daon-frame-page, .daon-detail-page';
 /**
@@ -48,7 +49,12 @@ function pageNumber(page: Element, index: number): number {
 /**
  * Values that must never print shortened, not even with a visible "…": prices (루인 review 2026-12-05 7437654274).
  */
-export const REPORT_ESSENTIAL_SELECTOR = '.d1-price-band strong, .dd-price-card strong, .dd-price-position strong, .dd-metrics strong';
+export const REPORT_ESSENTIAL_SELECTOR = [
+  '.d1-price-band strong', '.dd-price-card strong', '.dd-price-position strong', '.dd-metrics strong',
+  // 루인 review 2026-12-06 7448110418: meaning must not be cut, not even with "…".
+  '.dd-price-layers-note', '.dd-estimate-basis', '.dd-metric-note', '.dd-acquisition p', '.dd-checklist li',
+  '.dd-card-meta', '.dd-scenario-evidence li', '.dd-foot span', '.dd-image.map figcaption',
+].join(', ');
 const TOLERANCE = 1.5; // px; card borders are 0.25–0.35mm and the border box is compared
 const INK_BAND = 0.35; // half-height of the ink band, as a share of the text rect height
 
@@ -61,7 +67,7 @@ type Clipper = { el: Element; box: DOMRect; ellipsis: boolean; clamp: boolean };
  * and never for REPORT_ESSENTIAL_SELECTOR values.
  */
 function pageIssues(page: Element, index: number): ReportLayoutIssue[] {
-  const issues: ReportLayoutIssue[] = [];
+  const issues: (ReportLayoutIssue & { host?: Element })[] = [];
   const title = pageTitle(page);
   const number = pageNumber(page, index);
   const doc = page.ownerDocument;
@@ -108,11 +114,21 @@ function pageIssues(page: Element, index: number): ReportLayoutIssue[] {
     }
     if (cut && !seen.has(host)) {
       seen.add(host);
-      issues.push({ page: number, pageTitle: title, section: sectionOf(host, page), text: clean(host.textContent).slice(0, 40) });
+      issues.push({ page: number, pageTitle: title, section: sectionOf(host, page), text: clean(host.textContent).slice(0, 40), host });
     }
   }
   range.detach();
-  return issues;
+  if (issues.length) {
+    // Where to fix: the cut text's own input if it has one, else the longest data-room input printed on this page
+    // (a long 종합의견 pushes the checklist below it out of the page; the checklist itself is fixed MASTER text).
+    const fields = [...page.querySelectorAll<HTMLElement>('[data-report-field]')].filter((el) => clean(el.textContent));
+    const longest = fields.sort((a, b) => clean(b.textContent).length - clean(a.textContent).length)[0];
+    for (const issue of issues) {
+      const own = issue.host?.closest<HTMLElement>('[data-report-field]');
+      issue.field = (own || longest)?.dataset.reportField;
+    }
+  }
+  return issues.map(({ host: _host, ...issue }) => issue);
 }
 
 export function findReportLayoutIssues(root: ParentNode): ReportLayoutIssue[] {
@@ -145,7 +161,7 @@ export function fitReportLayout(root: ParentNode): ReportLayoutIssue[] {
 
 /** One message for the person saving the report: which page, which card, which sentence, and what to do. */
 export function describeReportLayoutIssues(issues: ReportLayoutIssue[]): string {
-  const places = [...new Map(issues.map((issue) => [`${issue.page}|${issue.section}`, issue])).values()].slice(0, 3)
-    .map((issue) => `${issue.page}쪽${issue.pageTitle ? `(${issue.pageTitle})` : ''}${issue.section ? ` '${issue.section}' 칸` : ''}: "${issue.text}…"`);
+  const places = [...new Map(issues.map((issue) => [`${issue.page}|${issue.field || issue.section}`, issue])).values()].slice(0, 3)
+    .map((issue) => `${issue.page}쪽${issue.pageTitle ? `(${issue.pageTitle})` : ''}${issue.field ? ` 데이터룸 '${issue.field}' 문구가 길어` : ''}${issue.section ? ` '${issue.section}' 칸이` : ''} 잘림: "${issue.text}…"`);
   return `글이 칸을 넘쳐 일부가 인쇄되지 않아 저장을 멈췄습니다. 고칠 곳: ${places.join(' / ')}. 데이터룸에서 해당 문구를 줄이거나 나눈 뒤 다시 저장해 주세요.`;
 }

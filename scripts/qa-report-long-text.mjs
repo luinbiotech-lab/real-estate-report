@@ -144,6 +144,17 @@ try {
       assert(!lost.length, `${hit}쪽에 없는 문장: ${lost.join(' | ')}`);
       return `${hit}쪽: 제목 + ${sentences.length}문장 모두(끝 "${first.slice(-14)}")`;
     });
+    // 루인 7448110418: price basis, comparable basis, metric note, acquisition case, checklist, card meta (pre-contract
+    // conditions), scenario notes and page sources (map source) must print whole: every such text on screen is in the PDF.
+    await check(fx.key, '필수 문장(가격 근거·비교 근거·지표 주석·매입 판단·계약 전 확인·시나리오 주석·출처) 전부 인쇄', async () => {
+      const texts = await page.evaluate(async () => { const m = await import('/src/domain/professionalReport/reportLayoutFit.ts'); return [...document.querySelectorAll(m.REPORT_ESSENTIAL_SELECTOR)].filter((el) => !el.closest('.d1-sheet') && el.textContent.trim()).map((el) => ({ cls: (el.className || el.parentElement.className || el.tagName).toString().split(' ')[0], text: el.textContent.trim() })); });
+      const all = squash([...Array(pageCount(file)).keys()].map((i) => pageText(file, i + 1, true)).join(''));
+      const lost = texts.filter((t) => !all.includes(squash(t.text)));
+      assert(texts.length >= 8, `필수 문장 ${texts.length}개만 찾음`);
+      assert(!lost.length, `PDF에 없는 필수 문장 ${lost.length}개: ${lost.slice(0, 3).map((t) => `${t.cls} "${t.text.slice(0, 30)}"`).join(' | ')}`);
+      const kinds = [...new Set(texts.map((t) => t.cls))];
+      return `${texts.length}개(${kinds.join(', ')}) 모두 인쇄`;
+    });
     await check(fx.key, '모든 쪽 잘린 글 0(고정 엔진, 인쇄 매체)', async () => {
       const inspection = saved.result.inspection;
       assert(inspection && Array.isArray(inspection.issues), '엔진 배치 검사 결과 없음');
@@ -215,6 +226,17 @@ try {
     return `${MID_TOKEN.length}자 전체 인쇄 · 잘림 0`;
   });
 
+  // Long 매입 판단(종합의견): blocked, and the message names the data-room field, not only the pushed-out checklist.
+  const acqId = 'qa-longtext-acquisition';
+  await seedReportFixture(page, { id: acqId, name: '[테스트] 긴 종합의견', fx: { key: 'lt-acq', short: false, broker: true, sparse: false, managerName: '', noPhotos: false }, overrides: { overallOpinion: Array(14).fill('확인된 토지·건물·입지·명도·권리 정보를 종합해 매입 판단 근거를 확정합니다.').join(' ') } });
+  await check('acquisition', '긴 종합의견: 저장 차단 + 데이터룸 종합의견을 고칠 곳으로 안내', async () => {
+    await openDetail(acqId);
+    const { text } = await savePdf('acquisition');
+    assert(/저장을 멈췄습니다/.test(text), `차단 안 됨: ${text.slice(0, 120)}`);
+    assert(/데이터룸 '종합의견'/.test(text), `안내가 입력 칸을 가리키지 않음: ${text.slice(0, 200)}`);
+    return text.slice(0, 150);
+  });
+
   // Detector unit cases on the real page (루인 sample 2 and designed "…").
   await check('detector', '작은 박스 속 <p><strong>HEAD</strong> 긴 본문</p>·가로 넘침·말줄임 판정', async () => {
     const out = await page.evaluate(async () => {
@@ -226,6 +248,8 @@ try {
         horizontalNoWrap: make(`<div style="width:175px;overflow:hidden;white-space:nowrap">${'X'.repeat(120)}</div>`),
         designedEllipsis: make(`<div style="width:175px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${'X'.repeat(120)}</div>`),
         designedClamp: make(`<p style="width:175px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden">${long}</p>`),
+        acquisitionClamp: make(`<div class="dd-acquisition"><p style="width:175px;margin:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden">${long}</p></div>`),
+        checklistEllipsis: make(`<ol class="dd-checklist"><li style="width:120px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">잔금일 기준 명도 및 인도 범위 계약서 명문화</li></ol>`),
         priceEllipsis: make(`<div class="dd-price-card"><strong style="display:block;width:60px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">41억 5,000만원 매도희망가</strong></div>`),
         fits: make(`<div style="width:175px;height:60px;overflow:hidden"><p style="margin:0;font-size:12px"><strong>HEAD</strong> 짧은 본문</p></div>`),
       };
@@ -233,6 +257,7 @@ try {
     assert(out.mixedChildren > 0, `자식 있는 글 잘림 감지 못함 ${JSON.stringify(out)}`);
     assert(out.horizontalNoWrap > 0, `가로 잘림 감지 못함 ${JSON.stringify(out)}`);
     assert(out.designedEllipsis === 0 && out.designedClamp === 0, `의도된 말줄임을 잘림으로 봄 ${JSON.stringify(out)}`);
+    assert(out.acquisitionClamp > 0 && out.checklistEllipsis > 0, `필수 문장 말줄임을 통과시킴 ${JSON.stringify(out)}`);
     assert(out.priceEllipsis > 0, `가격 말줄임을 통과시킴 ${JSON.stringify(out)}`);
     assert(out.fits === 0, `들어맞는 글을 잘림으로 봄 ${JSON.stringify(out)}`);
     return JSON.stringify(out);

@@ -102,3 +102,8 @@ html:root .daon-detail-master .daon-detail-page-4 .dd-reason-three>.dd-gold-card
 /* Body sentences may also break inside a long word when their grid column is sized by content (break-word alone keeps
    the long word as the column's minimum width and the card would grow past the page). */
 .daon-detail-master p,.daon-one-page-master p,.daon-frame-page p{overflow-wrap:anywhere}
+/* 2026-12-06 루인 review 7448110418: price basis, comparable basis, metric note, acquisition case and the pre-contract
+   checklist must print whole. They grow with their text (no line clamp, no one-line "…"); if the page then overflows,
+   the layout guard shrinks the page or blocks saving with where to fix (src/domain/professionalReport/reportLayoutFit.ts). */
+html:root .daon-detail-master .dd-price-layers-note,html:root .daon-detail-master .dd-estimate-basis,html:root .daon-detail-master .dd-metric-note,html:root .daon-detail-master .dd-acquisition p{display:block;-webkit-line-clamp:unset;overflow:visible}
+html:root .daon-detail-master .dd-checklist li{white-space:normal;text-overflow:clip;overflow:visible}
