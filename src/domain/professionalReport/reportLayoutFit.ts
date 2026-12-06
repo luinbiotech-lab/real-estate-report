@@ -128,7 +128,7 @@ function pageIssues(page: Element, index: number): ReportLayoutIssue[] {
       issue.field = (own || longest)?.dataset.reportField;
     }
   }
-  return issues.map(({ host: _host, ...issue }) => issue);
+  return issues.map((issue) => { const { host, ...rest } = issue; void host; return rest; });
 }
 
 export function findReportLayoutIssues(root: ParentNode): ReportLayoutIssue[] {
