@@ -11,7 +11,7 @@
  */
 
 /** field: the data-room input whose text overflows the page (the cut text is often a neighbour pushed out by it). */
-export type ReportLayoutIssue = { page: number; pageTitle: string; section: string; text: string; field?: string };
+export type ReportLayoutIssue = { page: number; pageTitle: string; section: string; text: string; field?: string; fieldInferred?: boolean };
 
 export const REPORT_PAGE_SELECTOR = '.d1-sheet, .daon-frame-page, .daon-detail-page';
 /**
@@ -126,6 +126,8 @@ function pageIssues(page: Element, index: number): ReportLayoutIssue[] {
     for (const issue of issues) {
       const own = issue.host?.closest<HTMLElement>('[data-report-field]');
       issue.field = (own || longest)?.dataset.reportField;
+      // 루인 review 2026-12-06 7457137785: a field guessed from the page (not the cut text's own input) is a candidate only.
+      if (!own && issue.field) issue.fieldInferred = true;
     }
   }
   return issues.map((issue) => { const { host, ...rest } = issue; void host; return rest; });
@@ -162,6 +164,12 @@ export function fitReportLayout(root: ParentNode): ReportLayoutIssue[] {
 /** One message for the person saving the report: which page, which card, which sentence, and what to do. */
 export function describeReportLayoutIssues(issues: ReportLayoutIssue[]): string {
   const places = [...new Map(issues.map((issue) => [`${issue.page}|${issue.field || issue.section}`, issue])).values()].slice(0, 3)
-    .map((issue) => `${issue.page}쪽${issue.pageTitle ? `(${issue.pageTitle})` : ''}${issue.field ? ` 데이터룸 '${issue.field}' 문구가 길어` : ''}${issue.section ? ` '${issue.section}' 칸이` : ''} 잘림: "${issue.text}…"`);
+    .map((issue) => {
+      const where = `${issue.page}쪽${issue.pageTitle ? `(${issue.pageTitle})` : ''}`;
+      const box = issue.section ? ` '${issue.section}' 칸` : '';
+      if (issue.field && !issue.fieldInferred) return `${where} 데이터룸 '${issue.field}' 문구가 길어${box} 글이 잘림: "${issue.text}…"`;
+      const cause = issue.field ? ` (원인 후보: 이 쪽에서 가장 긴 데이터룸 '${issue.field}' 문구, 확인 필요)` : '';
+      return `${where}${box || ' 글'}이 밀려 잘림: "${issue.text}…"${cause}`;
+    });
   return `글이 칸을 넘쳐 일부가 인쇄되지 않아 저장을 멈췄습니다. 고칠 곳: ${places.join(' / ')}. 데이터룸에서 해당 문구를 줄이거나 나눈 뒤 다시 저장해 주세요.`;
 }

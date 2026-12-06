@@ -234,7 +234,9 @@ try {
     const { text } = await savePdf('acquisition');
     assert(/저장을 멈췄습니다/.test(text), `차단 안 됨: ${text.slice(0, 120)}`);
     assert(/데이터룸 '종합의견'/.test(text), `안내가 입력 칸을 가리키지 않음: ${text.slice(0, 200)}`);
-    return text.slice(0, 150);
+    // 루인 7457137785: the pushed-out card and the cause field read apart; a field guessed from the page is only a candidate.
+    assert(/원인 후보: 이 쪽에서 가장 긴 데이터룸 '종합의견'|데이터룸 '종합의견' 문구가 길어 '[^']*' 칸 글이 잘림|데이터룸 '종합의견' 문구가 길어 글이 잘림/.test(text), `원인과 잘린 칸 구분 안 됨: ${text.slice(0, 220)}`);
+    return text.slice(0, 220);
   });
 
   // Detector unit cases on the real page (루인 sample 2 and designed "…").
