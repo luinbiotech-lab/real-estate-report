@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowBackRounded, CheckCircleOutlineRounded, LockOutlined, PictureAsPdfRounded, PrintRounded, RefreshRounded } from '@mui/icons-material';
-import { useFixedReportPdf } from '../hooks/useFixedReportPdf';
+import { useFixedReportPdf, useReportLayoutFit } from '../hooks/useFixedReportPdf';
 import { FixedPdfStatus } from '../components/professionalReport/FixedPdfStatus';
 import { Alert, Button, Chip, CircularProgress } from '@mui/material';
 import { useReactToPrint } from 'react-to-print';
@@ -48,6 +48,7 @@ export default function ProfessionalReportSnapshotPage() {
   const print = useReactToPrint({ contentRef, documentTitle: snapshot ? `DAON_Professional_Report_MASTER_v${snapshot.reportVersion}` : 'DAON_Professional_Report_MASTER' });
   const buildPdfBase = useCallback(() => (snapshot && snapshot.id === snapshotId ? { version: 1 as const, kind: 'detail' as const, snapshot } : null), [snapshot, snapshotId]);
   const fixedPdf = useFixedReportPdf(contentRef, buildPdfBase, snapshot ? `DAON_Professional_Report_MASTER_v${snapshot.reportVersion}` : 'DAON_Professional_Report_MASTER');
+  useReportLayoutFit(contentRef, snapshot);
   // Output the pre-publish dialog continues to when the action is 'print': the fixed-engine PDF or the browser print.
   const [pendingOutput, setPendingOutput] = useState<'pdf' | 'print'>('pdf');
 
@@ -151,7 +152,7 @@ export default function ProfessionalReportSnapshotPage() {
   const blankFields = detailBlankFields(model);
   // A final (ready) Snapshot is already published; its blanks were acknowledged when it was confirmed.
   const blankAcknowledgedNow = snapshot.status !== 'draft' || !needsBlankFieldConfirmation(blankFields, blankAcknowledged);
-  const runPublishAction = (action: ReportPublishAction, output: 'pdf' | 'print' = pendingOutput) => { if (action === 'finalize') void markReady(); else if (output === 'pdf') void fixedPdf.save(); else print(); };
+  const runPublishAction = (action: ReportPublishAction, output: 'pdf' | 'print' = pendingOutput) => { if (action === 'finalize') void markReady(); else if (output === 'pdf') void fixedPdf.save(); else fixedPdf.guardPrint(print); };
   const requestPublishAction = (action: ReportPublishAction, output: 'pdf' | 'print' = 'pdf') => {
     setPendingOutput(output);
     if (!blankAcknowledgedNow) { setBlankPrompt(action); return; }
@@ -169,7 +170,7 @@ export default function ProfessionalReportSnapshotPage() {
       </div>
     </nav>
     <ReportBlankFieldsNotice fields={blankFields} acknowledged={blankAcknowledgedNow} className="professional-report-alert" />
-    <FixedPdfStatus state={fixedPdf.state} onClose={fixedPdf.reset} onFallbackPrint={() => { fixedPdf.reset(); print(); }} className="professional-report-alert" />
+    <FixedPdfStatus state={fixedPdf.state} onClose={fixedPdf.reset} onFallbackPrint={() => { fixedPdf.reset(); fixedPdf.guardPrint(print); }} className="professional-report-alert" />
     <ReportBlankFieldsDialog
       open={blankPrompt !== null}
       fields={blankFields}

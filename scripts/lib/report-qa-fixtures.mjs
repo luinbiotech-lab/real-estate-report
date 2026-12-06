@@ -61,7 +61,7 @@ export async function waitForSeed(page) {
 
 /**
  * Write one QA fixture property (plus media, spaces and, unless sparse, comparables and price estimate) into IndexedDB.
- * fx: { key, short, broker, sparse, managerName }. overrides: extra Property fields applied last (e.g. a long address).
+ * fx: { key, short, broker, sparse, managerName, noPhotos }. overrides: extra Property fields applied last (e.g. a long address).
  */
 export async function seedReportFixture(page, { id, name, fx, overrides = {} }) {
   await page.evaluate(async ({ id, name, seedId, fx, long, short, broker, estimate, deals, overrides }) => {
@@ -87,6 +87,8 @@ export async function seedReportFixture(page, { id, name, fx, overrides = {} }) 
         managerName: fx.managerName, managerPhone: '', managerEmail: '',
         brokerAchievablePrice: fx.broker ? broker.price : 0, brokerAchievablePriceRationale: fx.broker ? 'QA: 인근 매수 문의 2건 기준' : '', brokerAchievablePriceConfirmedAt: fx.broker ? broker.confirmedAt : '',
         ...blank,
+        // fx.noPhotos (2026-12-05, 루인 long-text review): no exterior photo at all, so "with/without photos" layouts both run.
+        ...(fx.noPhotos ? { mainImage: '' } : {}),
         ...overrides,
         createdAt: now, updatedAt: now,
       };
@@ -95,7 +97,7 @@ export async function seedReportFixture(page, { id, name, fx, overrides = {} }) 
       await new Promise((res, rej) => {
         const tx = db.transaction(['properties', 'propertyMedia', 'propertyDataSources', 'propertySpaces'], 'readwrite');
         tx.objectStore('properties').put(property);
-        [media(0, '/__qa__/exterior.png', 'QA 외관(생성 이미지)'), media(1, '/__qa__/street.png', 'QA 가로(생성 이미지)')].forEach((m) => tx.objectStore('propertyMedia').put(m));
+        (fx.noPhotos ? [] : [media(0, '/__qa__/exterior.png', 'QA 외관(생성 이미지)'), media(1, '/__qa__/street.png', 'QA 가로(생성 이미지)')]).forEach((m) => tx.objectStore('propertyMedia').put(m));
         [space(1, '3F', '주택', 81.98, '주거공간'), space(2, '2F', '주택', 81.98, '주거공간'), space(3, '1F', '근린생활시설 + 점포', 81.98, '전면 상가 및 출입부'), space(4, 'B1', '다가구용 단독주택(1가구)', 103.14, '방음시설 설치 · 음악/취미/모임공간')].forEach((s) => tx.objectStore('propertySpaces').put(s));
         if (!fx.sparse) {
           tx.objectStore('propertyDataSources').put({ id: `comparables:${id}`, propertyId: id, fieldKey: 'nearbyTransactions', resourceType: 'comparable_transaction_set', sourceType: 'public_api', sourceName: 'QA 비교거래(테스트 값)', sourceReference: 'qa', collectedAt: now, verificationStatus: 'confirmed', metadata: { rows: deals.map((d) => ({ label: `${d.legalDong} ${d.jibun}`, salePrice: d.dealAmount, landAreaPyeong: Math.round((d.landAreaSqm / 3.305785) * 100) / 100, landUnitPrice: d.landPricePerPyeong, tradeDate: d.dealDate })) }, createdAt: now });

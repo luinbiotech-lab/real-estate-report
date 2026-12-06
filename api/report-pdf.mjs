@@ -73,6 +73,7 @@ export default async function handler(request, response) {
     })) response.setHeader(key, value);
     return response.end(pdf);
   } catch (error) {
+    if (error?.code === 'LAYOUT_OVERFLOW') return fail(response, 422, 'LAYOUT_OVERFLOW', String(error.message).slice(0, 600), origin);
     const message = error?.code === 'RENDER_FAILED' ? `보고서를 그리지 못했습니다: ${String(error.message).slice(0, 200)}` : 'PDF 생성 서버 오류입니다. 잠시 후 다시 시도해 주세요.';
     return fail(response, error?.code === 'RENDER_FAILED' ? 422 : 500, error?.code === 'RENDER_FAILED' ? 'RENDER_FAILED' : 'PDF_ENGINE_FAILED', message, origin);
   }

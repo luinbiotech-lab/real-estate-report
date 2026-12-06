@@ -78,7 +78,6 @@ export function DaonOnePageMaster({ property: p, priceEstimate = null }: { prope
         : '';
   const parkingNote = hasNumber(p.parkingField) ? `* ${p.parkingFieldNote || '현장 이용 기준'}` : '';
   const heroHeadline = shortOrFirstLine(p.shortHeadline, p.investmentPoints, first(p.features, '입지와 활용가치를 함께 검토하는 자산'));
-  const locationCaption = [p.nearbyStation || '', p.roadCondition || ''].filter(Boolean).join(' · ');
   // Broker-checked short labels win; otherwise the stored first line is printed as written (owner decision 2026-11-04).
   const occupancySummary = shortOrFirstLine(p.shortOccupancyLabel, p.occupancyStatus);
   const roadSummary = shortOrFirstLine(p.shortRoadLabel, p.roadCondition);
@@ -169,16 +168,16 @@ export function DaonOnePageMaster({ property: p, priceEstimate = null }: { prope
           </div>
         </div>
 
-        <div className={`d1-right ${p.mapImage ? '' : 'd1-right-no-map'}`}>
+        {/* 2026-12-04 (루인 review of PR #83, option A): the 1P is the externally distributed sheet. A stored NAVER static map
+            was cropped (object-fit cover + caption) so its logo/copyright disappeared, and commercial PDF use of the map is
+            not yet confirmed. Until both are settled in a separate PR, the 1P never prints mapImage and always uses the
+            no-map layout (the layout 루치오 approved on 12/2). The detail report map (contain, logo visible) is unchanged. */}
+        <div className="d1-right d1-right-no-map">
           {/* No points entered: the section is hidden like other blank fields (the pre-print blank-field popup already lists
               '핵심 투자포인트'); an empty titled box is not printed. */}
           {points.length > 0 && <section className="d1-points">
             <div className="d1-section-title"><b>핵심 포인트</b><small>KEY INVESTMENT HIGHLIGHTS</small></div>
             <ol>{points.map((point, index) => <li key={`${point}-${index}`}><span>✓</span><b title={point}>{point}</b></li>)}</ol>
-          </section>}
-          {p.mapImage && <section className="d1-map">
-            <img src={p.mapImage} alt={`${p.name} 위치 지도`} />
-            {locationCaption && <div className="d1-map-caption">{locationCaption}</div>}
           </section>}
         </div>
       </section>
