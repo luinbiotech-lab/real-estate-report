@@ -4,7 +4,7 @@
  * Every MASTER page is a fixed A4 box whose cards and body clip overflow. A long stored sentence (for example an 11-line
  * risk note) used to disappear silently inside a card. This module:
  *   1. finds every text fragment cut by any clipping box on its page (horizontal or vertical), with no "…" to show it,
- *   2. shrinks a detail page's body content in small steps (zoom 0.98 → 0.96) until nothing is cut,
+ *   2. shrinks a detail page's body content in small steps (zoom 0.98 only) until nothing is cut,
  *   3. reports what is still cut, with the page and section, so PDF save and browser print can be blocked.
  * The same code runs in the preview, before browser print, and in the fixed PDF engine (render.html), so the three
  * output paths cannot disagree. It never edits or shortens report text.
@@ -15,10 +15,11 @@ export type ReportLayoutIssue = { page: number; pageTitle: string; section: stri
 
 export const REPORT_PAGE_SELECTOR = '.d1-sheet, .daon-frame-page, .daon-detail-page';
 /**
- * Body scale steps. 루인 (2026-12-05): 6.7px (about 5pt) is not a readable floor, so shrinking stops at 0.96: 7.6px card
- * text stays at about 7.3px (5.5pt). Anything that still does not fit is blocked with where to fix it.
+ * Body scale steps. 루치오 decision 2026-12-06 (card, after the A4 100% 1.00/0.98/0.96 comparison): shrink to 0.98 only
+ * (7.6px card text → about 7.45px, 5.6pt). 5.5pt (0.96) was not approved by 루인 (#86 7457137785). Anything that still
+ * does not fit is blocked with where to fix it.
  */
-export const REPORT_FIT_STEPS = [0.98, 0.96] as const;
+export const REPORT_FIT_STEPS = [0.98] as const;
 const FIT_TARGET = ':scope > .dd-body > *';
 
 const visible = (style: CSSStyleDeclaration) => style.display !== 'none' && style.visibility !== 'hidden';
