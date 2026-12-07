@@ -42,7 +42,7 @@ const blank = (v: string) => v.trim() === '';
 function applyQuestion(text: string, form: Form): { topic: Topic | null; form: Form } {
   const pre = prefillFromQuestion(text);
   if (pre.topic === 'unsupported') return { topic: null, form };
-  const next = { ...form, ...(pre.use ? { use: pre.use } : {}) };
+  const next = { ...form, use: pre.use ?? EMPTY.use }; // a new question never inherits the previous one's 용도
   const [a, b, c] = pre.amounts;
   if (pre.topic === 'capital-gains-tax') { if (a) next.buy = man(a); if (b) next.sell = man(b); }
   else if (pre.topic === 'rental-yield') { if (a) next.price = man(a); if (b) next.deposit = man(b); if (c) next.rent = man(c); }

@@ -42,6 +42,20 @@ expect(JSON.stringify(ask.parseAllAmounts('20억에 사서 10년 뒤 35억에 �
 expect(JSON.stringify(ask.parseAllAmounts('20억 10년')) === '[2000000000]', '"10년"을 금액으로 읽으면 안 됩니다.');
 eq(ask.parseKoreanAmount('41억 5천'), 4_150_000_000, '41억 5천');
 eq(ask.classifyQuestion('오늘 날씨 어때'), 'unsupported', '관련 없는 질문');
+// 독립 검토(12/7) 회귀: 용도·연도·단위 없는 뒷자리
+eq(ask.prefillFromQuestion('오피스텔 5억 취득세는?').use, 'non-housing', '오피스텔은 건축물 취득세(4.6%)로 계산합니다.');
+eq(ask.prefillFromQuestion('집합건물 상가 10억 취득세').use, 'non-housing', "'집합건물'의 '집'을 주택으로 읽으면 안 됩니다.");
+eq(ask.prefillFromQuestion('집 6억 취득세').use, 'housing', "'집'은 주택입니다.");
+eq(ask.prefillFromQuestion('아파트 8억 취득세').use, 'housing', '아파트는 주택입니다.');
+eq(ask.prefillFromQuestion('2020년에 5억에 산 상가 8억에 팔면 양도세').years, undefined, "'2020년'을 보유 기간으로 읽으면 안 됩니다.");
+eq(ask.prefillFromQuestion('2018년에 사서 2026년에 판 상가 양도세').years, 8, '연도 두 개는 차이를 보유 기간으로 씁니다.');
+eq(ask.prefillFromQuestion('20억에 사서 10년 뒤 35억에 판 상가 양도세는?').years, 10, '10년 뒤 = 보유 10년');
+eq(ask.parseKoreanAmount('3억 5000'), 350_000_000, '"3억 5000" = 3억 5천만');
+expect(JSON.stringify(ask.parseAllAmounts('20억에 사서 10년 뒤 35억에 판')) === '[2000000000,3500000000]', '뒷자리 규칙 뒤에도 금액 2개');
+{
+  const r = calc.acquisitionTax({ price: 5e8, use: ask.prefillFromQuestion('오피스텔 5억 취득세는?').use, homesAfter: 1, over85: false });
+  eq(r.total, 23_000_000, '오피스텔 5억 시험 계산값 = 2,300만원');
+}
 
 // 음수·NaN·무한대·범위 밖 입력 → 입력 확인 (0으로 대체 금지)
 const bad = [

@@ -25,18 +25,20 @@ const UNIT: Array<[RegExp, number]> = [[/억/, 100_000_000], [/천만/, 10_000_0
 
 /** "41억 5천" → 4_150_000_000. Reads 억 then the remainder; a bare 천 after 억 means 천만 (spoken style). */
 export function parseKoreanAmount(text: string): number | null {
-  const match = text.replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*억(?:\s*(\d+(?:\.\d+)?)\s*(천만|천|백만|만))?|(\d+(?:\.\d+)?)\s*(천만|백만|만)\s*원?/);
+  const match = text.replace(/,/g, '').match(/(\d+(?:\.\d+)?)\s*억(?:\s*(\d+(?:\.\d+)?)\s*(천만|천|백만|만)|\s*(\d{3,4})(?![\d.]|\s*(?:년|개|%|평|㎡)))?|(\d+(?:\.\d+)?)\s*(천만|백만|만)\s*원?/);
   if (!match) return null;
   if (match[1]) {
     let total = Number(match[1]) * 100_000_000;
     if (match[2]) {
       const unit = match[3] ? UNIT.find(([re]) => re.test(match[3]))?.[1] ?? 10_000 : 10_000_000;
       total += Number(match[2]) * unit;
+    } else if (match[4]) {
+      total += Number(match[4]) * 10_000; // "3억 5000" = 3억 5천만 (bare 3–4 digit remainder is 만원)
     }
     return Math.round(total);
   }
-  const unit = UNIT.find(([re]) => re.test(match[5]))?.[1] ?? 1;
-  return Math.round(Number(match[4]) * unit);
+  const unit = UNIT.find(([re]) => re.test(match[6]))?.[1] ?? 1;
+  return Math.round(Number(match[5]) * unit);
 }
 
 export function classifyQuestion(text: string): AdvisorTopic {
@@ -61,7 +63,7 @@ export const won = (value: number) => {
 /** Every amount in the sentence, in order ("20억에 사서 35억에 팔면" → [20억, 35억]). */
 export function parseAllAmounts(text: string): number[] {
   const out: number[] = [];
-  const re = /(\d+(?:\.\d+)?)\s*억(?:\s*(\d+(?:\.\d+)?)\s*(천만|천|백만|만))?|(\d+(?:\.\d+)?)\s*(천만|백만|만)\s*원?/g;
+  const re = /(\d+(?:\.\d+)?)\s*억(?:\s*(\d+(?:\.\d+)?)\s*(천만|천|백만|만)|\s*(\d{3,4})(?![\d.]|\s*(?:년|개|%|평|㎡)))?|(\d+(?:\.\d+)?)\s*(천만|백만|만)\s*원?/g;
   for (const match of text.replace(/,/g, '').matchAll(re)) {
     const value = parseKoreanAmount(match[0]);
     if (value) out.push(value);
@@ -73,7 +75,23 @@ export interface QuestionPrefill { topic: AdvisorTopic; amounts: number[]; years
 
 /** What the spoken question already told us; the calculator form fills these and asks for the rest. */
 export function prefillFromQuestion(text: string): QuestionPrefill {
-  const years = text.match(/(\d+)\s*년/);
-  const use = /아파트|주택|집|빌라|오피스텔/.test(text) ? 'housing' : /상가|건물|빌딩|토지|땅|사무실|근생/.test(text) ? 'non-housing' : undefined;
-  return { topic: classifyQuestion(text), amounts: parseAllAmounts(text), years: years ? Number(years[1]) : undefined, use };
+  return { topic: classifyQuestion(text), amounts: parseAllAmounts(text), years: holdingYears(text), use: propertyUseFromQuestion(text) };
+}
+
+/** Holding period: "10년 뒤/보유" → 10. A calendar year ("2020년에") is never a holding period; two calendar years give their difference. */
+export function holdingYears(text: string): number | undefined {
+  const calendar = [...text.matchAll(/(?<!\d)((?:19|20)\d{2})\s*년/g)].map((m) => Number(m[1]));
+  const span = text.replace(/(?<!\d)(?:19|20)\d{2}\s*년/g, ' ').match(/(?<!\d)(\d{1,2})\s*년/);
+  if (span) return Number(span[1]);
+  if (calendar.length >= 2) return Math.abs(calendar[calendar.length - 1] - calendar[0]);
+  return undefined;
+}
+
+/** 오피스텔 is taxed on acquisition as a building (4.6%), so it is non-housing here; 집합건물 is not '집'. */
+export function propertyUseFromQuestion(text: string): QuestionPrefill['use'] {
+  const t = text.replace(/집합\s*건물/g, '건물');
+  if (/오피스텔/.test(t)) return 'non-housing';
+  if (/아파트|주택|빌라|(?<![가-힣])집(?![가-힣])|집(?=[을이은에도])/.test(t)) return 'housing';
+  if (/상가|건물|빌딩|토지|땅|사무실|근생/.test(t)) return 'non-housing';
+  return undefined;
 }
