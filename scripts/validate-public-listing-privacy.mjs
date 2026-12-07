@@ -164,6 +164,14 @@ const office = { name: `${property.companyName || '테스트'} 공인중개사�
 // 2026-11-27 루인 #86 RB-5a07a4d: office values need an official registration check (source + date) before publishing.
 expect(snap.publishBlockers(opProperty, { ...opSnap, office: { ...office, registrationCheckSource: '' } }, 'dong').some((r) => r.includes('등록정보 확인')), '등록정보 확인 방법 없으면 게시 차단');
 expect(snap.publishBlockers(opProperty, { ...opSnap, office: { ...office, registrationCheckSource: '지인 확인' } }, 'dong').some((r) => r.includes('등록정보 확인')), '공식 확인 방법이 아니면 게시 차단');
+{ // independent review 2026-12-07: anon reads the whole snapshot jsonb, so only the five 표시사항 may be published.
+  const pub = snap.publicSnapshot({ ...opSnap, office });
+  expect(Object.keys(pub.office).sort().join(',') === 'address,name,phone,registrationNumber,representative', `게시 snapshot에는 표시사항 5개만: ${Object.keys(pub.office)}`);
+  expect(!JSON.stringify(pub).includes('registrationCheck'), '등록정보 확인 방법·확인일은 공개 snapshot에 없음');
+  expect(snap.publicSnapshot(opSnap) === opSnap, 'office 없으면 그대로');
+  const panel = readFileSync('src/components/platform/PublishPanel.tsx', 'utf8');
+  expect(panel.includes('publicListingStore.publish(property.id, publicSnapshot(snapshot), level)'), '게시 경로가 publicSnapshot을 사용');
+}
 expect(snap.publishBlockers(opProperty, { ...opSnap, office: { ...office, registrationCheckedAt: '어제' } }, 'dong').some((r) => r.includes('등록정보 확인')), '확인일 형식이 아니면 게시 차단');
 const viewSource = readFileSync('src/components/platform/PublicListingView.tsx', 'utf8');
 expect(!viewSource.includes('registrationCheck'), '등록정보 확인 방법·확인일은 공개 화면에 표시하지 않습니다.');

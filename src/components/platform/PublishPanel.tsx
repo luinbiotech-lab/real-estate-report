@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Button } from '@mui/material';
 import { OpenInNewRounded, PublicRounded, PublicOffRounded } from '@mui/icons-material';
 import type { AddressLevel } from '../../domain/platform/publicListing';
-import { PUBLISHABLE_ADDRESS_LEVELS, publishBlockers, type PublicListingSnapshot } from '../../domain/platform/publicListingSnapshot';
+import { PUBLISHABLE_ADDRESS_LEVELS, publicSnapshot, publishBlockers, type PublicListingSnapshot } from '../../domain/platform/publicListingSnapshot';
 import { publicListingStore, type PublicListingRecord } from '../../services/publicListingStore';
 import { remoteAuthGateway } from '../../services/authProviderService';
 import { REMOTE_OPERATIONAL_MODE } from '../../services/operationalDataMode';
@@ -41,7 +41,7 @@ export default function PublishPanel({ property, view, level, ready }: { propert
     setBusy(true); setMessage(null);
     try {
       if (action === 'publish') {
-        const next = await publicListingStore.publish(property.id, snapshot, level);
+        const next = await publicListingStore.publish(property.id, publicSnapshot(snapshot), level);
         setRecord(next);
         setMessage({ severity: 'success', text: published ? '공개 화면을 지금 자료로 다시 만들었습니다.' : '게시했습니다. 아래 주소를 구매자에게 보내면 로그인 없이 열립니다.' });
       } else {

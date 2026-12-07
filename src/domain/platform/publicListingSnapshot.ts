@@ -196,3 +196,13 @@ export function publishBlockers(property: Property, snapshot: PublicListingSnaps
   if (lot && text.includes(lot)) reasons.push('공개 내용에 지번이 들어 있습니다.');
   return [...new Set(reasons)];
 }
+
+/**
+ * What actually goes public: the five 표시사항 only. How and when the registration was checked is required to publish
+ * (publishBlockers) but stays internal (independent review 2026-12-07: anon reads the whole snapshot jsonb).
+ */
+export function publicSnapshot(snapshot: PublicListingSnapshot): PublicListingSnapshot {
+  if (!snapshot.office) return snapshot;
+  const { name, address, phone, registrationNumber, representative } = snapshot.office;
+  return { ...snapshot, office: { name, address, phone, registrationNumber, representative } };
+}
