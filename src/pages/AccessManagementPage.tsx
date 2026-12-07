@@ -201,7 +201,7 @@ export default function AccessManagementPage() {
         <h1 style={{ margin: '5px 0' }}>사용자 · 권한 관리</h1>
         <p style={{ margin: 0, color: '#667085' }}>함께 쓰는 사람을 초대하고 역할(조회·편집·관리)을 정합니다. 실제 권한은 서버가 최종 확인합니다.</p>
       </div>
-      <Chip color={remoteSession ? 'success' : 'default'} icon={<LockPersonRounded />} label={remoteSession ? `로그인됨 · ${ROLE_KO[remoteSession.role]}` : '로그인 필요'} />
+      <Chip color={remoteSession ? 'success' : 'default'} icon={<LockPersonRounded />} label={remoteSession ? `로그인됨 · ${(ROLE_KO[remoteSession.role] ?? remoteSession.role)}` : '로그인 필요'} />
     </header>
 
     {error && <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setError('')}>{error}</Alert>}
@@ -233,7 +233,7 @@ export default function AccessManagementPage() {
           <strong>로그인 상태</strong>
           <p style={{ margin: '4px 0 0', color: '#667085', fontSize: 12 }}>운영 서버 계정으로 로그인합니다. 탭을 닫으면 자동으로 로그아웃됩니다.</p>
         </div>
-        <Chip size="small" color={remoteSession ? 'success' : 'default'} label={remoteSession ? `로그인됨 · ${ROLE_KO[remoteSession.role]}` : '로그아웃 상태'} />
+        <Chip size="small" color={remoteSession ? 'success' : 'default'} label={remoteSession ? `로그인됨 · ${(ROLE_KO[remoteSession.role] ?? remoteSession.role)}` : '로그아웃 상태'} />
       </div>
       {remoteSession ? <div style={{ marginTop: 12, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <span><strong>{remoteSession.displayName || remoteSession.email || remoteSession.userId}</strong></span>
