@@ -40,3 +40,30 @@ export function sortProperties(items: readonly Property[], key: PropertySortKey)
 }
 
 export const isPropertySortKey = (value: string | null | undefined): value is PropertySortKey => PROPERTY_SORTS.some((sort) => sort.key === value);
+
+/*
+ * Price band filter (2026-12-08 daily D5: 직방·호갱노노 let the list be narrowed by price range; DA:ON had none).
+ * Bands are for 꼬마빌딩·상가 sale prices. A property with no price entered matches only "전체" and "가격 미입력",
+ * so it is never hidden inside a band it might not belong to.
+ */
+export const PRICE_BANDS = [
+  { key: 'all', label: '전체' },
+  { key: 'lt10', label: '10억 미만', min: 0, max: 1_000_000_000 },
+  { key: '10to30', label: '10억~30억', min: 1_000_000_000, max: 3_000_000_000 },
+  { key: '30to50', label: '30억~50억', min: 3_000_000_000, max: 5_000_000_000 },
+  { key: '50to100', label: '50억~100억', min: 5_000_000_000, max: 10_000_000_000 },
+  { key: 'gte100', label: '100억 이상', min: 10_000_000_000, max: Infinity },
+  { key: 'unset', label: '가격 미입력' },
+] as const;
+export type PriceBandKey = (typeof PRICE_BANDS)[number]['key'];
+
+export const isPriceBandKey = (value: string): value is PriceBandKey => PRICE_BANDS.some((band) => band.key === value);
+
+/** Lower bound inclusive, upper bound exclusive (30억 exactly is in 30억~50억). */
+export function inPriceBand(property: Property, key: PriceBandKey): boolean {
+  if (key === 'all') return true;
+  const price = known(property.salePrice);
+  if (key === 'unset') return price === undefined;
+  const band = PRICE_BANDS.find((item) => item.key === key);
+  return price !== undefined && band !== undefined && 'min' in band && price >= band.min && price < band.max;
+}

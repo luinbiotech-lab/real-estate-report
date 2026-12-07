@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
 
 const out = await build({ entryPoints: ['src/domain/propertyListSort.ts'], bundle: true, write: false, format: 'esm', platform: 'node' });
-const { sortProperties, PROPERTY_SORTS, isPropertySortKey } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
+const { sortProperties, PROPERTY_SORTS, isPropertySortKey, PRICE_BANDS, inPriceBand, isPriceBandKey } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
 const failures = [];
 const check = (ok, label) => { if (ok) console.log(`PASS ${label}`); else { console.error(`FAIL ${label}`); failures.push(label); } };
 const p = (id, salePrice, landAreaPyeong, updatedAt) => ({ id, salePrice, landAreaPyeong, updatedAt });
@@ -23,7 +23,16 @@ check(ids('landDesc') === 'eadbc', `대지 넓은순, 미입력 맨 뒤: ${ids('
 check(ids('pricePerPyeongAsc') === 'deabc', `평당가 낮은순, 계산 불가 맨 뒤: ${ids('pricePerPyeongAsc')}`);
 check(sortProperties(items, 'priceAsc') !== items && items.map((x) => x.id).join('') === 'abcde', '원본 배열 변경 없음');
 check(PROPERTY_SORTS.every((s) => isPropertySortKey(s.key)) && !isPropertySortKey('drop table'), '정렬 키 검증');
+// 가격대 필터 (2026-12-08 daily D5)
+const band = (key) => items.filter((x) => inPriceBand(x, key)).map((x) => x.id).join('');
+check(band('all') === 'abcde', `가격대 전체: ${band('all')}`);
+check(band('10to30') === 'cd', `10억~30억(20억 2건): ${band('10to30')}`);
+check(band('30to50') === 'a', `30억~50억(41.5억): ${band('30to50')}`);
+check(band('50to100') === 'e', `50억~100억(90억): ${band('50to100')}`);
+check(band('unset') === 'b' && !band('lt10').includes('b'), `가격 미입력은 '10억 미만'에 숨지 않음: unset=${band('unset')} lt10=${band('lt10')}`);
+check(inPriceBand(p('x', 3_000_000_000), '30to50') && !inPriceBand(p('x', 3_000_000_000), '10to30') && inPriceBand(p('y', 10_000_000_000), 'gte100'), '경계값: 30억은 30억~50억, 100억은 100억 이상');
+check(PRICE_BANDS.every((b) => isPriceBandKey(b.key)) && !isPriceBandKey('1 or 1=1'), '가격대 키 검증');
 const page = readFileSync('src/pages/PropertyList.tsx', 'utf8');
-check(page.includes('sortProperties(items.filter(') && page.includes('data-testid="property-sort"'), '목록 화면이 정렬을 사용');
+check(page.includes('sortProperties(items.filter(') && page.includes('data-testid="property-sort"') && page.includes('inPriceBand(property, priceBand)') && page.includes('data-testid="property-price-band"'), '목록 화면이 정렬을 사용');
 if (failures.length) { console.error(`Property list sort: FAIL ${failures.length}`); process.exit(1); }
 console.log('Property list sort: PASS');
