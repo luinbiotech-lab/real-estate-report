@@ -66,6 +66,9 @@ jobs:
       - name: Validate advisor calculators
         run: node scripts/validate-advisor-calculators.mjs
 
+      - name: Validate PWA install (home screen)
+        run: node scripts/validate-pwa-install.mjs
+
       - name: Validate property detail pages
         run: node scripts/validate-property-detail-pages.mjs
 
