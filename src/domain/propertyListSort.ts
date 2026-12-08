@@ -67,3 +67,13 @@ export function inPriceBand(property: Property, key: PriceBandKey): boolean {
   const band = PRICE_BANDS.find((item) => item.key === key);
   return price !== undefined && band !== undefined && 'min' in band && price >= band.min && price < band.max;
 }
+
+/*
+ * 대지 평당가 on the list (2026-12-09 daily D5: 호갱노노·네이버부동산 show 평당가 next to the price; DA:ON did not).
+ * Calculated value (매매가 ÷ 대지 평), rounded to 만원; undefined when either input is missing, so no 0 or guess is shown.
+ */
+export function landPricePerPyeong(property: Property): number | undefined {
+  const price = known(property.salePrice);
+  const land = known(property.landAreaPyeong);
+  return price && land ? Math.round(price / land / 10_000) * 10_000 : undefined;
+}
