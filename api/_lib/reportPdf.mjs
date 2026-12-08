@@ -71,12 +71,17 @@ export async function renderReportPdf({ browser, distDir, payload, mutateCss = '
     });
     await context.addInitScript((data) => { window.__DAON_RENDER__ = data; }, payload);
     const page = await context.newPage();
+    // Print media from the start, so the render page fits text (src/domain/professionalReport/reportLayoutFit.ts) under
+    // the same layout that page.pdf prints.
+    await page.emulateMedia({ media: 'print' });
     await page.goto(`${RENDER_ORIGIN}/render.html`, { waitUntil: 'load', timeout: timeoutMs });
     await page.waitForFunction(() => ['ready', 'error'].includes(document.documentElement.dataset.renderState || ''), null, { timeout: timeoutMs });
     const state = await page.evaluate(() => ({ state: document.documentElement.dataset.renderState, error: document.documentElement.dataset.renderError || '' }));
     if (state.state !== 'ready') throw Object.assign(new Error(state.error || '보고서를 그리지 못했습니다.'), { code: 'RENDER_FAILED' });
     if (mutateCss) await page.addStyleTag({ content: mutateCss });
-    await page.emulateMedia({ media: 'print' });
+    // Text-overflow guard (루인 review 2026-12-05): never print a page whose text is cut; say where to fix it instead.
+    const overflow = await page.evaluate(() => window.__DAON_LAYOUT_CHECK__?.() ?? { issues: [{ page: 0, pageTitle: '', section: '', text: 'layout check missing' }], message: '배치 검사를 실행하지 못했습니다.' });
+    if (overflow.issues.length) throw Object.assign(new Error(overflow.message), { code: 'LAYOUT_OVERFLOW', issues: overflow.issues });
     const layout = await page.evaluate(() => {
       const unique = [...document.querySelectorAll('.d1-sheet, .daon-frame-page, .daon-detail-page')];
       return {
