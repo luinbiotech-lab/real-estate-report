@@ -34,5 +34,7 @@ check(inPriceBand(p('x', 3_000_000_000), '30to50') && !inPriceBand(p('x', 3_000_
 check(PRICE_BANDS.every((b) => isPriceBandKey(b.key)) && !isPriceBandKey('1 or 1=1'), '가격대 키 검증');
 const page = readFileSync('src/pages/PropertyList.tsx', 'utf8');
 check(page.includes('sortProperties(items.filter(') && page.includes('data-testid="property-sort"') && page.includes('inPriceBand(property, priceBand)') && page.includes('data-testid="property-price-band"'), '목록 화면이 정렬을 사용');
+const css = readFileSync('src/mobile-shell.css', 'utf8');
+check(!/\.panel>\.toolbar\{flex-wrap:wrap\}/.test(css) && css.includes('.property-list-toolbar{flex-wrap:wrap}') && page.includes('toolbar property-list-toolbar'), '툴바 줄바꿈은 물건 목록에만(탐색 필터 가로 스크롤 유지)');
 if (failures.length) { console.error(`Property list sort: FAIL ${failures.length}`); process.exit(1); }
 console.log('Property list sort: PASS');

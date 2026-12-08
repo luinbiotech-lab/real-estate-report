@@ -53,7 +53,7 @@ export const PRICE_BANDS = [
   { key: '30to50', label: '30억~50억', min: 3_000_000_000, max: 5_000_000_000 },
   { key: '50to100', label: '50억~100억', min: 5_000_000_000, max: 10_000_000_000 },
   { key: 'gte100', label: '100억 이상', min: 10_000_000_000, max: Infinity },
-  { key: 'unset', label: '가격 미입력' },
+  { key: 'unset', label: '매매가 없음(미입력·임대)' },
 ] as const;
 export type PriceBandKey = (typeof PRICE_BANDS)[number]['key'];
 
