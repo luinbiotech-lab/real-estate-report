@@ -50,6 +50,8 @@ jobs:
 
       - name: Validate portfolio operations hub
         run: node scripts/validate-portfolio-hub.mjs
+      - name: Property list sort
+        run: node scripts/validate-property-list-sort.mjs
 
       - name: Validate navigation IA and route coverage
         run: node scripts/validate-navigation-ia.mjs
