@@ -77,3 +77,35 @@ export function landPricePerPyeong(property: Property): number | undefined {
   const land = known(property.landAreaPyeong);
   return price && land ? Math.round(price / land / 10_000) * 10_000 : undefined;
 }
+
+/*
+ * List filters kept in the address (2026-12-10 daily D5: 네이버부동산·호갱노노 keep the chosen filters in the URL, so going
+ * back from a property or sharing the link shows the same list; DA:ON reset to defaults). Unknown or tampered values fall
+ * back to the defaults; defaults are left out of the URL so the plain /properties link stays clean.
+ */
+export const TRADE_TYPES = ['전체', '매매', '전세', '월세'] as const;
+export interface ListFilters { query: string; type: (typeof TRADE_TYPES)[number]; priceBand: PriceBandKey; sort: PropertySortKey }
+export const DEFAULT_LIST_FILTERS: ListFilters = { query: '', type: '전체', priceBand: 'all', sort: 'updated' };
+
+export function readListFilters(params: URLSearchParams): ListFilters {
+  const type = params.get('type') ?? '';
+  const band = params.get('band') ?? '';
+  const sort = params.get('sort') ?? '';
+  return {
+    query: (params.get('q') ?? '').slice(0, 100),
+    type: (TRADE_TYPES as readonly string[]).includes(type) ? (type as ListFilters['type']) : DEFAULT_LIST_FILTERS.type,
+    priceBand: isPriceBandKey(band) ? band : DEFAULT_LIST_FILTERS.priceBand,
+    sort: isPropertySortKey(sort) ? sort : DEFAULT_LIST_FILTERS.sort,
+  };
+}
+
+/** Returns the new params, keeping any other keys already in the URL. */
+export function writeListFilters(current: URLSearchParams, filters: ListFilters): URLSearchParams {
+  const next = new URLSearchParams(current);
+  const set = (key: string, value: string, fallback: string) => { if (value && value !== fallback) next.set(key, value); else next.delete(key); };
+  set('q', filters.query.trim(), '');
+  set('type', filters.type, DEFAULT_LIST_FILTERS.type);
+  set('band', filters.priceBand, DEFAULT_LIST_FILTERS.priceBand);
+  set('sort', filters.sort, DEFAULT_LIST_FILTERS.sort);
+  return next;
+}
