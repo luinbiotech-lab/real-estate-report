@@ -40,7 +40,9 @@ const InquiryInboxPage = lazy(() => import('./pages/InquiryInboxPage'));
 const GuidePage = lazy(() => import('./pages/GuidePage'));
 const AskPage = lazy(() => import('./pages/AskPage'));
 const PublicListingPage = lazy(() => import('./pages/PublicListingPage'));
-const PublicMarketPage = lazy(() => import('./pages/PublicMarketPage'));
+const MarketHome = lazy(() => import('./market/MarketHome'));
+const MarketSearch = lazy(() => import('./market/MarketSearch'));
+const MarketSell = lazy(() => import('./market/MarketSell'));
 import { REMOTE_OPERATIONAL_MODE } from './services/operationalDataMode';
 
 const DAON_MANAGER = '김은미 대표 / 공인중개사';
@@ -161,7 +163,9 @@ export default function App() {
   if (isPublicPath(pathname)) {
     return <ThemeProvider theme={theme}>
       <Suspense fallback={<div className="center"><CircularProgress /></div>}><Routes>
-        <Route path="p" element={<PublicMarketPage />} />
+        <Route path="p" element={<MarketHome />} />
+        <Route path="p/search" element={<MarketSearch />} />
+        <Route path="p/sell" element={<MarketSell />} />
         <Route path="p/:publicId" element={<PublicListingPage />} />
       </Routes></Suspense>
     </ThemeProvider>;
