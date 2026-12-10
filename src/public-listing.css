@@ -119,3 +119,32 @@
 .pl-office dt{color:#64748b;margin:0}
 .pl-office dd{margin:0;color:#0f172a;word-break:keep-all}
 .pl-office a{color:inherit}
+
+/* Public market /p (2026-12-11): the buyer's front door, every published listing without a login. */
+.market-content{display:grid;gap:16px}
+.market-hero{display:grid;gap:8px;padding:28px 30px;border-radius:22px;background:linear-gradient(135deg,#0b2545 0%,#13315c 60%,#1d4e89 100%);color:#fff}
+.public-shell .market-hero .eyebrow{margin:0;color:#d9b876!important;font-size:12.5px!important;font-weight:700;letter-spacing:.04em}
+.market-hero h1{margin:0;font-size:28px;line-height:1.3;letter-spacing:-.01em}
+.market-hero p{margin:0;max-width:680px;color:#d6e0ef;font-size:14.5px;line-height:1.65}
+.market-grade-legend{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 0;padding:0;list-style:none}
+.market-grade-legend li{display:flex;align-items:center;gap:6px;padding:5px 11px 5px 5px;border-radius:999px;background:#ffffff1a;font-size:12.5px;color:#eef3fa}
+.market-grade-legend b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:999px;background:#fff;color:#0b2545;font-size:12px}
+.market-grade-legend .grade-A b{background:#11834b;color:#fff}
+.market-grade-legend .grade-B b{background:#2f6fde;color:#fff}
+.market-filters{display:grid;gap:10px;padding:14px 16px}
+.market-search{width:100%}
+.market-search .MuiOutlinedInput-root{background:#fff;border-radius:12px}
+.market-toolbar{display:flex;flex-wrap:wrap;gap:8px}
+.market-count{margin:0}
+.market-cards{margin:0}
+.market-trade{font-style:normal;font-size:11.5px;font-weight:700;color:#0b2545;background:#eef2f8;border-radius:999px;padding:2px 9px}
+.market-published{font-size:11.5px;color:#98a2b3}
+.market-reset{border:0;background:none;color:#1d4e89;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;padding:0}
+.market-staff-link{display:block;margin-top:8px}
+.market-staff-link a{color:#1d4e89;font-weight:700}
+@media (max-width:720px){
+  .market-hero{padding:20px 18px;border-radius:18px}
+  .market-hero h1{font-size:22px}
+  .market-hero p{font-size:13.5px}
+  .market-toolbar .MuiInputBase-root{flex:1 1 calc(50% - 8px);min-width:0}
+}
