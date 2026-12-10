@@ -108,7 +108,7 @@ export default function ExplorePage() {
       <h1>근거가 확인된 건물부터 봅니다</h1>
       <p>모든 매물에 신뢰 등급(A~D)이 붙습니다. 등급은 자료실에 실제로 있는 공적서류와 사람이 확인한 값만으로 계산합니다.</p>
     </div></header>
-    <p className="platform-preview-note explore-note" role="note"><InfoOutlined /> <span>업무용 탐색 화면입니다. 구매자에게는 물건마다 &lsquo;게시&rsquo;한 공개 주소만 보입니다<span className="explore-note-more">. 주소는 동·도로명까지, 지도 위치는 약 100m 단위로 흐리게 보여 줍니다</span>.</span></p>
+    <p className="platform-preview-note explore-note" role="note"><InfoOutlined /> <span>업무용 탐색 화면입니다. 구매자에게는 물건마다 &lsquo;게시&rsquo;한 공개 주소만 보입니다<span className="explore-note-more">. 주소는 동·도로명까지, 지도 위치는 약 100m 단위로 흐리게 보여 줍니다</span>. <a className="explore-public-link" href="/p" target="_blank" rel="noopener">구매자용 공개 매물 페이지 보기</a></span></p>
 
     <section className="panel explore-filters" aria-label="탐색 조건">
       <div className="explore-grade-strip" role="group" aria-label="신뢰 등급 분포">
