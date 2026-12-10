@@ -139,7 +139,8 @@ const buyerRead = store.slice(store.indexOf('async getPublished(publicId)'), sto
 expect(buyerRead.includes('headers: anonHeaders') && !buyerRead.includes('staffHeaders') && buyerRead.includes('status=eq.published'), '구매자 조회는 anon 키로 게시 상태만');
 expect(!/BUYER_COLUMNS = '[^']*property_id/.test(store), '구매자 조회 열에 내부 물건 번호 없음');
 expect(store.includes("status: 'draft', address_level: level") && store.includes("status: 'published', address_level: level"), '새 행은 draft로 넣고 게시는 별도 갱신(RLS: 대표·관리자만)');
-expect(/if \(pathname\.startsWith\('\/p\/'\)\)/.test(app) && app.indexOf("pathname.startsWith('/p/')") < app.indexOf('<ProductionAuthGate>'), '/p/ 공개 주소만 로그인 밖에서 열림');
+// 2026-12-11: the public market /p joins /p/<id>; nothing else may skip the login.
+expect(/function isPublicPath\(pathname: string\) \{\s*return pathname === '\/p' \|\| pathname\.startsWith\('\/p\/'\);\s*\}/.test(app) && /if \(isPublicPath\(pathname\)\)/.test(app) && app.indexOf('if (isPublicPath(pathname))') < app.indexOf('<ProductionAuthGate>'), '/p(공개 매물 목록)와 /p/ 공개 주소만 로그인 밖에서 열림');
 const pub = await importTs('src/domain/platform/publicInquiry.ts');
 {
   const base = { kind: 'inquiry', name: '김매수', contact: '010-1111-2222', message: '', consent: true };
