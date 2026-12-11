@@ -196,6 +196,9 @@ jobs:
       - name: Validate invite/recovery email link flow
         run: node scripts/validate-auth-email-link.mjs
 
+      - name: Validate owner submissions migration contract
+        run: node scripts/validate-owner-submissions-migration.mjs
+
       - name: Validate operational data provider switch
         run: node scripts/validate-operational-data-provider.mjs
 
