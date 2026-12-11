@@ -1,0 +1,37 @@
+# 중개사 시범 전 운영 실측(읽기 전용, 저장·삭제·초대 버튼 누르지 않음). 기존 Secret 사용, 새 권한 없음.
+name: pilot-acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/daon-pilot-acceptance]
+    paths: [scripts/pilot-acceptance.mjs, .github/workflows/pilot-acceptance.yml]
+permissions:
+  contents: read
+concurrency:
+  group: pilot-acceptance
+  cancel-in-progress: true
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Playwright
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: 운영 실측
+        env:
+          DAON_PRODUCTION_BASE_URL: https://real-estate-report-lime.vercel.app
+          DAON_PRODUCTION_OWNER_EMAIL: ${{ secrets.DAON_PRODUCTION_OWNER_EMAIL }}
+          DAON_PRODUCTION_OWNER_PASSWORD: ${{ secrets.DAON_PRODUCTION_OWNER_PASSWORD }}
+        run: node scripts/pilot-acceptance.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pilot-out
+          path: pilot-out/
+          retention-days: 7
