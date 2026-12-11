@@ -1,0 +1,31 @@
+# DA:ON 운영 DB 읽기 전용 점검. Supabase 커넥터가 한 조직만 연결되는 제약을 피해
+# 저장소 Secret(SUPABASE_MANAGEMENT_TOKEN)으로 고정 SELECT만 실행한다. 쓰기 없음, 개인정보 출력 없음.
+name: prod-db-readonly-check
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/daon-db-check]
+    paths: [scripts/prod-db-readonly-check.mjs, scripts/validate-prod-db-readonly-check.mjs, .github/workflows/prod-db-readonly-check.yml]
+  schedule:
+    - cron: '20 23 * * *' # 매일 08:20 KST (기본 브랜치에 병합된 뒤부터 동작)
+permissions:
+  contents: read
+concurrency:
+  group: prod-db-readonly-check
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 고정 SELECT·개인정보 제외 검사
+        run: node scripts/validate-prod-db-readonly-check.mjs
+      - name: 읽기 전용 점검
+        env:
+          SUPABASE_PROJECT_REF: neeqcfxjwotyiodrlzvq
+          SUPABASE_MANAGEMENT_TOKEN: ${{ secrets.SUPABASE_MANAGEMENT_TOKEN }}
+        run: node scripts/prod-db-readonly-check.mjs

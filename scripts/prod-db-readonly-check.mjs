@@ -1,0 +1,49 @@
+// DA:ON 운영 DB 읽기 전용 점검 (GitHub Actions에서 실행).
+// - 저장소 Secret SUPABASE_MANAGEMENT_TOKEN으로 Supabase Management API의 SQL 조회를 호출한다.
+// - 아래에 고정한 SELECT 문만 실행한다(입력값으로 SQL을 받지 않음). 쓰기·삭제·스키마 변경 없음.
+// - 개인정보(이름·연락처·이메일·문의 내용)는 읽지 않고 개수·상태·시각만 출력한다.
+const ref = process.env.SUPABASE_PROJECT_REF || 'neeqcfxjwotyiodrlzvq';
+const token = process.env.SUPABASE_MANAGEMENT_TOKEN;
+
+export const QUERIES = {
+  tables: `select relname as table, n_live_tup as rows from pg_stat_user_tables where schemaname = 'public' order by relname`,
+  public_listings: `select status, count(*)::int as n, max(published_at) as last_published from public.public_listings group by status order by status`,
+  inquiries: `select kind, count(*)::int as n, max(created_at) as last_at from public.public_listing_inquiries group by kind order by kind`,
+  auth_users: `select count(*)::int as users, max(last_sign_in_at) as last_sign_in from auth.users`,
+  properties: `select id, "updatedAt" as updated_at from public.properties order by "updatedAt" desc nulls last`,
+  anon_grants: `select table_name, string_agg(privilege_type, ',' order by privilege_type) as privileges from information_schema.role_table_grants where grantee = 'anon' and table_schema = 'public' group by table_name order by table_name`,
+};
+
+export function assertReadOnly(sql) {
+  const s = sql.trim().toLowerCase();
+  if (!/^(select|with)\s/.test(s) || s.includes(';') || /\b(insert|update|delete|drop|alter|truncate|grant|revoke|create|copy|call|do)\b/.test(s)) {
+    throw new Error(`읽기 전용이 아닌 조회는 실행하지 않음: ${sql.slice(0, 60)}`);
+  }
+  return sql;
+}
+
+async function run(name, sql) {
+  const r = await fetch(`https://api.supabase.com/v1/projects/${encodeURIComponent(ref)}/database/query`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: assertReadOnly(sql) }),
+  });
+  const text = await r.text();
+  if (!r.ok) return { name, ok: false, status: r.status, error: text.slice(0, 300) };
+  try { return { name, ok: true, rows: JSON.parse(text) }; } catch { return { name, ok: false, status: r.status, error: 'JSON 아님' }; }
+}
+
+if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
+  if (!token) { console.error('SUPABASE_MANAGEMENT_TOKEN 없음'); process.exit(2); }
+  const health = await fetch(`https://api.supabase.com/v1/projects/${encodeURIComponent(ref)}`, { headers: { Authorization: `Bearer ${token}` } })
+    .then(async (r) => (r.ok ? (await r.json()) : { status: `HTTP ${r.status}` }))
+    .then((p) => ({ status: p.status, organization_id: p.organization_id, region: p.region }));
+  const results = [];
+  for (const [name, sql] of Object.entries(QUERIES)) results.push(await run(name, sql));
+  const out = { checkedAt: new Date().toISOString(), ref, project: health, results };
+  console.log('DAON_DB_CHECK_JSON ' + JSON.stringify(out));
+  const md = [`### DA:ON 운영 DB 읽기 전용 점검 ${out.checkedAt}`, `- 프로젝트: ${ref} · 상태 ${health.status} · 조직 ${health.organization_id}`];
+  for (const r of results) md.push(`- ${r.name}: ${r.ok ? 'PASS' : `FAIL ${r.status}`}`, '```json', JSON.stringify(r.ok ? r.rows : r.error, null, 1), '```');
+  if (process.env.GITHUB_STEP_SUMMARY) (await import('node:fs')).appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join('\n') + '\n');
+  if (results.some((r) => !r.ok) || health.status !== 'ACTIVE_HEALTHY') process.exit(1);
+}
