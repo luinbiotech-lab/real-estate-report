@@ -193,6 +193,9 @@ jobs:
       - name: Validate production UI auth gate
         run: node scripts/validate-production-auth-gate.mjs
 
+      - name: Validate invite/recovery email link flow
+        run: node scripts/validate-auth-email-link.mjs
+
       - name: Validate operational data provider switch
         run: node scripts/validate-operational-data-provider.mjs
 
@@ -285,6 +288,11 @@ jobs:
         env:
           REPORT_REMOTE_QA_BASE_URL: http://127.0.0.1:4177
         run: node scripts/visual-production-auth-gate-smoke.mjs
+
+      - name: Rendered invite/recovery email link QA
+        env:
+          REPORT_REMOTE_QA_BASE_URL: http://127.0.0.1:4177
+        run: node scripts/visual-auth-email-link-smoke.mjs
 
       - name: Start Vite QA server
         run: |
