@@ -14,16 +14,23 @@ const results = []; const consoleErrors = []; const pdfResponses = [];
 const mask = (e) => String(e || '').replace(/(^.).*(@.*$)/, '$1***$2');
 async function step(id, label, fn) {
   const t0 = Date.now();
-  try { const evidence = await fn(); results.push({ id, label, verdict: 'PASS', ms: Date.now() - t0, evidence }); }
+  try {
+    const evidence = await fn();
+    // G1 리허설: 화면에 보이는 오류 문구도 FAIL(녹화에 그대로 찍힘).
+    const seen = currentPage ? (await currentPage.locator('body').innerText().catch(() => '')).match(/(오류가 발생|실패했습니다|불러오지 못했|찾을 수 없습니다|undefined|NaN|\[object Object\])/) : null;
+    if (seen) throw new Error(`화면 오류 문구: ${seen[0]} · ${evidence}`);
+    results.push({ id, label, verdict: 'PASS', ms: Date.now() - t0, evidence });
+  }
   catch (e) { results.push({ id, label, verdict: 'FAIL', ms: Date.now() - t0, evidence: String(e?.message || e).slice(0, 300) }); }
 }
+let currentPage = null;
 const text = (page) => page.locator('body').innerText();
 
 const browser = await chromium.launch();
 try {
   for (const [dev, viewport] of [['pc', { width: 1440, height: 900 }], ['phone', { width: 390, height: 844 }]]) {
-    const ctx = await browser.newContext({ viewport, acceptDownloads: true, locale: 'ko-KR' });
-    const page = await ctx.newPage();
+    const ctx = await browser.newContext({ viewport, acceptDownloads: true, locale: 'ko-KR', ...(dev === 'phone' ? { isMobile: true, hasTouch: true, deviceScaleFactor: 3, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' } : {}) });
+    const page = await ctx.newPage(); currentPage = page;
     page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`${dev}: ${m.text().slice(0, 160)}`); });
     page.on('pageerror', (e) => consoleErrors.push(`${dev} pageerror: ${e.message.slice(0, 160)}`));
     page.on('response', (r) => { if (r.url().includes('/api/report-pdf')) pdfResponses.push(`${dev} ${r.status()}`); });
@@ -71,7 +78,7 @@ try {
         await page.getByRole('button', { name: /PDF 저장|PDF 만드는 중/ }).first().waitFor({ timeout: 60000 });
         await page.waitForTimeout(1500); await shot(`7-${kind}`); return 'PDF 버튼 표시';
       });
-      if (dev === 'pc') await step(`${dev}-8${label}`, `${label} PDF 저장`, async () => {
+      await step(`${dev}-8${label}`, `${label} PDF 저장`, async () => {
         const dl = page.waitForEvent('download', { timeout: 75000 });
         await page.getByRole('button', { name: 'PDF 저장' }).first().click();
         const dialog = page.getByRole('dialog');
