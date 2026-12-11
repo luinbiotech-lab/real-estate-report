@@ -1,6 +1,12 @@
 name: Deploy DAON Production to Vercel
 
+# 2026-12-11 루치오 "어 그렇게 해": a push to the base branch whose Validate run passes deploys to Production by
+# itself. A manual run still needs the exact confirmation text. Supabase production migrations are never run here.
 on:
+  workflow_run:
+    workflows: [Validate]
+    types: [completed]
+    branches: [feat/daon-master-code-lock]
   workflow_dispatch:
     inputs:
       confirmation:
@@ -8,12 +14,19 @@ on:
         required: true
         type: string
 
+concurrency:
+  group: daon-production-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
+    # Automatic path: only a successful Validate run of a push to the base branch (not a PR, not a dispatch).
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'feat/daon-master-code-lock')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Require explicit deployment approval
+      - name: Require explicit deployment approval (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
         env:
           CONFIRMATION: ${{ inputs.confirmation }}
         run: |
@@ -24,6 +37,9 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # workflow_run: deploy exactly the commit that Validate passed, not whatever the branch points to now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -93,7 +109,7 @@ jobs:
           {
             echo "## DA:ON Production Deploy"
             echo "- URL: $URL"
-            echo "- Commit: ${GITHUB_SHA}"
+            echo "- Commit: ${{ github.event.workflow_run.head_sha || github.sha }}"
             echo "- Contract validation: PASS"
             echo "- Production HTTP acceptance: PASS"
             echo "- Supabase Production migration: NOT AUTHORIZED BY THIS WORKFLOW"
