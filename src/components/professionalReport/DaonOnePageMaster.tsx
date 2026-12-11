@@ -63,7 +63,9 @@ export function DaonOnePageMaster({ property: p, priceEstimate = null }: { prope
   const points = [...lines(p.features), ...lines(p.investmentPoints)].filter(Boolean).slice(0, 7);
   const officialParking = hasNumber(p.parkingOfficial)
     ? `${p.parkingOfficial}대`
-    : hasNumber(p.parkingSpaces)
+    // Legacy parkingSpaces starts at 0 on every new property, so 0 there is "not entered", not "no parking".
+    // A real 0 is recorded as parkingOfficial / parkingField (same rule as the 7P value policy).
+    : hasNumber(p.parkingSpaces) && p.parkingSpaces > 0
       ? `${p.parkingSpaces}대 (입력값)`
       : '';
   const fieldParking = hasNumber(p.parkingField)
@@ -73,7 +75,7 @@ export function DaonOnePageMaster({ property: p, priceEstimate = null }: { prope
     ? `${p.parkingField}대 가능*`
     : hasNumber(p.parkingOfficial)
       ? `${p.parkingOfficial}대`
-      : hasNumber(p.parkingSpaces)
+      : hasNumber(p.parkingSpaces) && p.parkingSpaces > 0
         ? `${p.parkingSpaces}대`
         : '';
   const parkingNote = hasNumber(p.parkingField) ? `* ${p.parkingFieldNote || '현장 이용 기준'}` : '';

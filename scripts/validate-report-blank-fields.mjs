@@ -27,6 +27,15 @@ const fullFields = blank.onePageBlankFields(full);
 if (fullFields.length) fail(`모든 값이 있는 물건에 공란이 보고되었습니다: ${fullFields.map((f) => f.key).join(',')}`);
 // 0 parking is a real value (no parking), not a blank; whitespace-only text is blank.
 if (blank.onePageBlankFields({ ...full, parkingOfficial: 0, parkingField: 0 }).some((f) => f.key.startsWith('parking'))) fail('주차 0대는 공란이 아닙니다.');
+// A new property starts with legacy parkingSpaces = 0 and no parkingOfficial: that is "not entered", not "no parking"
+// (rehearsal 2026-12-12: 1P printed "공부상 주차 0대 (입력값)" for a property where nobody entered parking).
+const fresh = { ...full, parkingOfficial: undefined, parkingField: undefined, parkingSpaces: 0 };
+if (!blank.onePageBlankFields(fresh).some((f) => f.key === 'parkingOfficial')) fail('새 물건의 기본값 주차 0은 공란(공부상 주차 입력 필요)이어야 합니다.');
+if (blank.onePageBlankFields({ ...fresh, parkingSpaces: 3 }).some((f) => f.key === 'parkingOfficial')) fail('예전 주차대수 3대는 공란이 아닙니다.');
+{
+  const src = readFileSync('src/components/professionalReport/DaonOnePageMaster.tsx', 'utf8');
+  if ((src.match(/hasNumber\(p\.parkingSpaces\) && p\.parkingSpaces > 0/g) ?? []).length !== 2) fail('1P는 예전 주차대수 0을 "0대 (입력값)"으로 찍으면 안 됩니다.');
+}
 if (!blank.onePageBlankFields({ ...full, zoning: '   ' }).some((f) => f.key === 'zoning')) fail('공백만 있는 값은 공란이어야 합니다.');
 
 // 2. Domain rules — 7P (view-model shape).
