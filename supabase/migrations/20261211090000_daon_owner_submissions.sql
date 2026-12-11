@@ -4,7 +4,7 @@
 --  * active staff read; editors update status. No DELETE through the API.
 --  * authenticated gets select/insert/update only (no TRUNCATE; see 20261207090000).
 -- Retention purge (contact 90 days) is NOT scheduled by this migration; it follows the #73 purge pattern once approved.
--- Rollback: drop table public.owner_submissions; (no existing table changes).
+-- Rollback: drop table public.owner_submissions; drop function private.daon_owner_submission_clock(); (no existing table changes).
 create table public.owner_submissions (
   id uuid primary key default gen_random_uuid(),
   address text not null check (char_length(btrim(address)) between 5 and 200),
@@ -13,10 +13,28 @@ create table public.owner_submissions (
   contact text not null check (char_length(btrim(contact)) between 5 and 80),
   asking_price text not null default '' check (char_length(asking_price) <= 40),
   message text not null default '' check (char_length(message) <= 1000),
-  consent_at timestamptz not null,
+  consent_at timestamptz not null default now(),
   status text not null default 'new' check (status in ('new', 'reviewing', 'accepted', 'declined', 'closed')),
   created_at timestamptz not null default now()
 );
+-- Server owns the clock: browsers and signed-in accounts cannot backdate or future-date a row (keeps the 90-day purge honest).
+create or replace function private.daon_owner_submission_clock() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    new.created_at := now();
+    new.consent_at := now();
+  else
+    new.created_at := old.created_at;
+    new.consent_at := old.consent_at;
+    new.id := old.id;
+  end if;
+  return new;
+end $$;
+revoke all on function private.daon_owner_submission_clock() from public, anon, authenticated;
+create trigger owner_submissions_clock before insert or update on public.owner_submissions
+  for each row execute function private.daon_owner_submission_clock();
+
 create index owner_submissions_created_idx on public.owner_submissions (created_at desc);
 
 alter table public.owner_submissions enable row level security;
