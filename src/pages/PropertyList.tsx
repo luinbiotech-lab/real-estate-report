@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Chip, IconButton, MenuItem, Pagination, Select, TextField, Tooltip } from '@mui/material';
 import { AddRounded, ChevronRightRounded, GridViewRounded, TableRowsRounded, DeleteOutlineRounded, DescriptionOutlined, EditOutlined, FileDownloadOutlined, FolderSharedOutlined, MapOutlined, PictureAsPdfOutlined, SearchRounded } from '@mui/icons-material';
 import { propertyRepository } from '../repositories/propertyRepository';
@@ -43,7 +43,9 @@ function cardVisual(property: Property) {
 
 export default function PropertyList() {
   const navigate = useNavigate();
-  const [items, setItems] = useState<Property[]>([]); const [query, setQuery] = useState('');
+  // Home search (2026-12-06): /properties?q=… opens the list already filtered.
+  const [searchParams] = useSearchParams();
+  const [items, setItems] = useState<Property[]>([]); const [query, setQuery] = useState(() => searchParams.get('q') ?? '');
   const [type, setType] = useState('전체'); const [manager, setManager] = useState('전체'); const [selected, setSelected] = useState<string[]>([]); const [page, setPage] = useState(1);
   const [trust, setTrust] = useState<Map<string, ListingTrust>>();
   const [loadState, setLoadState] = useState<PortfolioLoadState>('loading'); const [loadError, setLoadError] = useState(''); const [rejected, setRejected] = useState<RejectedPropertyRecord[]>([]);

@@ -416,6 +416,12 @@ div.portfolio-load-state{background:#fff;border:1px solid #d5dfe9;border-radius:
 .home-hero-actions{display:flex;flex-wrap:wrap;gap:10px}
 .home-hero-actions .MuiButton-contained{background:#d7b46a;color:#10243d;font-weight:700}
 .home-hero-actions .MuiButton-contained:hover{background:#e2c37f}
+/* Home search (2026-12-06): white field on the navy hero, gold button like the main action. */
+.home-hero-search{display:flex;gap:8px;margin:14px 0}
+.home-hero-search .MuiInputBase-root{background:#fff;border-radius:12px}
+.home-hero-search .MuiOutlinedInput-notchedOutline{border-color:transparent}
+.home-hero-search .home-hero-search-button{flex:0 0 auto;min-width:72px;border-radius:12px;background:#d7b46a;color:#10243d;font-weight:700;box-shadow:none}
+.home-hero-search .home-hero-search-button:hover{background:#e2c37f}
 .home-hero-actions .MuiButton-outlined{color:#fff;border-color:#ffffff66}
 .home-hero-actions .MuiButton-text{color:#c9d6e4}
 .home-hero-kpis{margin:0;display:grid;gap:10px}
