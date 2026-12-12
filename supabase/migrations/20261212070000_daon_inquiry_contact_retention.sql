@@ -2,7 +2,9 @@
 -- Option A (recommended, pending the decision card): 90 days after receipt the contact (phone / e-mail) is erased;
 -- the name and message stay as inquiry history and are deleted 3 years after receipt.
 -- The consent text on /p/:publicId states the same periods (src/pages/PublicListingPage.tsx).
+-- Ordered after 20261211090000 (first written 2026-11-21 as 20261121030000; renamed 2026-12-12 so `db push` keeps order).
 -- Rollback: select cron.unschedule('daon-inquiry-retention'); drop function private.daon_purge_inquiry_contacts();
+--           drop index if exists public.public_listing_inquiries_created_idx;
 --           alter table public.public_listing_inquiries drop constraint public_listing_inquiries_contact_or_purged,
 --             drop column contact_purged_at; (contact can only be made NOT NULL again while no row has been purged)
 
