@@ -93,6 +93,7 @@ export default function PublicMarketPage() {
     <footer className="public-footer">
       DA:ON은 자료실에 실제로 있는 공적서류와 담당자가 확인한 값만 &lsquo;공식확인&rsquo;으로 표시합니다. 평당가는 매매가를 대지면적으로 나눈 계산값이며,
       사진이 없는 매물의 그림은 실제 건물이 아닌 일러스트입니다. 계약 전에는 권리관계와 현장을 다시 확인해야 합니다.
+      <span className="public-source-line"> 공공데이터 출처: 국토교통부(건축HUB 건축물대장·건물에너지정보, 실거래가 공개시스템), 국토교통부 브이월드(토지정보). 값은 수집 시점 기준입니다.</span>
       <span className="market-staff-link"> 중개사이신가요? <a href="/">업무 공간 로그인</a></span>
     </footer>
   </div>;

@@ -50,3 +50,15 @@ check(page.includes('publicMarketPool(') && !/propertyRepository|property_id|pro
 
 if (failures.length) { console.error(`Public market validation: FAIL (${failures.length})`); process.exit(1); }
 console.log('Public market validation: PASS');
+
+// Public-data attribution (공공누리 출처표시): both public footers name the agencies.
+{
+  const { readFileSync } = await import('node:fs');
+  for (const f of ['src/pages/PublicListingPage.tsx', 'src/pages/PublicMarketPage.tsx']) {
+    const s = readFileSync(f, 'utf8');
+    for (const name of ['국토교통부', '브이월드', '실거래가 공개시스템']) {
+      if (!s.includes('public-source-line') || !s.includes(name)) { console.error(`FAIL source line missing ${name} in ${f}`); process.exit(1); }
+    }
+  }
+  console.log('PASS public footers carry public-data source line');
+}
