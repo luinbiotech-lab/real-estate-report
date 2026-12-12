@@ -1,0 +1,52 @@
+== grants after migration
+        table_name        |    grantee    |      string_agg      
+--------------------------+---------------+----------------------
+ public_listing_inquiries | authenticated | INSERT,SELECT,UPDATE
+ public_listings          | authenticated | INSERT,SELECT,UPDATE
+(2 rows)
+
+SET
+SET
+SET
+== S1 staff insert draft (expect 1)
+INSERT 0 1
+== S2 staff publish (expect UPDATE 1)
+UPDATE 1
+== S3 staff select (expect 1 row)
+ count 
+-------
+     1
+(1 row)
+
+== S4 staff truncate (expect permission denied)
+ERROR:  permission denied for table public_listings
+== S5 staff delete (expect permission denied)
+ERROR:  permission denied for table public_listings
+RESET
+SET
+SET
+== S6 inactive signed-in user truncate inquiries (expect permission denied)
+ERROR:  permission denied for table public_listing_inquiries
+RESET
+SET
+== A1 anon read published (expect 1 row)
+ count 
+-------
+     1
+(1 row)
+
+== A2 anon inquiry (expect INSERT 0 1)
+INSERT 0 1
+RESET
+SET
+SET
+== S7 staff reads and answers inquiry (expect 1, UPDATE 1)
+ count 
+-------
+     1
+(1 row)
+
+UPDATE 1
+== S8 staff inquiry via buyer form (expect INSERT 0 1)
+INSERT 0 1
+RESET

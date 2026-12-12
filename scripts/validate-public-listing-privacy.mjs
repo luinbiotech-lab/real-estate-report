@@ -139,7 +139,8 @@ const buyerRead = store.slice(store.indexOf('async getPublished(publicId)'), sto
 expect(buyerRead.includes('headers: anonHeaders') && !buyerRead.includes('staffHeaders') && buyerRead.includes('status=eq.published'), '구매자 조회는 anon 키로 게시 상태만');
 expect(!/BUYER_COLUMNS = '[^']*property_id/.test(store), '구매자 조회 열에 내부 물건 번호 없음');
 expect(store.includes("status: 'draft', address_level: level") && store.includes("status: 'published', address_level: level"), '새 행은 draft로 넣고 게시는 별도 갱신(RLS: 대표·관리자만)');
-expect(/if \(pathname\.startsWith\('\/p\/'\)\)/.test(app) && app.indexOf("pathname.startsWith('/p/')") < app.indexOf('<ProductionAuthGate>'), '/p/ 공개 주소만 로그인 밖에서 열림');
+// 2026-12-11: the public market /p joins /p/<id>; nothing else may skip the login.
+expect(/function isPublicPath\(pathname: string\) \{\s*return pathname === '\/p' \|\| pathname\.startsWith\('\/p\/'\);\s*\}/.test(app) && /if \(isPublicPath\(pathname\)\)/.test(app) && app.indexOf('if (isPublicPath(pathname))') < app.indexOf('<ProductionAuthGate>'), '/p(공개 매물 목록)와 /p/ 공개 주소만 로그인 밖에서 열림');
 // 2026-11-21 retention: the consent text and the DB job must say the same periods (연락처 90일, 이름·내용 3년).
 {
   const retention = readFileSync('supabase/migrations/20261121030000_daon_inquiry_contact_retention.sql', 'utf8');
@@ -165,5 +166,27 @@ expect(snap.publishBlockers(opProperty, leaked, 'dong').some((r) => r.includes('
 const lotLeak = { ...opSnap, title: `${opSnap.title} ${property.address.match(/\d+-\d+/)?.[0] ?? ''}` };
 expect(snap.publishBlockers(opProperty, lotLeak, 'dong').some((r) => r.includes('지번')), '스냅샷에 섞인 지번 차단');
 expect(snap.publishBlockers({ ...property, recordClass: 'sample' }, { ...opSnap, recordClass: 'sample' }, 'dong').some((r) => r.includes('샘플')), '샘플 물건 게시 차단(운영)');
+// 중개사무소 표시사항 (2026-11-26): required to publish; the office block itself is not a leak.
+expect(snap.publishBlockers(opProperty, opSnap, 'dong').some((r) => r.includes('중개사무소 정보')), '중개사무소 정보 없으면 게시 차단');
+const office = { name: `${property.companyName || '테스트'} 공인중개사사무소`, address: '서울 테스트구 테스트로 1', phone: property.managerPhone || '02-000-0000', registrationNumber: '11650-2026-00000', representative: property.managerName || '홍길동', registrationCheckSource: '국가공간정보포털 부동산중개업 조회', registrationCheckedAt: '2026-11-27' };
+// 2026-11-27 루인 #86 RB-5a07a4d: office values need an official registration check (source + date) before publishing.
+expect(snap.publishBlockers(opProperty, { ...opSnap, office: { ...office, registrationCheckSource: '' } }, 'dong').some((r) => r.includes('등록정보 확인')), '등록정보 확인 방법 없으면 게시 차단');
+expect(snap.publishBlockers(opProperty, { ...opSnap, office: { ...office, registrationCheckSource: '지인 확인' } }, 'dong').some((r) => r.includes('등록정보 확인')), '공식 확인 방법이 아니면 게시 차단');
+{ // independent review 2026-12-07: anon reads the whole snapshot jsonb, so only the five 표시사항 may be published.
+  const pub = snap.publicSnapshot({ ...opSnap, office });
+  expect(Object.keys(pub.office).sort().join(',') === 'address,name,phone,registrationNumber,representative', `게시 snapshot에는 표시사항 5개만: ${Object.keys(pub.office)}`);
+  expect(!JSON.stringify(pub).includes('registrationCheck'), '등록정보 확인 방법·확인일은 공개 snapshot에 없음');
+  expect(snap.publicSnapshot(opSnap) === opSnap, 'office 없으면 그대로');
+  const panel = readFileSync('src/components/platform/PublishPanel.tsx', 'utf8');
+  expect(panel.includes('publicListingStore.publish(property.id, publicSnapshot(snapshot), level)'), '게시 경로가 publicSnapshot을 사용');
+}
+expect(snap.publishBlockers(opProperty, { ...opSnap, office: { ...office, registrationCheckedAt: '어제' } }, 'dong').some((r) => r.includes('등록정보 확인')), '확인일 형식이 아니면 게시 차단');
+const viewSource = readFileSync('src/components/platform/PublicListingView.tsx', 'utf8');
+expect(!viewSource.includes('registrationCheck'), '등록정보 확인 방법·확인일은 공개 화면에 표시하지 않습니다.');
+const withOffice = { ...opSnap, office };
+expect(!snap.publishBlockers(opProperty, withOffice, 'dong').some((r) => r.includes('중개사무소 정보') || r.includes('들어 있습니다')), `중개사무소 정보는 의도된 표시라 차단하지 않음 (${snap.publishBlockers(opProperty, withOffice, 'dong').join(' / ')})`);
+expect(snap.publishBlockers(opProperty, { ...opSnap, office: { ...office, registrationNumber: ' ' } }, 'dong').some((r) => r.includes('등록번호')), '등록번호 빈칸이면 게시 차단');
+const officeLeak = { ...withOffice, facts: [...opSnap.facts, { key: 'y', label: 'y', value: `연락 ${property.managerPhone}`, badge: 'input' }] };
+expect(snap.publishBlockers(opProperty, officeLeak, 'dong').some((r) => r.includes('담당자 전화')), '사무소 정보가 있어도 본문에 섞인 담당자 전화는 차단');
 
 console.log(`Public listing privacy validation passed (${checks} checks).`);

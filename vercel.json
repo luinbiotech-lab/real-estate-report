@@ -22,7 +22,7 @@
         },
         {
           "key": "Permissions-Policy",
-          "value": "camera=(), microphone=()"
+          "value": "camera=(), microphone=(self)"
         }
       ]
     }
@@ -34,6 +34,10 @@
     },
     {
       "source": "/guide",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ask",
       "destination": "/index.html"
     },
     {
@@ -150,6 +154,10 @@
     },
     {
       "source": "/properties",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/p",
       "destination": "/index.html"
     },
     {

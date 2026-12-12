@@ -1,0 +1,4 @@
+SET
+SET
+== BEFORE inactive signed-in truncate (current production grants)
+TRUNCATE TABLE

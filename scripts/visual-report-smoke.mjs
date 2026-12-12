@@ -210,7 +210,7 @@ try {
   assert(professional.logos.length > 0 && professional.logos.every(Boolean), 'Professional MASTER brand logo image missing or failed to load');
   assert(professional.images.length > 0 && professional.images.every((image) => image.width > 0 && image.height > 0), 'Professional MASTER contains broken images');
   assert(professional.images.every((image) => image.src.startsWith('/__qa__/')), 'Professional MASTER has unexpected production media dependency in rendered QA');
-  assert(professional.text.includes('DAON 소개'), 'Professional MASTER closing content missing');
+  assert(professional.text.includes('DA:ON 소개'), 'Professional MASTER closing content missing');
   assert(!professional.placeholders.length, `Professional MASTER must omit empty-value placeholders: ${professional.placeholders.slice(0, 5).join(', ')}`);
   await page.screenshot({ path: `${OUT_DIR}/daon-professional-master.png`, fullPage: true });
 

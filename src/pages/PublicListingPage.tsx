@@ -51,7 +51,7 @@ function PublicListingBody({ publicId }: { publicId: string }) {
 
   return <div className="public-shell">
     <header className="public-topbar">
-      <a className="public-brand" href={`/p/${encodeURIComponent(publicId)}`}><i>D</i><span><b>DA:ON</b><small>근거가 확인된 건물 매물</small></span></a>
+      <a className="public-brand" href="/p" aria-label="DA:ON 공개 매물 전체 보기"><i>D</i><span><b>DA:ON</b><small>근거가 확인된 건물 매물</small></span></a>
       <span className="public-topbar-note"><VerifiedUserOutlined /><span>값마다 공적서류 근거를 표시합니다</span></span>
     </header>
     <main className="public-content">
