@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Chip, IconButton, MenuItem, Pagination, Select, TextField, Tooltip } from '@mui/material';
 import { AddRounded, ChevronRightRounded, GridViewRounded, TableRowsRounded, DeleteOutlineRounded, DescriptionOutlined, EditOutlined, FileDownloadOutlined, FolderSharedOutlined, MapOutlined, PictureAsPdfOutlined, SearchRounded } from '@mui/icons-material';
 import { propertyRepository } from '../repositories/propertyRepository';
@@ -7,7 +7,7 @@ import { propertyDataRoomRepository } from '../repositories/propertyDataRoomRepo
 import { reportSnapshotService } from '../services/reportEngine';
 import PortfolioOperationsHub, { isCoreProfileReady, PortfolioShortcuts, type PortfolioLoadState } from '../components/PortfolioOperationsHub';
 import { compareByUpdatedAtDesc, type RejectedPropertyRecord } from '../domain/propertyRecordGuard';
-import { isPropertySortKey, PROPERTY_SORTS, sortProperties, type PropertySortKey, PRICE_BANDS, inPriceBand, isPriceBandKey, type PriceBandKey, landPricePerPyeong } from '../domain/propertyListSort';
+import { isPropertySortKey, PROPERTY_SORTS, sortProperties, type PropertySortKey, PRICE_BANDS, inPriceBand, isPriceBandKey, type PriceBandKey, landPricePerPyeong, readListFilters, writeListFilters } from '../domain/propertyListSort';
 import { classifyPropertyRecord, RECORD_CLASS_BASIS_LABEL, RECORD_CLASS_LABEL, splitSampleProperties } from '../domain/sampleProperty';
 import { internalPhotoAllowed } from '../domain/professionalReport/reportAccessPolicy';
 import type { Property } from '../types';
@@ -43,8 +43,9 @@ function cardVisual(property: Property) {
 
 export default function PropertyList() {
   const navigate = useNavigate();
-  const [items, setItems] = useState<Property[]>([]); const [query, setQuery] = useState('');
-  const [type, setType] = useState('전체'); const [manager, setManager] = useState('전체'); const [selected, setSelected] = useState<string[]>([]); const [page, setPage] = useState(1);
+  const [searchParams, setSearchParams] = useSearchParams(); const [initialFilters] = useState(() => readListFilters(searchParams));
+  const [items, setItems] = useState<Property[]>([]); const [query, setQuery] = useState(initialFilters.query);
+  const [type, setType] = useState<string>(initialFilters.type); const [manager, setManager] = useState('전체'); const [selected, setSelected] = useState<string[]>([]); const [page, setPage] = useState(1);
   const [trust, setTrust] = useState<Map<string, ListingTrust>>();
   const [loadState, setLoadState] = useState<PortfolioLoadState>('loading'); const [loadError, setLoadError] = useState(''); const [rejected, setRejected] = useState<RejectedPropertyRecord[]>([]);
   // Loading and failure must not look like an empty portfolio (Issue #9).
@@ -64,7 +65,12 @@ export default function PropertyList() {
   const regions = useMemo(() => regionCounts(items), [items]);
   const activeRegion = effectiveRegion(region, regions);
   useEffect(() => { if (activeRegion !== region) setRegion(activeRegion); }, [activeRegion, region]);
-  const [priceBand, setPriceBand] = useState<PriceBandKey>('all'); const [sort, setSort] = useState<PropertySortKey>('updated');
+  const [priceBand, setPriceBand] = useState<PriceBandKey>(initialFilters.priceBand); const [sort, setSort] = useState<PropertySortKey>(initialFilters.sort);
+  // Keep the chosen filters in the address (replace, not push) so 뒤로 가기 from a property returns to the same list.
+  useEffect(() => {
+    const next = writeListFilters(searchParams, readListFilters(new URLSearchParams({ q: query, type, band: priceBand, sort })));
+    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true });
+  }, [query, type, priceBand, sort, searchParams, setSearchParams]);
   const filtered = useMemo(() => sortProperties(items.filter((property) => (activeRegion === '전체' || regionOf(property) === activeRegion) && (type === '전체' || property.tradeType === type) && (manager === '전체' || property.managerName === manager) && inPriceBand(property, priceBand) && [property.name, property.address, property.propertyNumber, property.buildingName].some((value) => String(value ?? '').toLowerCase().includes(query.toLowerCase()))), sort), [items, query, type, manager, activeRegion, priceBand, sort]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / PROPERTY_PAGE_SIZE));
   const visible = useMemo(() => filtered.slice((page - 1) * PROPERTY_PAGE_SIZE, page * PROPERTY_PAGE_SIZE), [filtered, page]);

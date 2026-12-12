@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
 
 const out = await build({ entryPoints: ['src/domain/propertyListSort.ts'], bundle: true, write: false, format: 'esm', platform: 'node' });
-const { sortProperties, PROPERTY_SORTS, isPropertySortKey, PRICE_BANDS, inPriceBand, isPriceBandKey, landPricePerPyeong } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
+const { sortProperties, PROPERTY_SORTS, isPropertySortKey, PRICE_BANDS, inPriceBand, isPriceBandKey, landPricePerPyeong, readListFilters, writeListFilters } = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
 const failures = [];
 const check = (ok, label) => { if (ok) console.log(`PASS ${label}`); else { console.error(`FAIL ${label}`); failures.push(label); } };
 const p = (id, salePrice, landAreaPyeong, updatedAt) => ({ id, salePrice, landAreaPyeong, updatedAt });
@@ -35,8 +35,20 @@ check(PRICE_BANDS.every((b) => isPriceBandKey(b.key)) && !isPriceBandKey('1 or 1
 // 대지 평당가 (2026-12-09 daily D5): 계산값, 만원 반올림, 입력 없으면 표시 안 함
 check(landPricePerPyeong(p('a', 4_150_000_000, 50.85)) === 81_610_000, `41.5억 ÷ 50.85평 = 8,161만: ${landPricePerPyeong(p('a', 4_150_000_000, 50.85))}`);
 check(landPricePerPyeong(p('b', 0, 30)) === undefined && landPricePerPyeong(p('c', 2e9, 0)) === undefined && landPricePerPyeong(p('d', Number.NaN, 30)) === undefined, '가격·대지 미입력이면 평당가 없음(0·추정 표시 금지)');
+// 목록 조건을 주소에 보관 (2026-12-10 daily D5)
+{
+  const f = readListFilters(new URLSearchParams('q=방배&type=매매&band=30to50&sort=priceAsc'));
+  check(f.query === '방배' && f.type === '매매' && f.priceBand === '30to50' && f.sort === 'priceAsc', '주소의 조건을 읽음');
+  const bad = readListFilters(new URLSearchParams('type=<script>&band=drop&sort=1 or 1&q=' + 'x'.repeat(500)));
+  check(bad.type === '전체' && bad.priceBand === 'all' && bad.sort === 'updated' && bad.query.length === 100, '모르는 값·조작된 값은 기본값, 검색어는 100자까지');
+  const w = writeListFilters(new URLSearchParams('view=table'), { query: ' ', type: '전체', priceBand: 'all', sort: 'updated' });
+  check(w.toString() === 'view=table', `기본값은 주소에 남기지 않고 다른 값은 유지: ${w.toString()}`);
+  const round = readListFilters(writeListFilters(new URLSearchParams(), f));
+  check(JSON.stringify(round) === JSON.stringify(f), '쓰고 다시 읽으면 같은 조건');
+}
 const page = readFileSync('src/pages/PropertyList.tsx', 'utf8');
 check(page.includes('sortProperties(items.filter(') && page.includes('data-testid="property-sort"') && page.includes('inPriceBand(property, priceBand)') && page.includes('data-testid="property-price-band"') && page.includes('landPricePerPyeong(property)'), '목록 화면이 정렬을 사용');
+check(page.includes('readListFilters(searchParams)') && page.includes('setSearchParams(next, { replace: true })'), '목록 화면이 주소의 조건을 읽고(첫 화면) 바꿀 때 주소를 갱신(replace)');
 check(page.includes('평당 {formatWon(per)}(계산)</span>') && page.includes('>대지 평당가(계산값)</th>'), "평당가는 화면 글자로 '계산' 표시(툴팁만으로는 휴대폰에서 안 보임)");
 const css = readFileSync('src/mobile-shell.css', 'utf8');
 check(!/\.panel>\.toolbar\{flex-wrap:wrap\}/.test(css) && css.includes('.property-list-toolbar{flex-wrap:wrap}') && page.includes('toolbar property-list-toolbar'), '툴바 줄바꿈은 물건 목록에만(탐색 필터 가로 스크롤 유지)');
