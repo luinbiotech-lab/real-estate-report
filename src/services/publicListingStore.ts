@@ -37,6 +37,8 @@ export interface PublicListingStore {
   withdraw(propertyId: string): Promise<void>;
   /** Buyer: a published listing by its public id, or null (unknown, withdrawn or not yet published). */
   getPublished(publicId: string): Promise<PublicListingRecord | null>;
+  /** Buyer: every published listing (anon key only), newest first, for the public market at /p. */
+  listPublished(): Promise<PublicListingRecord[]>;
   submitInquiry(publicId: string, input: InquiryInput): Promise<void>;
   /** Staff inbox: every received inquiry with its listing (RLS: active staff only). */
   listInquiries(): Promise<ReceivedInquiry[]>;
@@ -134,6 +136,12 @@ export function createRemotePublicListingStore(fetchImpl: typeof fetch = (...arg
       const rows = (await response.json()) as Row[];
       return rows[0] ? mapRow(rows[0]) : null;
     },
+    async listPublished() {
+      // Anon key only, even for signed-in staff: the market shows exactly what the public may read (RLS: published).
+      const response = await fetchImpl(`${base}/public_listings?status=eq.published&select=${BUYER_COLUMNS}&order=published_at.desc&limit=300`, { headers: anonHeaders });
+      if (!response.ok) throw await readError(response);
+      return ((await response.json()) as Row[]).map(mapRow).filter((row) => row.status === 'published' && UUID.test(row.publicId));
+    },
     async submitInquiry(publicId, input) {
       const problems = inquiryProblems(input);
       if (problems.length) throw new Error(problems[0]);
@@ -218,6 +226,10 @@ export function createLocalPublicListingStore(): PublicListingStore {
     async getPublished(publicId) {
       const row = all().find((item) => item.publicId === publicId && item.status === 'published');
       return row ? strip(row) : null;
+    },
+    async listPublished() {
+      return all().filter((item) => item.status === 'published').map(strip)
+        .sort((a, b) => String(b.publishedAt ?? '').localeCompare(String(a.publishedAt ?? '')));
     },
     async submitInquiry(publicId, input) {
       const problems = inquiryProblems(input);

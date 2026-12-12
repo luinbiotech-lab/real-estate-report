@@ -182,7 +182,8 @@ async function platformFonts(page) {
   return [...system.entries()].map(([family, info]) => ({ family, ...info }));
 }
 
-// Structural guards: a line-clamped text must hide its remainder, and nothing may stick out of its A4 page.
+// Structural guards: a line-clamped text must hide its remainder, nothing may stick out of its A4 page, and no text
+// may be cut by a clipping box inside the page.
 async function layoutIssues(page) {
   return page.evaluate(() => {
     const issues = [];
@@ -197,6 +198,16 @@ async function layoutIssues(page) {
         if (clamp && clamp !== 'none' && style.overflowY === 'visible' && el.scrollHeight > el.clientHeight + 1) issues.push(`줄 제한 넘침: ${describe(el)}`);
         const r = el.getBoundingClientRect();
         if (r.width && r.height && (r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1)) issues.push(`쪽 밖으로 나감: ${describe(el)}`);
+        // Inner clipping (루인 review 2026-12-04): text cut by any overflow:hidden box inside the page (a card, the page
+        // body) was invisible to the page-edge check above. Vertical only; one-line ellipsis is horizontal by design.
+        if (r.height && !el.children.length && (el.textContent || '').trim()) {
+          for (let a = el.parentElement; a && a !== sheet.parentElement; a = a.parentElement) {
+            const s = getComputedStyle(a);
+            if (!/hidden|clip/.test(`${s.overflow} ${s.overflowY}`)) continue;
+            const ar = a.getBoundingClientRect();
+            if (r.bottom > ar.bottom + 1 || r.top < ar.top - 1) { issues.push(`칸 안에서 잘림: ${describe(el)} ⊂ ${a.tagName.toLowerCase()}.${[...a.classList].join('.')}`); break; }
+          }
+        }
       }
     }
     return issues;

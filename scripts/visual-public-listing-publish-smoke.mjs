@@ -34,6 +34,23 @@ async function openPreview(page, id = SEED_ID) {
   await page.locator('.publish-status').filter({ hasNotText: '확인 중' }).first().waitFor({ timeout: 15_000 });
 }
 
+// QA-only office values (never a real brokerage); the publish gate requires all five.
+const OFFICE = { '중개사무소 명칭': 'QA 시험 공인중개사사무소', '소재지': '서울특별시 시험구 시험로 1', '연락처': '02-0000-0000', '등록번호': 'QA-0000-00000', '대표 공인중개사 성명': 'QA 대표' };
+
+async function fillOffice(page, tag) {
+  await page.goto(`${BASE_URL}/settings`, { waitUntil: 'domcontentloaded' });
+  const section = page.locator('section[aria-label="중개사무소 정보"]');
+  await section.waitFor({ timeout: 30_000 });
+  for (const [label, value] of Object.entries(OFFICE)) await section.getByLabel(label).fill(value);
+  // 2026-11-27 루인 #86: typed values are not proof; the gate also needs how and when the registration was confirmed.
+  await section.getByLabel('등록정보 확인 방법').click();
+  await page.getByRole('option', { name: '국가공간정보포털 부동산중개업 조회' }).click();
+  await section.getByLabel('등록정보 확인일').fill('2026-11-27');
+  await page.getByRole('button', { name: '설정 저장' }).click();
+  await page.waitForTimeout(800);
+  check(await section.locator('.MuiAlert-root').count() === 0, `${tag} 설정: 중개사무소 다섯 칸 입력·저장`);
+}
+
 async function run(viewport, tag) {
   const context = await browser.newContext({ viewport });
   const page = await context.newPage();
@@ -42,6 +59,14 @@ async function run(viewport, tag) {
   await waitForSeed(page);
   await page.evaluate(() => { localStorage.removeItem('daon-public-listings-v1'); localStorage.removeItem('daon-public-inquiries-v1'); });
   try {
+    // 2026-12-11 public market /p: before anything is published it says so (no fake listings).
+    await page.goto(`${BASE_URL}/p`, { waitUntil: 'domcontentloaded' });
+    await page.getByText('지금 공개된 매물이 없습니다').waitFor({ timeout: 30_000 });
+    check(await page.locator('.app-shell, nav').count() === 0, `${tag} 공개 매물 목록(/p): 로그인·업무 메뉴 없이 열림, 게시 전에는 '공개된 매물 없음'`);
+    await openPreview(page);
+    check(await page.getByRole('button', { name: '게시', exact: true }).isDisabled(), `${tag} 중개사무소 정보 없으면 게시 버튼 꺼짐`);
+    check((await page.locator('.publish-blockers').innerText()).includes('중개사무소 정보'), `${tag} 중개사무소 정보 입력 안내 표시`);
+    await fillOffice(page, tag);
     await openPreview(page);
     await page.getByRole('button', { name: '전체 주소' }).click();
     check(await page.getByRole('button', { name: '게시', exact: true }).isDisabled(), `${tag} 전체 주소 범위에서는 게시 버튼 꺼짐`);
@@ -67,6 +92,8 @@ async function run(viewport, tag) {
       check(leaks.length === 0, `${tag} 공개 화면 ${where}: 비공개 값 없음${leaks.length ? ` (노출: ${leaks.join(', ')})` : ''}`);
     }
     check(title.includes('DA:ON'), `${tag} 공개 화면 제목 (${title})`);
+    const officeText = await page.locator('.pl-office').first().innerText().catch(() => '');
+    check(Object.values(OFFICE).every((value) => officeText.includes(value)), `${tag} 공개 화면: 중개사무소 명칭·대표·등록번호·소재지·전화 표시`);
     check(await page.locator('.checklist-rows li').count() >= 7 && await page.locator('.fact-badge').count() >= 5, `${tag} 공개 화면: 값별 근거·매수 전 확인표`);
     check(await page.locator('.building-placeholder').count() === 1 && await page.locator('.pl-gallery img').count() === 0, `${tag} 사진 금지 물건: 실제 사진 없이 일러스트(실제 사진 아님 표시)`);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -117,6 +144,37 @@ async function run(viewport, tag) {
     const hrefB = await page.locator('.publish-panel a').first().getAttribute('href');
     const pathA = new URL(href).pathname;
     const pathB = new URL(hrefB).pathname;
+
+    // 2026-12-11 public market /p: a published real (operational) listing is a card that opens its buyer page; a sample
+    // listing is never shown to the public. Local QA seeds are all samples, so A's stored snapshot is marked operational
+    // in this browser's local store only (stands in for a real record); B stays a sample.
+    await page.evaluate((publicIdA) => {
+      const rows = JSON.parse(localStorage.getItem('daon-public-listings-v1') || '[]');
+      localStorage.setItem('daon-public-listings-v1', JSON.stringify(rows.map((item) => (item.publicId === publicIdA ? { ...item, snapshot: { ...item.snapshot, recordClass: 'operational' } } : item))));
+    }, pathA.split('/p/')[1]);
+    await page.goto(`${BASE_URL}/p`, { waitUntil: 'domcontentloaded' });
+    await page.locator('.market-cards .explore-card').first().waitFor({ timeout: 30_000 });
+    const marketLinks = await page.locator('.market-cards a.explore-card').evaluateAll((items) => items.map((item) => item.getAttribute('href')));
+    check(marketLinks.includes(pathA) && !marketLinks.includes(pathB), `${tag} 공개 매물 목록: 게시한 실매물 카드 있음, 샘플 매물은 숨김 (${marketLinks.join(', ')})`);
+    check(await page.locator('.app-shell, nav').count() === 0, `${tag} 공개 매물 목록: 업무 메뉴 없음`);
+    const marketText = await page.locator('body').innerText();
+    const marketHtml = (await page.content()).replace(/<script[\s\S]*?<\/script>/g, '');
+    const marketLeaks = PRIVATE.filter((needle) => marketText.includes(needle) || marketHtml.includes(needle));
+    check(marketLeaks.length === 0, `${tag} 공개 매물 목록: 비공개 값 없음${marketLeaks.length ? ` (노출: ${marketLeaks.join(', ')})` : ''}`);
+    await page.getByTestId('market-search').fill('없는지역XYZ');
+    await page.getByText('조건에 맞는 매물이 없습니다').waitFor({ timeout: 10_000 });
+    await page.getByRole('button', { name: '조건 지우기' }).click();
+    await page.locator('.market-cards .explore-card').first().waitFor({ timeout: 10_000 });
+    check(true, `${tag} 공개 매물 목록: 검색 결과 없음 안내와 조건 지우기`);
+    const marketOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    check(marketOverflow <= 1, `${tag} 공개 매물 목록 가로 넘침 없음 (${marketOverflow}px)`);
+    await page.screenshot({ path: `${ARTIFACT_DIR}/public-market-${tag}.png`, fullPage: true });
+    await page.locator(`.market-cards a.explore-card[href="${pathA}"]`).click();
+    await page.locator('.pl-head h1').waitFor({ timeout: 30_000 });
+    check(page.url().endsWith(pathA), `${tag} 공개 매물 목록 카드 → 그 매물 공개 화면`);
+    await page.locator('.public-brand').click();
+    await page.locator('.market-cards .explore-card').first().waitFor({ timeout: 30_000 });
+    check(new URL(page.url()).pathname === '/p', `${tag} 매물 화면 로고 → 공개 매물 목록`);
     const go = (path) => page.evaluate((next) => { history.pushState({}, '', next); dispatchEvent(new PopStateEvent('popstate')); }, path);
     await page.goto(href, { waitUntil: 'domcontentloaded' });
     await page.locator('.pl-head h1').waitFor({ timeout: 30_000 });

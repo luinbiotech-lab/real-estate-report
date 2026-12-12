@@ -291,6 +291,8 @@ div.portfolio-load-state{background:#fff;border:1px solid #d5dfe9;border-radius:
 .home-masthead-kpis dt{font-size:11.5px;color:#9fb3c8}
 .home-masthead-kpis dd{margin:2px 0 0;font-size:22px;font-weight:800;color:#fff}
 .list-view-toggle{display:inline-flex;gap:4px}
+/* 12/8: 가격대·정렬 필터가 늘어 PC 1440폭에서 툴바가 넘치던 것 — 물건 목록 툴바만 줄바꿈 허용(탐색 필터의 가로 스크롤은 유지), 보기 버튼 글자 세로 꺾임 방지 */
+.app-shell .property-list-toolbar{flex-wrap:wrap}.list-view-toggle .MuiButton-root{white-space:nowrap}
 .property-card-visual{display:none}
 @media(min-width:901px){
   .property-cards.view-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;padding:16px}
@@ -580,4 +582,10 @@ div.portfolio-load-state{background:#fff;border:1px solid #d5dfe9;border-radius:
   .home-hero-actions .MuiButton-root{font-size:13.5px;padding:9px 10px;min-width:0}
   .home-sample-note{margin-top:12px;font-size:12px;padding:8px 12px}
   .home-today{padding:16px 14px 14px;border-radius:14px}
+}
+
+/* 회사 설정: 휴대폰에서 오른쪽 안내 칸이 입력칸 위에 겹치던 문제 (2026-11-26) */
+@media (max-width: 900px){
+  .app-shell .settings-layout{grid-template-columns:minmax(0,1fr)!important}
+  .app-shell .settings-aside{position:static!important}
 }

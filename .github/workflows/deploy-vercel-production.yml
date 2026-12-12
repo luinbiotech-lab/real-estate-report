@@ -1,6 +1,12 @@
 name: Deploy DAON Production to Vercel
 
+# 2026-12-11 루치오 "어 그렇게 해": a push to the base branch whose Validate run passes deploys to Production by
+# itself. A manual run still needs the exact confirmation text. Supabase production migrations are never run here.
 on:
+  workflow_run:
+    workflows: [Validate]
+    types: [completed]
+    branches: [feat/daon-master-code-lock]
   workflow_dispatch:
     inputs:
       confirmation:
@@ -8,12 +14,22 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: read
+
+concurrency:
+  group: daon-production-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
+    # Automatic path: only a successful Validate run of a push to the base branch (not a PR, not a dispatch).
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'feat/daon-master-code-lock' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Require explicit deployment approval
+      - name: Require explicit deployment approval (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
         env:
           CONFIRMATION: ${{ inputs.confirmation }}
         run: |
@@ -24,6 +40,9 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # workflow_run: deploy exactly the commit that Validate passed, not whatever the branch points to now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -31,20 +50,42 @@ jobs:
           node-version: 20
           cache: npm
 
-      - name: Require Vercel deployment secrets
+      # Secrets missing: the automatic path ends as SKIPPED (base branch stays green, nothing deployed);
+      # a manual run still fails, because someone explicitly asked for a deploy.
+      - name: Check Vercel deployment secrets
+        id: secrets
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          test -n "$VERCEL_TOKEN"
-          test -n "$VERCEL_ORG_ID"
-          test -n "$VERCEL_PROJECT_ID"
+          missing=""
+          [ -n "$VERCEL_TOKEN" ] || missing="$missing VERCEL_TOKEN"
+          [ -n "$VERCEL_ORG_ID" ] || missing="$missing VERCEL_ORG_ID"
+          [ -n "$VERCEL_PROJECT_ID" ] || missing="$missing VERCEL_PROJECT_ID"
+          if [ -z "$missing" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "::error::Missing repository secrets:$missing"
+            exit 1
+          fi
+          echo "::notice::Automatic deploy SKIPPED: missing repository secrets:$missing. Nothing was deployed."
+          {
+            echo "## DA:ON Production Deploy"
+            echo "- Result: SKIPPED (missing secrets:$missing)"
+            echo "- Production: unchanged"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install dependencies
+        if: steps.secrets.outputs.ready == 'true'
         run: npm ci
 
       - name: Validate production contracts
+        if: steps.secrets.outputs.ready == 'true'
         run: |
           npm run validate:masters
           npm run validate:imports
@@ -54,9 +95,11 @@ jobs:
           npm run lint
 
       - name: Install pinned Vercel CLI
+        if: steps.secrets.outputs.ready == 'true'
         run: npm install --global vercel@48.10.0
 
       - name: Pull Vercel production environment
+        if: steps.secrets.outputs.ready == 'true'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -64,6 +107,7 @@ jobs:
         run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
 
       - name: Build Vercel production artifact
+        if: steps.secrets.outputs.ready == 'true'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -71,6 +115,7 @@ jobs:
         run: vercel build --prod --token="$VERCEL_TOKEN"
 
       - name: Deploy prebuilt artifact to Production
+        if: steps.secrets.outputs.ready == 'true'
         id: deploy
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -82,18 +127,20 @@ jobs:
           echo "Production URL: $URL"
 
       - name: Production HTTP acceptance
+        if: steps.secrets.outputs.ready == 'true'
         env:
           DAON_PRODUCTION_BASE_URL: ${{ steps.deploy.outputs.url }}
         run: npm run test:prod-http
 
       - name: Deployment summary
+        if: steps.secrets.outputs.ready == 'true'
         env:
           URL: ${{ steps.deploy.outputs.url }}
         run: |
           {
             echo "## DA:ON Production Deploy"
             echo "- URL: $URL"
-            echo "- Commit: ${GITHUB_SHA}"
+            echo "- Commit: ${{ github.event.workflow_run.head_sha || github.sha }}"
             echo "- Contract validation: PASS"
             echo "- Production HTTP acceptance: PASS"
             echo "- Supabase Production migration: NOT AUTHORIZED BY THIS WORKFLOW"

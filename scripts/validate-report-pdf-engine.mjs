@@ -55,3 +55,15 @@ assert.ok(/RENDER_CHROMIUM_ARGS = \[[^\]]*'--font-render-hinting=none'/.test(lib
 assert.ok(read('api/report-pdf.mjs').match(/RENDER_CHROMIUM_ARGS/g)?.length >= 3, 'API must pass RENDER_CHROMIUM_ARGS to both the serverless and the local browser');
 assert.ok(read('scripts/visual-report-regression.mjs').includes('args: RENDER_CHROMIUM_ARGS'), 'visual regression must launch Chromium with the server renderer flags');
 pass('renderer flags: --font-render-hinting=none on Vercel, local API and visual regression');
+// 2026-12-11 (G1, production: 4 of 8 calls 504 after 60 s, alternating with fresh instances): a browser kept across
+// serverless invocations hangs after the instance is frozen. Serverless = one browser per request, closed before the
+// answer; a deadline under the 60 s limit answers in Korean instead of a bare 504.
+const api = read('api/report-pdf.mjs');
+assert.ok(/if \(SERVERLESS\) \{[\s\S]*?browser = await launchBrowser\(\);[\s\S]*?return \{ browser, release: \(\) => browser\.close\(\)/.test(api), 'serverless must launch a browser per request and close it');
+assert.ok(!/sharedBrowser\(\)/.test(api), 'serverless must not reuse a module-level browser across invocations');
+assert.ok(/await lease\?\.release\(\);\s*lease = undefined;\s*response\.statusCode = 200;/.test(api), 'browser must be closed before the PDF response is sent');
+const deadline = Number(/REPORT_PDF_DEADLINE_MS = ([\d_]+)/.exec(api)?.[1].replace(/_/g, ''));
+const maxDuration = vercel.functions?.['api/report-pdf.mjs']?.maxDuration;
+assert.ok(deadline > 0 && maxDuration && deadline <= (maxDuration - 10) * 1000, `PDF deadline ${deadline} ms must end at least 10 s before maxDuration ${maxDuration} s`);
+assert.ok(api.includes("'PDF_DEADLINE'") && api.includes('PDF 저장을 한 번 더 눌러 주세요'), 'deadline answer must be a Korean message');
+pass('report-pdf: per-request browser on serverless, closed before answering, deadline under the function limit');

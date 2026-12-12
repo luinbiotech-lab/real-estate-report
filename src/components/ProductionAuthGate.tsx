@@ -6,6 +6,7 @@ import { remoteAuthGateway, type AuthSession } from '../services/authProviderSer
 import { REMOTE_OPERATIONAL_MODE } from '../services/operationalDataMode';
 import { browserSupportsPasskey, PASSKEY_FEATURE_ENABLED, passkeyErrorMessage } from '../services/passkeyWebAuthn';
 import PasskeyEnrollOffer from './PasskeyEnrollOffer';
+import { parseAuthEmailLink, passwordProblem } from '../services/authEmailLink';
 
 const REMOTE_AUTH_REQUIRED = REMOTE_OPERATIONAL_MODE || import.meta.env.VITE_REQUIRE_REMOTE_AUTH === 'true';
 
@@ -18,9 +19,24 @@ export default function ProductionAuthGate({ children }: { children: ReactNode }
   const [error, setError] = useState('');
   const [passkeyReady] = useState(() => PASSKEY_FEATURE_ENABLED && browserSupportsPasskey());
   const [offerEnroll, setOfferEnroll] = useState(false);
+  // 초대·비밀번호 재설정 메일 링크로 들어온 경우: 새 비밀번호 만들기 화면.
+  const [mode, setMode] = useState<'login' | 'set-password' | 'forgot'>('login');
+  const [linkType, setLinkType] = useState<'invite' | 'recovery'>('invite');
+  const [confirm, setConfirm] = useState('');
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     if (!REMOTE_AUTH_REQUIRED) return;
+    const link = parseAuthEmailLink(window.location.hash);
+    if (link) window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (link?.kind === 'error') { setError(link.message); setChecking(false); return; }
+    if (link?.kind === 'set-password' && remoteAuthGateway.acceptEmailLinkTokens) {
+      void remoteAuthGateway.acceptEmailLinkTokens(link)
+        .then(() => { setLinkType(link.linkType); setMode('set-password'); })
+        .catch(() => setError('메일 링크를 확인하지 못했습니다. 관리자에게 다시 보내 달라고 요청해 주세요.'))
+        .finally(() => setChecking(false));
+      return;
+    }
     void remoteAuthGateway.getSession()
       .then(setSession)
       .catch(() => setSession(null))
@@ -56,6 +72,30 @@ export default function ProductionAuthGate({ children }: { children: ReactNode }
     }
   };
 
+  const savePassword = async () => {
+    const problem = passwordProblem(password, confirm);
+    if (problem) { setError(problem); return; }
+    if (!remoteAuthGateway.setPassword) return;
+    setBusy(true); setError('');
+    try {
+      const next = await remoteAuthGateway.setPassword(password);
+      setPassword(''); setConfirm(''); setMode('login'); setSession(next);
+    } catch (reason) {
+      setError(reason instanceof Error && /expired|만료|401|403/.test(reason.message) ? '링크 시간이 지났습니다. \'비밀번호를 잊으셨나요?\'로 새 링크를 받아 주세요.' : '비밀번호를 저장하지 못했습니다. 잠시 후 다시 해 주세요.');
+    } finally { setBusy(false); }
+  };
+
+  const sendReset = async () => {
+    if (!remoteAuthGateway.requestPasswordReset) return;
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await remoteAuthGateway.requestPasswordReset(email, window.location.origin + '/');
+      setNotice('비밀번호를 새로 정하는 메일을 보냈습니다. 메일함(스팸함 포함)을 확인해 주세요.');
+    } catch {
+      setError('메일을 보내지 못했습니다. 이메일 주소를 확인하거나 잠시 후 다시 해 주세요.');
+    } finally { setBusy(false); }
+  };
+
   if (checking) return <main className="daon-auth-screen daon-auth-loading"><CircularProgress /></main>;
   if (session) return <>{offerEnroll && <PasskeyEnrollOffer onClose={() => setOfferEnroll(false)} />}{children}</>;
 
@@ -75,10 +115,22 @@ export default function ProductionAuthGate({ children }: { children: ReactNode }
     <section className="daon-auth-card" aria-labelledby="daon-auth-title">
       <div className="daon-auth-head">
         <div className="daon-auth-mark" aria-hidden="true"><LockPersonRounded /></div>
-        <h1 id="daon-auth-title" className="daon-auth-title">운영자 로그인</h1>
-        <p className="daon-auth-sub">등록된 중개사·운영자 계정으로 들어갑니다.</p>
+        <h1 id="daon-auth-title" className="daon-auth-title">{mode === 'set-password' ? (linkType === 'invite' ? '비밀번호 만들기' : '새 비밀번호 정하기') : mode === 'forgot' ? '비밀번호 찾기' : '운영자 로그인'}</h1>
+        <p className="daon-auth-sub">{mode === 'set-password' ? '앞으로 로그인할 때 쓸 비밀번호를 정해 주세요. 8자 이상입니다.' : mode === 'forgot' ? '가입한 이메일로 비밀번호를 새로 정하는 링크를 보내 드립니다.' : '등록된 중개사·운영자 계정으로 들어갑니다.'}</p>
       </div>
       {error && <Alert severity="error" sx={{ mb: 1.5, borderRadius: '12px' }}>{error}</Alert>}
+      {notice && <Alert severity="success" sx={{ mb: 1.5, borderRadius: '12px' }}>{notice}</Alert>}
+      {mode === 'set-password' && <div className="daon-auth-fields">
+        <TextField label="새 비밀번호" type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} fullWidth helperText="8자 이상" />
+        <TextField label="새 비밀번호 확인" type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !busy) void savePassword(); }} fullWidth />
+        <Button className="daon-auth-primary" variant="contained" size="large" disabled={busy || !password || !confirm} onClick={() => void savePassword()}>{busy ? '저장 중…' : '비밀번호 저장하고 시작하기'}</Button>
+      </div>}
+      {mode === 'forgot' && <div className="daon-auth-fields">
+        <TextField label="이메일" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} fullWidth />
+        <Button className="daon-auth-primary" variant="contained" size="large" disabled={busy || !email} onClick={() => void sendReset()}>{busy ? '보내는 중…' : '링크 보내기'}</Button>
+        <Button variant="text" onClick={() => { setMode('login'); setError(''); setNotice(''); }}>로그인으로 돌아가기</Button>
+      </div>}
+      {mode === 'login' && <>
       {passkeyReady && <div className="daon-passkey-block">
         <Button className="daon-passkey-button" variant="contained" size="large" fullWidth startIcon={<FingerprintRounded />} disabled={busy} onClick={() => void signInPasskey()}>{busy ? '확인 중…' : '얼굴·지문으로 로그인'}</Button>
         <div className="daon-auth-divider"><span>또는 이메일로 로그인</span></div>
@@ -87,7 +139,9 @@ export default function ProductionAuthGate({ children }: { children: ReactNode }
         <TextField label="이메일" type="email" autoComplete="username webauthn" value={email} onChange={(event) => setEmail(event.target.value)} fullWidth />
         <TextField label="비밀번호" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && email && password && !busy) void signIn(); }} fullWidth />
         <Button className={passkeyReady ? 'daon-auth-secondary' : 'daon-auth-primary'} variant={passkeyReady ? 'outlined' : 'contained'} size="large" disabled={busy || !email || !password} onClick={() => void signIn()}>{busy ? '로그인 확인 중…' : '로그인'}</Button>
+        <Button variant="text" size="small" onClick={() => { setMode('forgot'); setError(''); setNotice(''); }}>비밀번호를 잊으셨나요?</Button>
       </div>
+      </>}
       <p className="daon-auth-foot">비밀번호는 저장하지 않습니다. 새로고침해도 로그인이 유지되고, 탭을 닫으면 자동으로 로그아웃됩니다.</p>
     </section>
   </main>;
