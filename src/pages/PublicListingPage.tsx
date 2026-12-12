@@ -67,6 +67,7 @@ function PublicListingBody({ publicId }: { publicId: string }) {
     <footer className="public-footer">
       DA:ON은 자료실에 실제로 있는 공적서류와 담당자가 확인한 값만 '공식확인'으로 표시합니다. 비교거래는 같은 건물 거래로 확정하지 않은 후보이며,
       평당가는 매매가를 대지면적으로 나눈 계산값입니다. 사진이 없는 매물의 그림은 실제 건물이 아닌 일러스트입니다.
+      <span className="public-source-line"> 공공데이터 출처: 국토교통부(건축HUB 건축물대장·건물에너지정보, 실거래가 공개시스템), 국토교통부 브이월드(토지정보). 값은 수집 시점 기준입니다.</span>
     </footer>
     {record && kind && <InquiryDialog key={`${publicId}:${kind}`} publicId={publicId} kind={kind} title={record.snapshot.title} onClose={() => setKind(null)} />}
   </div>;
