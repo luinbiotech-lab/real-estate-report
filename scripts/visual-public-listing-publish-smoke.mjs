@@ -60,9 +60,9 @@ async function run(viewport, tag) {
   await page.evaluate(() => { localStorage.removeItem('daon-public-listings-v1'); localStorage.removeItem('daon-public-inquiries-v1'); });
   try {
     // 2026-12-11 public market /p: before anything is published it says so (no fake listings).
-    await page.goto(`${BASE_URL}/p`, { waitUntil: 'domcontentloaded' });
-    await page.getByText('지금 공개된 매물이 없습니다').waitFor({ timeout: 30_000 });
-    check(await page.locator('.app-shell, nav').count() === 0, `${tag} 공개 매물 목록(/p): 로그인·업무 메뉴 없이 열림, 게시 전에는 '공개된 매물 없음'`);
+    await page.goto(`${BASE_URL}/p/search`, { waitUntil: 'domcontentloaded' });
+    await page.getByText('아직 공개된 매물이 없습니다').first().waitFor({ timeout: 30_000 });
+    check(await page.locator('.app-shell').count() === 0 && await page.locator('.mk-shell').count() === 1, `${tag} 공개 매물 목록(/p): 로그인·업무 메뉴 없이 열림, 게시 전에는 '공개된 매물 없음'`);
     await openPreview(page);
     check(await page.getByRole('button', { name: '게시', exact: true }).isDisabled(), `${tag} 중개사무소 정보 없으면 게시 버튼 꺼짐`);
     check((await page.locator('.publish-blockers').innerText()).includes('중개사무소 정보'), `${tag} 중개사무소 정보 입력 안내 표시`);
@@ -152,11 +152,11 @@ async function run(viewport, tag) {
       const rows = JSON.parse(localStorage.getItem('daon-public-listings-v1') || '[]');
       localStorage.setItem('daon-public-listings-v1', JSON.stringify(rows.map((item) => (item.publicId === publicIdA ? { ...item, snapshot: { ...item.snapshot, recordClass: 'operational' } } : item))));
     }, pathA.split('/p/')[1]);
-    await page.goto(`${BASE_URL}/p`, { waitUntil: 'domcontentloaded' });
-    await page.locator('.market-cards .explore-card').first().waitFor({ timeout: 30_000 });
-    const marketLinks = await page.locator('.market-cards a.explore-card').evaluateAll((items) => items.map((item) => item.getAttribute('href')));
+    await page.goto(`${BASE_URL}/p/search`, { waitUntil: 'domcontentloaded' });
+    await page.locator('.mk-result-list .mk-card').first().waitFor({ timeout: 30_000 });
+    const marketLinks = await page.locator('.mk-result-list a.mk-card').evaluateAll((items) => items.map((item) => item.getAttribute('href')));
     check(marketLinks.includes(pathA) && !marketLinks.includes(pathB), `${tag} 공개 매물 목록: 게시한 실매물 카드 있음, 샘플 매물은 숨김 (${marketLinks.join(', ')})`);
-    check(await page.locator('.app-shell, nav').count() === 0, `${tag} 공개 매물 목록: 업무 메뉴 없음`);
+    check(await page.locator('.app-shell').count() === 0, `${tag} 공개 매물 목록: 업무 메뉴 없음`);
     const marketText = await page.locator('body').innerText();
     const marketHtml = (await page.content()).replace(/<script[\s\S]*?<\/script>/g, '');
     const marketLeaks = PRIVATE.filter((needle) => marketText.includes(needle) || marketHtml.includes(needle));
@@ -164,17 +164,17 @@ async function run(viewport, tag) {
     await page.getByTestId('market-search').fill('없는지역XYZ');
     await page.getByText('조건에 맞는 매물이 없습니다').waitFor({ timeout: 10_000 });
     await page.getByRole('button', { name: '조건 지우기' }).click();
-    await page.locator('.market-cards .explore-card').first().waitFor({ timeout: 10_000 });
+    await page.locator('.mk-result-list .mk-card').first().waitFor({ timeout: 10_000 });
     check(true, `${tag} 공개 매물 목록: 검색 결과 없음 안내와 조건 지우기`);
     const marketOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     check(marketOverflow <= 1, `${tag} 공개 매물 목록 가로 넘침 없음 (${marketOverflow}px)`);
     await page.screenshot({ path: `${ARTIFACT_DIR}/public-market-${tag}.png`, fullPage: true });
-    await page.locator(`.market-cards a.explore-card[href="${pathA}"]`).click();
+    await page.locator(`.mk-result-list a.mk-card[href="${pathA}"]`).click();
     await page.locator('.pl-head h1').waitFor({ timeout: 30_000 });
     check(page.url().endsWith(pathA), `${tag} 공개 매물 목록 카드 → 그 매물 공개 화면`);
     await page.locator('.public-brand').click();
-    await page.locator('.market-cards .explore-card').first().waitFor({ timeout: 30_000 });
-    check(new URL(page.url()).pathname === '/p', `${tag} 매물 화면 로고 → 공개 매물 목록`);
+    await page.locator('.mk-hero .mk-card, .mk-card-row .mk-card').first().waitFor({ timeout: 30_000 });
+    check(new URL(page.url()).pathname === '/p', `${tag} 매물 화면 로고 → 공개 매물 홈(새 매물 카드 표시)`);
     const go = (path) => page.evaluate((next) => { history.pushState({}, '', next); dispatchEvent(new PopStateEvent('popstate')); }, path);
     await page.goto(href, { waitUntil: 'domcontentloaded' });
     await page.locator('.pl-head h1').waitFor({ timeout: 30_000 });
