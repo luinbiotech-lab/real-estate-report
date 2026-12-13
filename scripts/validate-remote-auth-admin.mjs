@@ -86,4 +86,7 @@ if (!text.edge.includes("office_id: inviter.office_id")) throw new Error('초대
 if (!text.edge.includes(".eq('office_id', owner.office_id)")) throw new Error('계정 목록은 같은 사무소만 보여야 합니다.');
 if ((text.edge.match(/requireSameOffice\(owner, target\)/g) ?? []).length < 2) throw new Error('권한·활성 변경은 같은 사무소 계정에만 허용해야 합니다.');
 if (!text.edge.includes("throw new Error('owner_office_missing')")) throw new Error('사무소 없는 OWNER는 관리 기능을 쓸 수 없어야 합니다.');
+if (!text.edge.includes("case 'create_office'") || !text.edge.includes("throw new Error('platform_owner_required')")) throw new Error('새 사무소 만들기는 플랫폼 사무소 OWNER만 해야 합니다.');
+if (!text.edge.includes("throw new Error('email_already_in_office')")) throw new Error('이미 사무소가 있는 계정은 새 사무소로 옮기면 안 됩니다.');
+if (text.edge.indexOf("email_already_in_office')") > text.edge.indexOf('inviteUserByEmail(email, {\n    data: displayName ? { display_name: displayName } : undefined,\n  });\n  if (inviteError')) throw new Error('메일 발송 전에 기존 계정을 확인해야 합니다.');
 console.log('remote-auth-admin office isolation checks: PASS');

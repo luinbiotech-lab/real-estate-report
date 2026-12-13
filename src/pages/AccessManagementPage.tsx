@@ -110,6 +110,26 @@ export default function AccessManagementPage() {
     }
   };
 
+  const [officeName, setOfficeName] = useState('');
+  const [officeEmail, setOfficeEmail] = useState('');
+  const [officeOwnerName, setOfficeOwnerName] = useState('');
+  const createRemoteOffice = async () => {
+    if (remoteSession?.role !== 'owner' || !officeName.trim() || !officeEmail) return;
+    setRemoteBusy(true); setError(''); setNotice('');
+    try {
+      await remoteAuthGateway.createOffice(officeName, officeEmail, officeOwnerName);
+      setOfficeName(''); setOfficeEmail(''); setOfficeOwnerName('');
+      setNotice('새 중개사무소를 만들고 대표에게 초대 메일을 보냈습니다. 그 사무소는 자기 매물만 봅니다.');
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : '';
+      setError(/platform_owner_required/.test(message) ? '새 사무소는 운영자(LUIN 운영 사무소 관리자)만 만들 수 있습니다.'
+        : /email_already_in_office/.test(message) ? '이 이메일은 이미 다른 사무소 계정입니다. 메일은 보내지 않았습니다.'
+          : message || '새 사무소 만들기에 실패했습니다.');
+    } finally {
+      setRemoteBusy(false);
+    }
+  };
+
   const inviteRemoteUser = async () => {
     if (remoteSession?.role !== 'owner' || !remoteInviteEmail) return;
     setRemoteBusy(true); setError(''); setNotice('');
@@ -218,6 +238,16 @@ export default function AccessManagementPage() {
         <TextField select size="small" label="초대 역할" value={remoteInviteRole} onChange={(event) => setRemoteInviteRole(event.target.value as AccessRole)}>{ROLES.map((role) => <MenuItem key={role} value={role}>{ROLE_KO[role]}</MenuItem>)}</TextField>
         <Button variant="contained" startIcon={<PersonAddAltRounded />} disabled={remoteBusy || !remoteInviteEmail} onClick={() => void inviteRemoteUser()}>초대 메일 보내기</Button>
       </div>
+      <details data-testid="create-office" style={{ marginBottom: 12, border: '1px dashed #c9d3df', borderRadius: 10, padding: '8px 10px' }}>
+        <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>새 중개사무소 만들기 (운영자 전용)</summary>
+        <p style={{ margin: '6px 0 8px', color: '#667085', fontSize: 12 }}>외부 중개사무소를 따로 만들고 대표를 관리자로 초대합니다. 그 사무소는 자기 매물·보고서만 보고, 이 사무소 자료는 보지 못합니다.</p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 8 }}>
+          <TextField size="small" label="중개사무소 이름" value={officeName} onChange={(event) => setOfficeName(event.target.value)} />
+          <TextField size="small" label="대표 이메일" type="email" value={officeEmail} onChange={(event) => setOfficeEmail(event.target.value)} />
+          <TextField size="small" label="대표 이름(선택)" value={officeOwnerName} onChange={(event) => setOfficeOwnerName(event.target.value)} />
+          <Button variant="outlined" disabled={remoteBusy || !officeName.trim() || !officeEmail} onClick={() => void createRemoteOffice()}>사무소 만들고 초대</Button>
+        </div>
+      </details>
       <div style={{ display: 'grid', gap: 8 }}>
         {remoteProfiles.map((profile) => <div key={profile.userId} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 8, alignItems: 'center', border: '1px solid #e7ebf0', borderRadius: 10, padding: 10 }}>
           <div><strong style={{ display: 'block', fontSize: 13 }}>{profile.displayName || profile.email || profile.userId}</strong><small style={{ color: '#667085' }}>{profile.email || '이메일 미확인'} · {profile.active ? '사용 중' : '중지됨'}</small></div>
