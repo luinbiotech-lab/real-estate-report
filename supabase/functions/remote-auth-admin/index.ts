@@ -238,6 +238,49 @@ async function setActive(body: Json, req: Request, origin: string | null) {
   return json({ profile: data }, 200, origin);
 }
 
+// 2026-12-14 외부 중개사 시범: platform office owner creates a new office and invites its first OWNER into it.
+// The new owner only ever sees that office. Nothing else changes for existing accounts.
+async function createOffice(body: Json, req: Request, origin: string | null) {
+  const { profile: operator } = await requireOwner(req);
+  const { data: own, error: ownError } = await admin.from('offices').select('is_platform').eq('id', operator.office_id).maybeSingle();
+  if (ownError || !own?.is_platform) throw new Error('platform_owner_required');
+  const name = text(body.officeName, 80);
+  const email = text(body.email, 320).toLowerCase();
+  const displayName = text(body.displayName, 120);
+  if (!name) throw new Error('office_name_required');
+  if (!email || !email.includes('@')) throw new Error('invalid_email');
+
+  // Refuse before any mail goes out if the address already has an account in some office.
+  const { data: taken, error: takenError } = await admin.from('profiles').select('office_id').eq('email', email).maybeSingle();
+  if (takenError) throw new Error('office_create_failed');
+  if (taken?.office_id) throw new Error('email_already_in_office');
+
+  const { data: office, error: officeError } = await admin.from('offices').insert({ name }).select('id,name,created_at').single();
+  if (officeError || !office) throw new Error('office_create_failed');
+  const removeOffice = async () => { await admin.from('offices').delete().eq('id', office.id); };
+
+  const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
+    data: displayName ? { display_name: displayName } : undefined,
+  });
+  if (inviteError || !invited.user) { await removeOffice(); throw new Error('invite_failed'); }
+
+  const { data: profile, error: profileError } = await admin
+    .from('profiles')
+    .update({
+      display_name: displayName || invited.user.email || '사용자',
+      role: 'owner',
+      is_active: true,
+      office_id: office.id,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('user_id', invited.user.id)
+    .is('office_id', null)
+    .select('user_id,email,display_name,role,is_active,created_at,updated_at')
+    .single();
+  if (profileError || !profile) { await removeOffice(); throw new Error('invite_profile_update_failed'); }
+  return json({ office, profile }, 201, origin);
+}
+
 async function listProfiles(req: Request, origin: string | null) {
   const { profile: owner } = await requireOwner(req);
   const { data, error } = await admin
@@ -262,6 +305,7 @@ Deno.serve(async (req) => {
       case 'update_role': return await updateRole(body, req, origin);
       case 'set_active': return await setActive(body, req, origin);
       case 'list_profiles': return await listProfiles(req, origin);
+      case 'create_office': return await createOffice(body, req, origin);
       default: return json({ error: 'unsupported_action' }, 400, origin);
     }
   } catch (reason) {
@@ -269,6 +313,7 @@ Deno.serve(async (req) => {
     const message = reason instanceof Error ? reason.message : 'remote_auth_admin_error';
     const status = message === 'authentication_required' ? 401
       : /forbidden|owner_required/.test(message) ? 403
+        : message === 'email_already_in_office' ? 409
         : /required|invalid|boolean|completed|protected|configured/.test(message) ? 400
           : 500;
     return json({ error: message }, status, origin);

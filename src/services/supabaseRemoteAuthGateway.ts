@@ -339,6 +339,10 @@ export class SupabaseRemoteAuthGateway implements RemoteAuthGateway {
     await this.adminAction({ action: 'invite_user', email: email.trim().toLowerCase(), role: roleValue, displayName: displayName?.trim() ?? '' });
   }
 
+  async createOffice(officeName: string, email: string, displayName?: string): Promise<void> {
+    await this.adminAction({ action: 'create_office', officeName: officeName.trim(), email: email.trim().toLowerCase(), displayName: displayName?.trim() ?? '' });
+  }
+
   async updateRole(userId: string, roleValue: AccessRole): Promise<void> {
     await this.adminAction({ action: 'update_role', userId, role: roleValue });
   }

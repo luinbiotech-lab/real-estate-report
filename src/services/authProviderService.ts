@@ -36,6 +36,8 @@ export interface RemoteAuthGateway {
   registerPasskey(): Promise<{ id: string; friendlyName?: string }>;
   signOut(): Promise<void>;
   inviteUser(email: string, role: AccessRole, displayName?: string): Promise<void>;
+  /** 운영자(플랫폼 사무소 OWNER) 전용: 새 중개사무소를 만들고 그 사무소의 첫 OWNER를 초대. */
+  createOffice?(officeName: string, email: string, displayName?: string): Promise<void>;
   updateRole(userId: string, role: AccessRole): Promise<void>;
   setActive(userId: string, active: boolean): Promise<void>;
   /** 초대·재설정 메일 링크의 토큰을 받아 세션으로 저장(비밀번호 설정 전 단계). */
