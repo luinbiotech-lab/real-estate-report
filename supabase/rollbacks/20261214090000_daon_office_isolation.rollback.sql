@@ -1,11 +1,13 @@
 -- Rollback for 20261214090000_daon_office_isolation.sql. Restores the single-workspace behaviour.
 -- Every row is kept. Because one workspace means everyone sees everything again, accounts outside the platform office
 -- are deactivated FIRST (role kept, is_active=false) so external offices never become global owners/editors.
--- Other offices' company_settings rows are renamed to 'office:<uuid>' instead of being deleted.
+-- Other offices' company_settings rows are renamed to 'office:<uuid>:<id>' instead of being deleted.
+-- After rollback, rows created by other offices become readable by platform staff again (accounts stay deactivated).
+-- Redeploy remote-auth-admin and remote-public-share to their pre-migration versions: the new code reads office_id.
 begin;
 update public.profiles p set is_active = false
 where p.office_id is distinct from (select id from public.offices where is_platform);
-update public.company_settings c set id = 'office:' || c.office_id::text
+update public.company_settings c set id = 'office:' || c.office_id::text || ':' || c.id
 from public.offices o where c.office_id = o.id and not o.is_platform;
 drop policy if exists daon_property_assets_storage_office on storage.objects;
 drop function if exists private.daon_storage_path_in_office(text);

@@ -12,7 +12,7 @@
 --    never point at another office's property; the restrictive check then rejects it.
 --  * Fail closed: an account with no office sees nothing.
 --  * Exceptions: anon is untouched (published listings, inquiry/seller inserts keep working; buyers always use anon);
---    inquiries can be sent to any office;
+--    anon inquiries can be sent to any office (the app always sends them with the anon key);
 --    owner_submissions (platform seller inbox) is readable only by the platform office.
 --  * company_settings becomes one row per office: primary key (office_id, id).
 --  * Storage bucket daon-property-assets: path <propertyId>/... must belong to the caller's office.
@@ -74,7 +74,8 @@ declare
   parent uuid;
 begin
   for fk in
-    select a.attname::text as col, rn.nspname::text as ref_schema, rc.relname::text as ref_table, ra.attname::text as ref_col
+    select a.attname::text as col, rn.nspname::text as ref_schema, rc.relname::text as ref_table, ra.attname::text as ref_col,
+      format_type(ra.atttypid, ra.atttypmod) as ref_type
     from pg_constraint c
     join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
     join pg_class rc on rc.oid = c.confrelid
@@ -84,12 +85,13 @@ begin
       and rn.nspname = 'public' and rc.relname <> 'offices'
       and exists (select 1 from pg_attribute oa where oa.attrelid = c.confrelid and oa.attname = 'office_id' and not oa.attisdropped)
     union
-    select 'property_id', 'public', 'properties', 'id'
+    select 'property_id', 'public', 'properties', 'id', 'text'
     where tg_table_name <> 'properties' and row_json ? 'property_id'
   loop
     val := row_json->>fk.col;
     continue when val is null;
-    execute format('select office_id from %I.%I where %I::text = $1', fk.ref_schema, fk.ref_table, fk.ref_col)
+    -- compare in the key's own type so the parent's primary-key index is used (uuid keys included)
+    execute format('select office_id from %I.%I where %I = $1::%s', fk.ref_schema, fk.ref_table, fk.ref_col, fk.ref_type)
       into ref_office using val;
     continue when ref_office is null; -- missing parent: the foreign key itself rejects the row
     if parent is null then
@@ -148,6 +150,7 @@ declare missing text;
 begin
   select string_agg(c.table_name, ', ') into missing
   from information_schema.columns c
+  join information_schema.tables bt on bt.table_schema = c.table_schema and bt.table_name = c.table_name and bt.table_type = 'BASE TABLE'
   where c.table_schema = 'public' and c.column_name = 'property_id'
     and not exists (select 1 from information_schema.columns o where o.table_schema = 'public' and o.table_name = c.table_name and o.column_name = 'office_id');
   if missing is not null then
