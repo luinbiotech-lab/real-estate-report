@@ -185,13 +185,19 @@ async function requireShareManager(req: Request) {
 
   const { data: profile, error: profileError } = await admin
     .from('profiles')
-    .select('role,is_active')
+    .select('role,is_active,office_id')
     .eq('user_id', userData.user.id)
     .maybeSingle();
-  if (profileError || !profile?.is_active || !['owner', 'admin'].includes(profile.role)) {
+  if (profileError || !profile?.is_active || !['owner', 'admin'].includes(profile.role) || !profile.office_id) {
     throw new Error('share_management_forbidden');
   }
-  return userData.user;
+  return { ...userData.user, officeId: profile.office_id as string };
+}
+
+// 2026-12-14 office isolation: service role bypasses RLS, so every share action checks the caller's office here.
+async function requirePropertyInOffice(propertyId: string, officeId: string) {
+  const { data, error } = await admin.from('properties').select('office_id').eq('id', propertyId).maybeSingle();
+  if (error || !data || data.office_id !== officeId) throw new Error('share_management_forbidden');
 }
 
 async function resolveShare(rawToken: string): Promise<{ row?: ShareRow; status: 'active' | 'revoked' | 'expired' | 'not_found' }> {
@@ -214,6 +220,7 @@ async function issue(body: Json, req: Request, origin: string | null) {
   const shareBaseUrl = PUBLIC_SHARE_BASE_URL || `${requestUrl.origin}${requestUrl.pathname}`;
   const user = await requireShareManager(req);
   const snapshot = await validateSnapshot(body.snapshot);
+  await requirePropertyInOffice(snapshot.propertyId, user.officeId);
   const expiresAt = optionalFutureIso(body.expiresAt);
   const allowDownload = body.allowDownload === true;
   const recipientNote = text(body.recipientNote, 500) || null;
@@ -231,6 +238,7 @@ async function issue(body: Json, req: Request, origin: string | null) {
       recipient_note: recipientNote,
       expires_at: expiresAt,
       created_by: user.id,
+      office_id: user.officeId,
     })
     .select('id,created_at')
     .single();
@@ -249,26 +257,28 @@ async function issue(body: Json, req: Request, origin: string | null) {
 }
 
 async function revoke(body: Json, req: Request, origin: string | null) {
-  await requireShareManager(req);
+  const user = await requireShareManager(req);
   const remoteShareId = text(body.remoteShareId, 100);
   if (!remoteShareId) throw new Error('remoteShareId is required.');
   const { error } = await admin
     .from('external_share_sessions')
     .update({ revoked_at: new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq('id', remoteShareId)
+    .eq('office_id', user.officeId)
     .is('revoked_at', null);
   if (error) throw new Error('share_revoke_failed');
   return json({ ok: true }, 200, origin);
 }
 
 async function list(body: Json, req: Request, origin: string | null) {
-  await requireShareManager(req);
+  const user = await requireShareManager(req);
   const snapshotId = text(body.snapshotId, 300);
   if (!snapshotId) throw new Error('snapshotId is required.');
   const { data, error } = await admin
     .from('external_share_sessions')
     .select('id,property_id,snapshot_id,allow_download,recipient_note,expires_at,revoked_at,created_at')
     .eq('snapshot_id', snapshotId)
+    .eq('office_id', user.officeId)
     .order('created_at', { ascending: false });
   if (error) throw new Error('share_list_failed');
   const rows = (data ?? []).map((row) => ({

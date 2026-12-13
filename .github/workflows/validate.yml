@@ -48,6 +48,9 @@ jobs:
       - name: Validate access control policy
         run: node scripts/validate-access-control.mjs
 
+      - name: Validate office isolation migration (사무소별 분리)
+        run: node scripts/validate-office-isolation-migration.mjs
+
       - name: Validate portfolio operations hub
         run: node scripts/validate-portfolio-hub.mjs
       - name: Property list sort
