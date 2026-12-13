@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - feat/daon-master-code-lock
+    # 문서만 바뀐 push는 검사하지 않음(Actions 비용, 2026-12-13). 코드·워크플로 변경은 그대로 검사.
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   workflow_dispatch:
 
 concurrency:
