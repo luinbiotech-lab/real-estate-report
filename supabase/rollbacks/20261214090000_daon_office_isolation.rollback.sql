@@ -1,7 +1,12 @@
 -- Rollback for 20261214090000_daon_office_isolation.sql. Restores the single-workspace behaviour.
--- Row data is kept; only office columns, policies, triggers and functions are removed.
--- company_settings: if more than one office saved a 'main' row, keep only the platform office row first (check before running).
+-- Every row is kept. Because one workspace means everyone sees everything again, accounts outside the platform office
+-- are deactivated FIRST (role kept, is_active=false) so external offices never become global owners/editors.
+-- Other offices' company_settings rows are renamed to 'office:<uuid>' instead of being deleted.
 begin;
+update public.profiles p set is_active = false
+where p.office_id is distinct from (select id from public.offices where is_platform);
+update public.company_settings c set id = 'office:' || c.office_id::text
+from public.offices o where c.office_id = o.id and not o.is_platform;
 drop policy if exists daon_property_assets_storage_office on storage.objects;
 drop function if exists private.daon_storage_path_in_office(text);
 drop policy if exists owner_submissions_platform_read on public.owner_submissions;
@@ -9,11 +14,6 @@ drop policy if exists owner_submissions_platform_update on public.owner_submissi
 drop policy if exists inquiries_office_read on public.public_listing_inquiries;
 drop policy if exists inquiries_office_update on public.public_listing_inquiries;
 drop policy if exists inquiries_office_delete on public.public_listing_inquiries;
-drop policy if exists public_listings_office_read on public.public_listings;
-drop policy if exists public_listings_office_insert on public.public_listings;
-drop policy if exists public_listings_office_update on public.public_listings;
-drop policy if exists public_listings_office_delete on public.public_listings;
-delete from public.company_settings c using public.offices o where c.office_id = o.id and not o.is_platform;
 alter table public.company_settings drop constraint company_settings_pkey;
 alter table public.company_settings add primary key (id);
 do $$

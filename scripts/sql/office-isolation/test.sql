@@ -5,7 +5,7 @@ begin; set local role authenticated; select set_config('request.jwt.claim.sub','
 insert into public.t_result select 'B sees 0 of A properties', count(*)=0 from public.properties;
 insert into public.t_result select 'B sees 0 A property_objects', count(*)=0 from public.property_objects;
 insert into public.t_result select 'B sees 0 A company_settings', count(*)=0 from public.company_settings;
-insert into public.t_result select 'B sees A published listing', count(*)=1 from public.public_listings;
+insert into public.t_result select 'B sees 0 A listings (buyers use anon)', count(*)=0 from public.public_listings;
 insert into public.t_result select 'B sees 0 A storage objects', count(*)=0 from storage.objects where bucket_id='daon-property-assets';
 insert into public.t_result select 'B sees only own-office profiles (+self)', count(*)=2 from public.profiles;
 insert into public.t_result select 'B reads own office', count(*)=1 from public.offices;
@@ -20,7 +20,6 @@ insert into public.property_objects (object_type,id,property_id,payload,created_
 insert into public.t_result values ('B attach object to A property BLOCKED', false);
 rollback to s1;
 update public.properties set payload='{"hack":1}' where id='pA';
-insert into public.t_result select 'B update A property touches 0', not exists (select 1 from public.properties where id='pA');
 savepoint s2;
 insert into public.properties (id,payload,created_by,updated_by,office_id) values ('pX','{}','00000000-0000-0000-0000-0000000000b1','00000000-0000-0000-0000-0000000000b1',:'platform');
 insert into public.t_result values ('B forging platform office_id BLOCKED', false);
@@ -56,4 +55,27 @@ commit;
 begin; set local role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a1',true);
 insert into public.t_result select 'A sees 1 inquiry', count(*)=1 from public.public_listing_inquiries;
 commit;
+
+-- 2nd review cases
+select 'B update did not change A property', payload->>'hack' is null from public.properties where id='pA';
+select 'backfill kept updated_at', updated_at = '2026-01-01T00:00:00Z' from public.properties where id='pA';
+-- service_role insert without office_id inherits the property's office
+begin; set local role service_role;
+insert into public.external_share_sessions (property_id,snapshot_id,snapshot_payload,token_hash) values ('pA','s1','{}',repeat('a',64));
+commit;
+select 'service_role share insert gets office A', office_id=:'platform' from public.external_share_sessions where token_hash=repeat('a',64);
+-- B creates own object then tries to move it onto A's property
+begin; set local role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000b1',true);
+insert into public.properties (id,payload,created_by,updated_by) values ('pB2','{}','00000000-0000-0000-0000-0000000000b1','00000000-0000-0000-0000-0000000000b1');
+insert into public.property_objects (object_type,id,property_id,payload,created_by,updated_by) values ('propertyDataSources','oB','pB2','{}','00000000-0000-0000-0000-0000000000b1','00000000-0000-0000-0000-0000000000b1');
+commit;
+begin; set local role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000b1',true);
+update public.property_objects set property_id='pA' where id='oB';
+commit;
+select 'B object still on pB2 (move blocked)', property_id='pB2' from public.property_objects where id='oB';
+-- B attaches a step with NULL property_id to A's route
+begin; set local role authenticated; select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000b1',true);
+insert into public.walkthrough_steps (id,route_id,sequence_order,title,created_by,updated_by) values ('sB','rA',1,'x','00000000-0000-0000-0000-0000000000b1','00000000-0000-0000-0000-0000000000b1');
+commit;
+select 'B step on A route blocked', not exists (select 1 from public.walkthrough_steps where id='sB');
 select name, ok from public.t_result order by ctid;

@@ -5,19 +5,20 @@
 -- Design
 --  * public.offices; profiles.office_id. All existing accounts and rows go to one platform office (is_platform = true).
 --  * private.daon_current_office(): the signed-in account's office (null for anon / accounts without an office).
---  * Each workspace table gets office_id (default = current office, NOT NULL) and a RESTRICTIVE policy for
+--  * Each workspace table gets office_id (NOT NULL, set by trigger) and a RESTRICTIVE policy for
 --    authenticated: office_id = current office. Restrictive policies AND with the existing permissive policies,
 --    so existing role rules (viewer/editor/admin/owner) stay as they are; they now apply inside one office only.
 --  * Child rows take office_id from their parent (property / listing / share session) in a trigger, so a row can
 --    never point at another office's property; the restrictive check then rejects it.
 --  * Fail closed: an account with no office sees nothing.
---  * Exceptions: anon is untouched (published listings, inquiry/seller inserts keep working);
---    published listings stay readable by signed-in users of any office; inquiries can be sent to any office;
+--  * Exceptions: anon is untouched (published listings, inquiry/seller inserts keep working; buyers always use anon);
+--    inquiries can be sent to any office;
 --    owner_submissions (platform seller inbox) is readable only by the platform office.
 --  * company_settings becomes one row per office: primary key (office_id, id).
 --  * Storage bucket daon-property-assets: path <propertyId>/... must belong to the caller's office.
 -- New offices are created by the platform operator (SQL); invited users join the inviter's office (edge function).
--- Rollback: supabase/rollbacks/20261214090000_daon_office_isolation.rollback.sql (drops policies, triggers, columns, table; no row data lost).
+-- Rollback: supabase/rollbacks/20261214090000_daon_office_isolation.rollback.sql (deactivates non-platform accounts first,
+-- keeps every row; other offices' company_settings rows are renamed, not deleted).
 
 begin;
 
@@ -60,30 +61,65 @@ create policy profiles_office_scope on public.profiles as restrictive for all to
   using (user_id = auth.uid() or office_id = (select private.daon_current_office()))
   with check (office_id = (select private.daon_current_office()));
 
--- Child rows inherit office_id from their parent row.
+-- Office of a row = office of its parents. Every single-column foreign key to a table that has office_id counts
+-- (property_id, route_id, scene_id, node ids, media ids, listing id, share session id, ...), plus property_id even
+-- where it has no foreign key. Parents in two different offices -> rejected. Rows never change office.
 create or replace function private.daon_inherit_office()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
   row_json jsonb := to_jsonb(new);
+  fk record;
+  val text;
+  ref_office uuid;
   parent uuid;
 begin
-  if row_json ? 'property_id' and tg_table_name <> 'properties' then
-    select p.office_id into parent from public.properties p where p.id = row_json->>'property_id';
-  elsif tg_table_name = 'public_listing_inquiries' then
-    select l.office_id into parent from public.public_listings l where l.public_id = (row_json->>'public_listing_id')::uuid;
-  elsif tg_table_name = 'external_share_review_notes' then
-    select s.office_id into parent from public.external_share_sessions s where s.id::text = row_json->>'share_session_id';
-  end if;
-  if parent is not null then
-    new.office_id := parent;
-  end if;
-  if tg_op = 'UPDATE' then
-    new.office_id := old.office_id; -- rows never move between offices through the API
+  for fk in
+    select a.attname::text as col, rn.nspname::text as ref_schema, rc.relname::text as ref_table, ra.attname::text as ref_col
+    from pg_constraint c
+    join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+    join pg_class rc on rc.oid = c.confrelid
+    join pg_namespace rn on rn.oid = rc.relnamespace
+    join pg_attribute ra on ra.attrelid = c.confrelid and ra.attnum = c.confkey[1]
+    where c.conrelid = tg_relid and c.contype = 'f' and cardinality(c.conkey) = 1
+      and rn.nspname = 'public' and rc.relname <> 'offices'
+      and exists (select 1 from pg_attribute oa where oa.attrelid = c.confrelid and oa.attname = 'office_id' and not oa.attisdropped)
+    union
+    select 'property_id', 'public', 'properties', 'id'
+    where tg_table_name <> 'properties' and row_json ? 'property_id'
+  loop
+    val := row_json->>fk.col;
+    continue when val is null;
+    execute format('select office_id from %I.%I where %I::text = $1', fk.ref_schema, fk.ref_table, fk.ref_col)
+      into ref_office using val;
+    continue when ref_office is null; -- missing parent: the foreign key itself rejects the row
+    if parent is null then
+      parent := ref_office;
+    elsif parent <> ref_office then
+      raise exception 'office isolation: % references rows of two offices', tg_table_name using errcode = '42501';
+    end if;
+  end loop;
+
+  if tg_op = 'INSERT' then
+    if parent is not null then
+      if new.office_id is not null and new.office_id <> parent then
+        raise exception 'office isolation: office_id does not match the parent row' using errcode = '42501';
+      end if;
+      new.office_id := parent;
+    elsif new.office_id is null then
+      new.office_id := private.daon_current_office();
+    end if;
+  else
+    new.office_id := old.office_id; -- rows never move between offices
+    if parent is not null and parent <> old.office_id then
+      raise exception 'office isolation: % cannot point at another office', tg_table_name using errcode = '42501';
+    end if;
   end if;
   return new;
 end $$;
 revoke all on function private.daon_inherit_office() from public, anon, authenticated;
 
+-- Backfill with a constant default: no table rewrite and no updated_at triggers fire, so audit times stay intact.
+-- After that there is no default; the trigger fills office_id (anon and service_role need no extra function rights).
 do $$
 declare
   t text;
@@ -97,23 +133,30 @@ declare
 begin
   foreach t in array scoped loop
     if to_regclass('public.' || t) is null then
-      raise notice 'office isolation: % missing, skipped', t;
-      continue;
+      raise exception 'office isolation: table public.% is missing; stop instead of leaving it unscoped', t;
     end if;
-    execute format('alter table public.%I add column office_id uuid references public.offices(id)', t);
-    execute format('update public.%I set office_id = %L', t, platform);
-    execute format('alter table public.%I alter column office_id set default private.daon_current_office()', t);
-    execute format('alter table public.%I alter column office_id set not null', t);
+    execute format('alter table public.%I add column office_id uuid not null default %L references public.offices(id)', t, platform);
+    execute format('alter table public.%I alter column office_id drop default', t);
     execute format('create index %I on public.%I (office_id)', t || '_office_idx', t);
     execute format('create trigger %I before insert or update on public.%I for each row execute function private.daon_inherit_office()', t || '_office', t);
   end loop;
 end $$;
 
--- anon inserts inquiries and cannot run private functions: no default there, the trigger copies the listing's office
--- (NOT NULL is checked after BEFORE triggers).
-alter table public.public_listing_inquiries alter column office_id drop default;
+-- Every public table with property_id must be scoped (fails if a new table was added without office_id).
+do $$
+declare missing text;
+begin
+  select string_agg(c.table_name, ', ') into missing
+  from information_schema.columns c
+  where c.table_schema = 'public' and c.column_name = 'property_id'
+    and not exists (select 1 from information_schema.columns o where o.table_schema = 'public' and o.table_name = c.table_name and o.column_name = 'office_id');
+  if missing is not null then
+    raise exception 'office isolation: tables with property_id but no office_id: %', missing;
+  end if;
+end $$;
 
--- Restrictive office scope for signed-in accounts on plain workspace tables.
+-- Restrictive office scope for signed-in accounts. Buyers read published listings with the anon key (unchanged),
+-- so signed-in staff see only their own office's listings and no internal columns of other offices.
 do $$
 declare
   t text;
@@ -121,26 +164,14 @@ declare
     'properties','property_objects','property_verification_candidates','property_verifications','report_snapshots',
     'property_assets','property_media_policies','floor_plans','property_spaces_spatial','media_assets',
     'media_space_links','viewer_scenes','viewer_nodes','viewer_edges','walkthrough_routes','walkthrough_steps',
-    'verification_events','external_share_sessions','external_share_review_notes','company_settings'];
+    'verification_events','external_share_sessions','external_share_review_notes','company_settings','public_listings'];
 begin
   foreach t in array plain loop
-    continue when to_regclass('public.' || t) is null;
     execute format(
       'create policy %I on public.%I as restrictive for all to authenticated using (office_id = (select private.daon_current_office())) with check (office_id = (select private.daon_current_office()))',
       t || '_office_scope', t);
   end loop;
 end $$;
-
--- Published listings stay visible to every signed-in account (the /p market page); drafts and writes stay in-office.
-create policy public_listings_office_read on public.public_listings as restrictive for select to authenticated
-  using (status = 'published' or office_id = (select private.daon_current_office()));
-create policy public_listings_office_insert on public.public_listings as restrictive for insert to authenticated
-  with check (office_id = (select private.daon_current_office()));
-create policy public_listings_office_update on public.public_listings as restrictive for update to authenticated
-  using (office_id = (select private.daon_current_office()))
-  with check (office_id = (select private.daon_current_office()));
-create policy public_listings_office_delete on public.public_listings as restrictive for delete to authenticated
-  using (office_id = (select private.daon_current_office()));
 
 -- Inquiries: anyone may send one to any office (insert unrestricted); only the listing's office reads/handles them.
 create policy inquiries_office_read on public.public_listing_inquiries as restrictive for select to authenticated

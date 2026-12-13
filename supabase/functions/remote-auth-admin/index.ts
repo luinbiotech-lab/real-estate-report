@@ -133,7 +133,8 @@ async function activeOwnerCount(officeId?: string | null) {
     .select('user_id', { count: 'exact', head: true })
     .eq('role', 'owner')
     .eq('is_active', true);
-  if (officeId) query = query.eq('office_id', officeId);
+  // undefined = every office (bootstrap check); null = accounts without an office; uuid = that office only.
+  if (officeId !== undefined) query = officeId ? query.eq('office_id', officeId) : query.is('office_id', null);
   const { count, error } = await query;
   if (error) throw new Error('owner_count_failed');
   return count ?? 0;
@@ -150,9 +151,11 @@ async function bootstrapOwner(body: Json, req: Request, origin: string | null) {
   }
   if (await activeOwnerCount() > 0) throw new Error('bootstrap_already_completed');
 
+  const { data: platform, error: platformError } = await admin.from('offices').select('id').eq('is_platform', true).maybeSingle();
+  if (platformError || !platform) throw new Error('platform_office_missing');
   const { data, error } = await admin
     .from('profiles')
-    .update({ role: 'owner', is_active: true, updated_at: new Date().toISOString() })
+    .update({ role: 'owner', is_active: true, office_id: platform.id, updated_at: new Date().toISOString() })
     .eq('user_id', user.id)
     .select('user_id,email,display_name,role,is_active,created_at,updated_at')
     .single();
@@ -171,6 +174,9 @@ async function inviteUser(body: Json, req: Request, origin: string | null) {
     data: displayName ? { display_name: displayName } : undefined,
   });
   if (error || !data.user) throw new Error('invite_failed');
+  // Never move an account that already belongs to another office (e.g. a re-sent invite).
+  const existing = await profileFor(data.user.id);
+  if (existing.office_id && existing.office_id !== inviter.office_id) throw new Error('invite_failed');
 
   const { data: profile, error: profileError } = await admin
     .from('profiles')
@@ -182,6 +188,7 @@ async function inviteUser(body: Json, req: Request, origin: string | null) {
       updated_at: new Date().toISOString(),
     })
     .eq('user_id', data.user.id)
+    .or(`office_id.is.null,office_id.eq.${inviter.office_id}`)
     .select('user_id,email,display_name,role,is_active,created_at,updated_at')
     .single();
   if (profileError || !profile) throw new Error('invite_profile_update_failed');
