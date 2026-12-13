@@ -60,7 +60,7 @@ for (const marker of ['authenticatedUser(req)', 'timingSafeEqualText', 'activeOw
 
 const ownerContinuityBlock = text.edge.match(/async function ensureOwnerContinuity\([\s\S]*?\n\}/)?.[0] ?? '';
 if (!ownerContinuityBlock.includes("target.role === 'owner'")) throw new Error('마지막 active OWNER 보호 로직이 필요합니다.');
-if (!ownerContinuityBlock.includes('activeOwnerCount() <= 1')) throw new Error('마지막 active OWNER count 검증이 필요합니다.');
+if (!ownerContinuityBlock.includes('activeOwnerCount(target.office_id) <= 1')) throw new Error('마지막 active OWNER count 검증이 필요합니다.');
 
 for (const marker of [
   'DEPLOYED / PRODUCTION CONNECTED',
@@ -80,3 +80,10 @@ if (!text.provider.includes("label: 'REMOTE AUTH'")) throw new Error('Auth provi
 if (!text.provider.includes("status: 'ready'")) throw new Error('Production REMOTE AUTH provider는 ready 상태여야 합니다.');
 
 console.log('REMOTE AUTH administration boundary: PASS');
+
+// 2026-12-14 office isolation: owners manage only their own office's accounts.
+if (!text.edge.includes("office_id: inviter.office_id")) throw new Error('초대한 계정은 초대한 사람의 사무소로 들어가야 합니다.');
+if (!text.edge.includes(".eq('office_id', owner.office_id)")) throw new Error('계정 목록은 같은 사무소만 보여야 합니다.');
+if ((text.edge.match(/requireSameOffice\(owner, target\)/g) ?? []).length < 2) throw new Error('권한·활성 변경은 같은 사무소 계정에만 허용해야 합니다.');
+if (!text.edge.includes("throw new Error('owner_office_missing')")) throw new Error('사무소 없는 OWNER는 관리 기능을 쓸 수 없어야 합니다.');
+console.log('remote-auth-admin office isolation checks: PASS');

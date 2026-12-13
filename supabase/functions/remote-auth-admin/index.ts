@@ -13,6 +13,7 @@ type ProfileRow = {
   display_name: string | null;
   role: AccessRole;
   is_active: boolean;
+  office_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -106,7 +107,7 @@ async function authenticatedUser(req: Request) {
 async function profileFor(userId: string) {
   const { data, error } = await admin
     .from('profiles')
-    .select('user_id,email,display_name,role,is_active,created_at,updated_at')
+    .select('user_id,email,display_name,role,is_active,office_id,created_at,updated_at')
     .eq('user_id', userId)
     .maybeSingle();
   if (error || !data) throw new Error('profile_not_found');
@@ -117,15 +118,23 @@ async function requireOwner(req: Request) {
   const user = await authenticatedUser(req);
   const profile = await profileFor(user.id);
   if (!profile.is_active || profile.role !== 'owner') throw new Error('owner_required');
+  // 2026-12-14 office isolation: an owner manages only accounts of their own office.
+  if (!profile.office_id) throw new Error('owner_office_missing');
   return { user, profile };
 }
 
-async function activeOwnerCount() {
-  const { count, error } = await admin
+async function requireSameOffice(owner: ProfileRow, target: ProfileRow) {
+  if (!owner.office_id || target.office_id !== owner.office_id) throw new Error('profile_not_found');
+}
+
+async function activeOwnerCount(officeId?: string | null) {
+  let query = admin
     .from('profiles')
     .select('user_id', { count: 'exact', head: true })
     .eq('role', 'owner')
     .eq('is_active', true);
+  if (officeId) query = query.eq('office_id', officeId);
+  const { count, error } = await query;
   if (error) throw new Error('owner_count_failed');
   return count ?? 0;
 }
@@ -152,7 +161,7 @@ async function bootstrapOwner(body: Json, req: Request, origin: string | null) {
 }
 
 async function inviteUser(body: Json, req: Request, origin: string | null) {
-  await requireOwner(req);
+  const { profile: inviter } = await requireOwner(req);
   const email = text(body.email, 320).toLowerCase();
   const displayName = text(body.displayName, 120);
   const role = accessRole(body.role ?? 'viewer');
@@ -169,6 +178,7 @@ async function inviteUser(body: Json, req: Request, origin: string | null) {
       display_name: displayName || data.user.email || '사용자',
       role,
       is_active: true,
+      office_id: inviter.office_id,
       updated_at: new Date().toISOString(),
     })
     .eq('user_id', data.user.id)
@@ -180,15 +190,16 @@ async function inviteUser(body: Json, req: Request, origin: string | null) {
 
 async function ensureOwnerContinuity(target: ProfileRow, nextRole: AccessRole, nextActive: boolean) {
   const removesActiveOwner = target.role === 'owner' && target.is_active && (nextRole !== 'owner' || !nextActive);
-  if (removesActiveOwner && await activeOwnerCount() <= 1) throw new Error('last_active_owner_protected');
+  if (removesActiveOwner && await activeOwnerCount(target.office_id) <= 1) throw new Error('last_active_owner_protected');
 }
 
 async function updateRole(body: Json, req: Request, origin: string | null) {
-  await requireOwner(req);
+  const { profile: owner } = await requireOwner(req);
   const userId = text(body.userId, 80);
   if (!isUuid(userId)) throw new Error('invalid_user_id');
   const role = accessRole(body.role);
   const target = await profileFor(userId);
+  await requireSameOffice(owner, target);
   await ensureOwnerContinuity(target, role, target.is_active);
 
   const { data, error } = await admin
@@ -202,11 +213,12 @@ async function updateRole(body: Json, req: Request, origin: string | null) {
 }
 
 async function setActive(body: Json, req: Request, origin: string | null) {
-  await requireOwner(req);
+  const { profile: owner } = await requireOwner(req);
   const userId = text(body.userId, 80);
   if (!isUuid(userId)) throw new Error('invalid_user_id');
   if (typeof body.active !== 'boolean') throw new Error('active_must_be_boolean');
   const target = await profileFor(userId);
+  await requireSameOffice(owner, target);
   await ensureOwnerContinuity(target, target.role, body.active);
 
   const { data, error } = await admin
@@ -220,10 +232,11 @@ async function setActive(body: Json, req: Request, origin: string | null) {
 }
 
 async function listProfiles(req: Request, origin: string | null) {
-  await requireOwner(req);
+  const { profile: owner } = await requireOwner(req);
   const { data, error } = await admin
     .from('profiles')
     .select('user_id,email,display_name,role,is_active,created_at,updated_at')
+    .eq('office_id', owner.office_id)
     .order('created_at', { ascending: true });
   if (error) throw new Error('profile_list_failed');
   return json({ profiles: data ?? [] }, 200, origin);
