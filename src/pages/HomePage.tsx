@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Button, CircularProgress } from '@mui/material';
-import { AddRounded, MenuBookRounded, ArrowForwardRounded, CheckCircleOutlineRounded, ChevronRightRounded, EditNoteRounded, InboxRounded, BusinessRounded, HandshakeRounded, TravelExploreRounded, DescriptionOutlined, FactCheckRounded, GavelRounded, HistoryRounded, ShareRounded, SourceRounded, UploadFileRounded, VerifiedUserRounded } from '@mui/icons-material';
+import { Button, CircularProgress, InputAdornment, TextField } from '@mui/material';
+import { AddRounded, MenuBookRounded, ArrowForwardRounded, CheckCircleOutlineRounded, ChevronRightRounded, EditNoteRounded, InboxRounded, BusinessRounded, HandshakeRounded, TravelExploreRounded, DescriptionOutlined, FactCheckRounded, GavelRounded, HistoryRounded, ShareRounded, SearchRounded, SourceRounded, UploadFileRounded, VerifiedUserRounded } from '@mui/icons-material';
 import { propertyRepository } from '../repositories/propertyRepository';
 import { reportSnapshotHistoryService } from '../services/reportSnapshotHistoryService';
 import { compareByUpdatedAtDesc } from '../domain/propertyRecordGuard';
@@ -75,6 +75,7 @@ const SOURCES = [
 
 export default function HomePage() {
   const navigate = useNavigate();
+  const [homeQuery, setHomeQuery] = useState('');
   const [items, setItems] = useState<Property[]>([]);
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [reports, setReports] = useState<RecentReport[]>([]);
@@ -129,6 +130,11 @@ export default function HomePage() {
         <p className="home-hero-eyebrow">{activeBrand.name} · 검증된 상업용 건물 플랫폼</p>
         <h1><span>근거로 확인하고,</span> <span>등급으로 보여 주고,</span> <span>보고서로 전달합니다.</span></h1>
         <p className="home-hero-lead">공적서류와 사람이 확인한 값으로 매물마다 신뢰 등급(A~D)을 매기고, 확인된 자료로 1P·7P 보고서를 만듭니다.</p>
+        {/* Search first, like current property services (D5 2026-12-06): name, address or number opens the filtered list. */}
+        <form className="home-hero-search" role="search" onSubmit={(event) => { event.preventDefault(); const q = homeQuery.trim(); navigate(q ? `${PROPERTY_LIST_PATH}?q=${encodeURIComponent(q)}` : PROPERTY_LIST_PATH); }}>
+          <TextField fullWidth size="medium" value={homeQuery} onChange={(event) => setHomeQuery(event.target.value)} placeholder="물건명·주소·번호" inputProps={{ 'aria-label': '물건 찾기', enterKeyHint: 'search' }} InputProps={{ startAdornment: <InputAdornment position="start"><SearchRounded /></InputAdornment> }} />
+          <Button type="submit" variant="contained" className="home-hero-search-button">찾기</Button>
+        </form>
         <div className="home-hero-actions">
           <Button variant="contained" size="large" startIcon={<TravelExploreRounded />} onClick={() => navigate(EXPLORE_PATH)}>검증된 매물 탐색</Button>
           <Button variant="outlined" size="large" startIcon={<MenuBookRounded />} onClick={() => navigate('/guide')}>처음이라면 사용설명서</Button>

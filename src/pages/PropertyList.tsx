@@ -43,6 +43,7 @@ function cardVisual(property: Property) {
 
 export default function PropertyList() {
   const navigate = useNavigate();
+  // Home search (12/6) and list filters both live in the URL: /properties?q=… opens the list already filtered.
   const [searchParams, setSearchParams] = useSearchParams(); const [initialFilters] = useState(() => readListFilters(searchParams));
   const [items, setItems] = useState<Property[]>([]); const [query, setQuery] = useState(initialFilters.query);
   const [type, setType] = useState<string>(initialFilters.type); const [manager, setManager] = useState('전체'); const [selected, setSelected] = useState<string[]>([]); const [page, setPage] = useState(1);

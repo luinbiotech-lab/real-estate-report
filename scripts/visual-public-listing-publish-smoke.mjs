@@ -59,6 +59,10 @@ async function run(viewport, tag) {
   await waitForSeed(page);
   await page.evaluate(() => { localStorage.removeItem('daon-public-listings-v1'); localStorage.removeItem('daon-public-inquiries-v1'); });
   try {
+    // 2026-12-11 public market /p: before anything is published it says so (no fake listings).
+    await page.goto(`${BASE_URL}/p`, { waitUntil: 'domcontentloaded' });
+    await page.getByText('지금 공개된 매물이 없습니다').waitFor({ timeout: 30_000 });
+    check(await page.locator('.app-shell, nav').count() === 0, `${tag} 공개 매물 목록(/p): 로그인·업무 메뉴 없이 열림, 게시 전에는 '공개된 매물 없음'`);
     await openPreview(page);
     check(await page.getByRole('button', { name: '게시', exact: true }).isDisabled(), `${tag} 중개사무소 정보 없으면 게시 버튼 꺼짐`);
     check((await page.locator('.publish-blockers').innerText()).includes('중개사무소 정보'), `${tag} 중개사무소 정보 입력 안내 표시`);
@@ -140,6 +144,37 @@ async function run(viewport, tag) {
     const hrefB = await page.locator('.publish-panel a').first().getAttribute('href');
     const pathA = new URL(href).pathname;
     const pathB = new URL(hrefB).pathname;
+
+    // 2026-12-11 public market /p: a published real (operational) listing is a card that opens its buyer page; a sample
+    // listing is never shown to the public. Local QA seeds are all samples, so A's stored snapshot is marked operational
+    // in this browser's local store only (stands in for a real record); B stays a sample.
+    await page.evaluate((publicIdA) => {
+      const rows = JSON.parse(localStorage.getItem('daon-public-listings-v1') || '[]');
+      localStorage.setItem('daon-public-listings-v1', JSON.stringify(rows.map((item) => (item.publicId === publicIdA ? { ...item, snapshot: { ...item.snapshot, recordClass: 'operational' } } : item))));
+    }, pathA.split('/p/')[1]);
+    await page.goto(`${BASE_URL}/p`, { waitUntil: 'domcontentloaded' });
+    await page.locator('.market-cards .explore-card').first().waitFor({ timeout: 30_000 });
+    const marketLinks = await page.locator('.market-cards a.explore-card').evaluateAll((items) => items.map((item) => item.getAttribute('href')));
+    check(marketLinks.includes(pathA) && !marketLinks.includes(pathB), `${tag} 공개 매물 목록: 게시한 실매물 카드 있음, 샘플 매물은 숨김 (${marketLinks.join(', ')})`);
+    check(await page.locator('.app-shell, nav').count() === 0, `${tag} 공개 매물 목록: 업무 메뉴 없음`);
+    const marketText = await page.locator('body').innerText();
+    const marketHtml = (await page.content()).replace(/<script[\s\S]*?<\/script>/g, '');
+    const marketLeaks = PRIVATE.filter((needle) => marketText.includes(needle) || marketHtml.includes(needle));
+    check(marketLeaks.length === 0, `${tag} 공개 매물 목록: 비공개 값 없음${marketLeaks.length ? ` (노출: ${marketLeaks.join(', ')})` : ''}`);
+    await page.getByTestId('market-search').fill('없는지역XYZ');
+    await page.getByText('조건에 맞는 매물이 없습니다').waitFor({ timeout: 10_000 });
+    await page.getByRole('button', { name: '조건 지우기' }).click();
+    await page.locator('.market-cards .explore-card').first().waitFor({ timeout: 10_000 });
+    check(true, `${tag} 공개 매물 목록: 검색 결과 없음 안내와 조건 지우기`);
+    const marketOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    check(marketOverflow <= 1, `${tag} 공개 매물 목록 가로 넘침 없음 (${marketOverflow}px)`);
+    await page.screenshot({ path: `${ARTIFACT_DIR}/public-market-${tag}.png`, fullPage: true });
+    await page.locator(`.market-cards a.explore-card[href="${pathA}"]`).click();
+    await page.locator('.pl-head h1').waitFor({ timeout: 30_000 });
+    check(page.url().endsWith(pathA), `${tag} 공개 매물 목록 카드 → 그 매물 공개 화면`);
+    await page.locator('.public-brand').click();
+    await page.locator('.market-cards .explore-card').first().waitFor({ timeout: 30_000 });
+    check(new URL(page.url()).pathname === '/p', `${tag} 매물 화면 로고 → 공개 매물 목록`);
     const go = (path) => page.evaluate((next) => { history.pushState({}, '', next); dispatchEvent(new PopStateEvent('popstate')); }, path);
     await page.goto(href, { waitUntil: 'domcontentloaded' });
     await page.locator('.pl-head h1').waitFor({ timeout: 30_000 });

@@ -232,6 +232,25 @@ export class SupabaseRemoteAuthGateway implements RemoteAuthGateway {
     }
   }
 
+  async acceptEmailLinkTokens(tokens: { accessToken: string; refreshToken: string; expiresIn?: number }) {
+    if (!tokens.accessToken || !tokens.refreshToken) throw new Error('메일 링크 정보가 올바르지 않습니다.');
+    await this.tokenStore.set({ accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, expiresAt: tokens.expiresIn ? Date.now() + tokens.expiresIn * 1000 : undefined });
+  }
+
+  async setPassword(password: string): Promise<AuthSession> {
+    const stored = await this.tokenStore.get();
+    if (!stored) throw new Error('메일 링크로 다시 들어와 주세요.');
+    const resolved = await this.userIdFor(stored);
+    await this.request('/auth/v1/user', { method: 'PUT', body: JSON.stringify({ password }) }, resolved.tokens.accessToken);
+    return this.loadProfile(resolved.userId, resolved.tokens.accessToken);
+  }
+
+  async requestPasswordReset(email: string, redirectTo: string) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail.includes('@')) throw new Error('이메일을 입력하세요.');
+    await this.request(`/auth/v1/recover?redirect_to=${encodeURIComponent(redirectTo)}`, { method: 'POST', body: JSON.stringify({ email: normalizedEmail }) });
+  }
+
   async signIn(email: string, password: string): Promise<AuthSession> {
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail || !password) throw new Error('이메일과 비밀번호를 입력하세요.');

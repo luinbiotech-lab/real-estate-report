@@ -86,7 +86,7 @@ export function onePageBlankFields(p: Property): ReportBlankField[] {
     [isBlankText(p.completionDate), { key: 'completionDate', label: '사용승인일', group: '공적자료' }],
     [blankNumber(p.buildingAreaPyeong), { key: 'buildingArea', label: '건축면적', group: '공적자료' }],
     [blankNumber(p.groundFloors) && blankNumber(p.basementFloors), { key: 'floors', label: '규모(층수)', group: '공적자료' }],
-    [blankCount(p.parkingOfficial) && blankCount(p.parkingSpaces), { key: 'parkingOfficial', label: '공부상 주차', group: '공적자료' }],
+    [blankCount(p.parkingOfficial) && (blankCount(p.parkingSpaces) || p.parkingSpaces === 0), { key: 'parkingOfficial', label: '공부상 주차', group: '공적자료' }],
     [blankCount(p.parkingField), { key: 'parkingField', label: '현장 주차', group: '현장·이용' }],
     [blankLines(p.occupancyStatus), { key: 'occupancyStatus', label: '현재 이용·명도', group: '현장·이용' }],
     [blankLines(p.roadCondition), { key: 'roadCondition', label: '도로 조건', group: '입지' }],

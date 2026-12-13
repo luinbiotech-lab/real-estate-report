@@ -157,6 +157,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/p",
+      "destination": "/index.html"
+    },
+    {
       "source": "/p/:path*",
       "destination": "/index.html"
     }
