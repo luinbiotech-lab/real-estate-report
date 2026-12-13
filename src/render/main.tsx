@@ -21,6 +21,8 @@ import '../daon-master-refinement.css';
 import '../daon-one-page-quality.css';
 import '../daon-detail-quality.css';
 import '../report-layout-guard.css';
+import '../daon-master-draft-20261202.css';
+import { describeReportLayoutIssues, findReportLayoutIssues, fitReportLayout, type ReportLayoutIssue } from '../domain/professionalReport/reportLayoutFit';
 
 /*
  * Fixed-engine render page (2026-11-16). Loaded only by the server renderer (api/_lib/reportPdf.mjs) in headless
@@ -28,7 +30,7 @@ import '../report-layout-guard.css';
  * and reports readiness on <html data-render-state>, after the bundled fonts and every image have finished loading.
  */
 
-declare global { interface Window { __DAON_RENDER__?: unknown } }
+declare global { interface Window { __DAON_RENDER__?: unknown; __DAON_LAYOUT_CHECK__?: () => { issues: ReportLayoutIssue[]; message: string } } }
 
 const root = document.documentElement;
 const fail = (message: string) => { root.dataset.renderState = 'error'; root.dataset.renderError = message; };
@@ -68,6 +70,10 @@ async function settle() {
   await Promise.all(images.map((img) => (img.complete ? Promise.resolve() : new Promise<void>((done) => { img.addEventListener('load', () => done(), { once: true }); img.addEventListener('error', () => done(), { once: true }); }))));
   await Promise.all(images.map((img) => img.decode().catch(() => undefined)));
   root.dataset.brokenImages = String(images.filter((img) => !img.naturalWidth).length);
+  // Shrink a page whose text is cut, then record what is still cut; the server refuses to print it (LAYOUT_OVERFLOW).
+  await nextFrames();
+  root.dataset.layoutIssues = JSON.stringify(fitReportLayout(document));
+  window.__DAON_LAYOUT_CHECK__ = () => { const issues = findReportLayoutIssues(document); return { issues, message: issues.length ? describeReportLayoutIssues(issues) : '' }; };
   // Two frames so layout after font swap is final before the PDF is printed.
   await nextFrames();
   root.dataset.renderState = 'ready';

@@ -53,12 +53,12 @@ export async function collectReportImages(container: HTMLElement, quality = 0.86
   return { images, failed };
 }
 
-async function readError(response: Response): Promise<string> {
+async function readError(response: Response): Promise<ReportPdfError> {
   try {
-    const body = await response.json() as { message?: string };
-    if (body?.message) return body.message;
+    const body = await response.json() as { message?: string; code?: string };
+    if (body?.message) return new ReportPdfError(body.message, body.code || `HTTP_${response.status}`);
   } catch { /* not JSON */ }
-  return `PDF 생성 서버 응답 오류 (${response.status})`;
+  return new ReportPdfError(`PDF 생성 서버 응답 오류 (${response.status})`, `HTTP_${response.status}`);
 }
 
 /** Build the payload with inline photos, shrinking photo quality once if the request would be too large. */
@@ -79,7 +79,7 @@ export async function requestReportPdf(body: string): Promise<{ blob: Blob; page
   } catch {
     throw new ReportPdfError('PDF 생성 서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.', 'NETWORK');
   }
-  if (!response.ok) throw new ReportPdfError(await readError(response), `HTTP_${response.status}`);
+  if (!response.ok) throw await readError(response);
   const blob = await response.blob();
   if (blob.type && !blob.type.includes('pdf')) throw new ReportPdfError('PDF가 아닌 응답을 받았습니다.', 'NOT_PDF');
   return { blob, pages: Number(response.headers.get('x-report-pages') || 0), brokenImages: Number(response.headers.get('x-report-broken-images') || 0) };

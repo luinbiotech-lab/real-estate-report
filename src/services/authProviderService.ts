@@ -38,6 +38,12 @@ export interface RemoteAuthGateway {
   inviteUser(email: string, role: AccessRole, displayName?: string): Promise<void>;
   updateRole(userId: string, role: AccessRole): Promise<void>;
   setActive(userId: string, active: boolean): Promise<void>;
+  /** 초대·재설정 메일 링크의 토큰을 받아 세션으로 저장(비밀번호 설정 전 단계). */
+  acceptEmailLinkTokens?(tokens: { accessToken: string; refreshToken: string; expiresIn?: number }): Promise<void>;
+  /** 로그인된(메일 링크로 들어온) 사용자의 비밀번호를 정하고 세션을 돌려줌. */
+  setPassword?(password: string): Promise<AuthSession>;
+  /** 비밀번호 재설정 메일 요청. */
+  requestPasswordReset?(email: string, redirectTo: string): Promise<void>;
 }
 
 const LOCAL_CAPABILITIES: AuthProviderCapabilities = {

@@ -38,7 +38,9 @@ const ExplorePage = lazy(() => import('./pages/ExplorePage'));
 const PublicListingPreviewPage = lazy(() => import('./pages/PublicListingPreviewPage'));
 const InquiryInboxPage = lazy(() => import('./pages/InquiryInboxPage'));
 const GuidePage = lazy(() => import('./pages/GuidePage'));
+const AskPage = lazy(() => import('./pages/AskPage'));
 const PublicListingPage = lazy(() => import('./pages/PublicListingPage'));
+const PublicMarketPage = lazy(() => import('./pages/PublicMarketPage'));
 import { REMOTE_OPERATIONAL_MODE } from './services/operationalDataMode';
 
 const DAON_MANAGER = '김은미 대표 / 공인중개사';
@@ -111,6 +113,7 @@ function AppContent() {
       <Route path="listing/:id" element={<PublicListingPreviewPage />} />
       <Route path="inquiries" element={<InquiryInboxPage />} />
       <Route path="guide" element={<GuidePage />} />
+      <Route path="ask" element={<AskPage />} />
       <Route path="control-center" element={<AgentControlCenterPage />} />
       <Route path="discover" element={<PropertyDiscoveryPage />} />
       <Route path="agents/:agentId" element={<AgentWorkspacePage />} />
@@ -145,13 +148,20 @@ function AppContent() {
   </Routes></Suspense>;
 }
 
+/** Buyer pages served without the workspace login: the market /p and one listing /p/<public id>. */
+function isPublicPath(pathname: string) {
+  return pathname === '/p' || pathname.startsWith('/p/');
+}
+
 export default function App() {
   const { pathname } = useLocation();
   // Buyer pages (/p/<public id>) are the only screens served without the workspace login (phase 2, 2026-11-18).
   // They read a published snapshot with the anon key and never mount the workspace, its bootstrap or its data.
-  if (pathname.startsWith('/p/')) {
+  // 2026-12-11: /p is the public market (every published listing), the buyer's front door. Same rules as /p/<id>.
+  if (isPublicPath(pathname)) {
     return <ThemeProvider theme={theme}>
       <Suspense fallback={<div className="center"><CircularProgress /></div>}><Routes>
+        <Route path="p" element={<PublicMarketPage />} />
         <Route path="p/:publicId" element={<PublicListingPage />} />
       </Routes></Suspense>
     </ThemeProvider>;

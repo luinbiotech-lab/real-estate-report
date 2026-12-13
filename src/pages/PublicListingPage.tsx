@@ -51,7 +51,7 @@ function PublicListingBody({ publicId }: { publicId: string }) {
 
   return <div className="public-shell">
     <header className="public-topbar">
-      <a className="public-brand" href={`/p/${encodeURIComponent(publicId)}`}><i>D</i><span><b>DA:ON</b><small>근거가 확인된 건물 매물</small></span></a>
+      <a className="public-brand" href="/p" aria-label="DA:ON 공개 매물 전체 보기"><i>D</i><span><b>DA:ON</b><small>근거가 확인된 건물 매물</small></span></a>
       <span className="public-topbar-note"><VerifiedUserOutlined /><span>값마다 공적서류 근거를 표시합니다</span></span>
     </header>
     <main className="public-content">
@@ -67,6 +67,7 @@ function PublicListingBody({ publicId }: { publicId: string }) {
     <footer className="public-footer">
       DA:ON은 자료실에 실제로 있는 공적서류와 담당자가 확인한 값만 '공식확인'으로 표시합니다. 비교거래는 같은 건물 거래로 확정하지 않은 후보이며,
       평당가는 매매가를 대지면적으로 나눈 계산값입니다. 사진이 없는 매물의 그림은 실제 건물이 아닌 일러스트입니다.
+      <span className="public-source-line"> 공공데이터 출처: 국토교통부(건축HUB 건축물대장·건물에너지정보, 실거래가 공개시스템), 국토교통부 브이월드(토지정보). 값은 수집 시점 기준입니다.</span>
     </footer>
     {record && kind && <InquiryDialog key={`${publicId}:${kind}`} publicId={publicId} kind={kind} title={record.snapshot.title} onClose={() => setKind(null)} />}
   </div>;
@@ -103,7 +104,7 @@ function InquiryDialog({ publicId, kind, title, onClose }: { publicId: string; k
         <TextField size="small" label="이름" value={name} onChange={(event) => setName(event.target.value)} inputProps={{ maxLength: INQUIRY_LIMITS.name }} autoComplete="name" />
         <TextField size="small" label="연락처 (전화 또는 이메일)" value={contact} onChange={(event) => setContact(event.target.value)} inputProps={{ maxLength: INQUIRY_LIMITS.contact }} autoComplete="tel" />
         <TextField size="small" label={kind === 'report_request' ? '받아 보실 내용 (선택)' : '문의 내용 (선택)'} value={message} onChange={(event) => setMessage(event.target.value)} multiline minRows={3} inputProps={{ maxLength: INQUIRY_LIMITS.message }} />
-        <p className="inquiry-consent">수집 항목: 이름, 연락처, 문의 내용 · 목적: 이 매물 문의에 대한 답변 · 보관: 접수일로부터 90일 뒤 삭제. 동의하지 않으면 문의를 보낼 수 없습니다.</p>
+        <p className="inquiry-consent">수집 항목: 이름, 연락처, 문의 내용 · 목적: 이 매물 문의에 대한 답변 · 보관: 연락처는 접수일로부터 90일 뒤 삭제, 이름·문의 내용은 문의 이력으로 3년 보관 뒤 삭제. 동의하지 않으면 문의를 보낼 수 없습니다.</p>
         <FormControlLabel control={<Checkbox checked={consent} onChange={(event) => setConsent(event.target.checked)} />} label="개인정보 수집·이용에 동의합니다 (필수)" />
         {error && <Alert severity="error">{error}</Alert>}
       </>}
