@@ -45,7 +45,7 @@ const PUBLIC_SOURCE_NAMES = new Set<string>([
   ...Object.values(DOCUMENT_TYPE_LABELS).filter((label) => label !== '기타'),
   '토지이용계획확인서', '건축물대장 표제부', '일반건축물대장', '집합건축물대장', '토지대장등본',
   '국토교통부 건축HUB 건축물대장정보', '국토교통부 건축HUB 건물에너지정보', '국토교통부 VWorld NED 토지정보',
-  '국토교통부 실거래가 공개시스템', 'Kakao Local Address API',
+  '국토교통부 실거래가 공개시스템', '국토교통부 실거래가 공개자료', 'Kakao Local Address API',
 ]);
 
 /** Public label for one evidence source: the allowlisted document name, else the source type, plus the source date. */
