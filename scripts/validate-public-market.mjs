@@ -62,3 +62,15 @@ console.log('Public market validation: PASS');
   }
   console.log('PASS public footers carry public-data source line');
 }
+
+// Every public-data source name the discovery service writes must be on the public allowlist, so the public page shows
+// the real source name instead of a generic type label.
+{
+  const { readFileSync } = await import('node:fs');
+  const service = readFileSync('src/services/publicPropertyDiscoveryService.ts', 'utf8');
+  const snapshot = readFileSync('src/domain/platform/publicListingSnapshot.ts', 'utf8');
+  const names = [...service.matchAll(/sourceName: '(국토교통부[^']*)'/g)].map((m) => m[1]);
+  const missing = names.filter((n) => !snapshot.includes(`'${n}'`));
+  if (!names.length || missing.length) { console.error(`FAIL public source allowlist missing: ${missing.join(', ') || 'no names found'}`); process.exit(1); }
+  console.log(`PASS public source allowlist covers ${names.length} discovery source names`);
+}
