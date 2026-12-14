@@ -154,7 +154,7 @@ export default function ExplorePage() {
           </li>;
         })}</ul>
       </div>
-      {showMap && <PortfolioMapPanel pins={pinData.pins} missing={pinData.missing} unplaced={pinData.unplaced} activeId={hoverId} onOpen={openListing} />}
+      {showMap && <PortfolioMapPanel pins={pinData.pins} missing={pinData.missing} activeId={hoverId} onOpen={openListing} />}
     </section>
     {!showMap && loadState === 'ready' && <p className="platform-footnote">지도는 카카오 지도 키를 연결하면 목록 옆에 표시됩니다.</p>}
   </div>;

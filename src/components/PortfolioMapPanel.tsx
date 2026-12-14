@@ -14,6 +14,7 @@ type KakaoMaps = {
 // Address → coordinates found this session (display only; never saved to the property).
 const geocodeCache = new Map<string, { lat: number; lng: number } | null>();
 const GEOCODE_LIMIT = 30;
+const NO_UNPLACED: UnplacedPin[] = [];
 const runtime = () => (window as typeof window & { kakao?: { maps: KakaoMaps } }).kakao?.maps;
 
 /** Shown only when a Kakao JavaScript key is configured; otherwise the home keeps the list + 지역 필터 without an empty map box. */
@@ -21,7 +22,7 @@ const MAP_INIT_ERROR = '지도 SDK를 초기화하지 못했습니다(Kakao 지�
 
 export const portfolioMapAvailable = () => Boolean(getKakaoJavascriptKey());
 
-export default function PortfolioMapPanel({ pins, missing, unplaced = [], activeId, onOpen }: {
+export default function PortfolioMapPanel({ pins, missing, unplaced = NO_UNPLACED, activeId, onOpen }: {
   pins: MapPin[]; missing: number; unplaced?: UnplacedPin[]; activeId?: string; onOpen: (id: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -49,9 +50,11 @@ export default function PortfolioMapPanel({ pins, missing, unplaced = [], active
       const map = new maps.Map(node, { center: first, level: 6 });
       const bounds = new maps.LatLngBounds();
       let placed = 0;
+      let lastPosition: LatLng | undefined;
       const addPin = (pin: { id: string; name: string; priceLabel: string }, lat: number, lng: number, isApprox: boolean) => {
         const position = new maps.LatLng(lat, lng);
         bounds.extend(position);
+        lastPosition = position;
         placed += 1;
         const el = document.createElement('button');
         el.type = 'button';
@@ -62,7 +65,7 @@ export default function PortfolioMapPanel({ pins, missing, unplaced = [], active
         el.addEventListener('click', () => onOpen(pin.id));
         new maps.CustomOverlay({ map, position, yAnchor: 1.15, content: el });
       };
-      const fit = () => { if (placed > 1) map.setBounds(bounds, 48); else if (placed === 1) map.setLevel(4); };
+      const fit = () => { if (placed > 1) map.setBounds(bounds, 48); else if (placed === 1 && lastPosition) { map.setCenter(lastPosition); map.setLevel(4); } };
       pins.forEach((pin) => addPin(pin, pin.latitude, pin.longitude, false));
       fit();
       const services = maps.services;
@@ -82,7 +85,8 @@ export default function PortfolioMapPanel({ pins, missing, unplaced = [], active
         geocoder.addressSearch(pin.address, (result, status) => {
           const first = status === services.Status.OK ? result[0] : undefined;
           const hit = first && Number.isFinite(Number(first.y)) && Number.isFinite(Number(first.x)) ? { lat: Number(first.y), lng: Number(first.x) } : null;
-          geocodeCache.set(pin.address, hit);
+          // Cache only definite answers; a transient error is retried on the next render.
+          if (hit || status === 'ZERO_RESULT') geocodeCache.set(pin.address, hit);
           place(hit);
         });
       };

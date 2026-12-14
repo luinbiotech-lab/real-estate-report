@@ -42,6 +42,9 @@ assert.ok(panel.includes('hidden={!anyPlaceable || Boolean(error)}'), 'empty map
   assert.equal(r.pins.length, 1); assert.equal(r.missing, 2);
   assert.deepEqual(r.unplaced.map((u) => u.id), ['a'], 'only properties with an address are placed by address');
   assert.ok(panel.includes("'portfolio-map-pin is-approx'") && panel.includes('geocodeCache') && !/saveProperty|updateProperty|upsert/.test(panel), 'address pins are marked approximate and never written back');
+  const explore = readFileSync('src/pages/ExplorePage.tsx', 'utf8');
+  assert.ok(!explore.includes('unplaced='), 'Explore keeps blurred pins only: no exact address-geocoded pins (masking rule)');
+  assert.ok(panel.includes('map.setCenter(lastPosition)'), 'a single pin is centred, not left at the default centre');
   for (const f of ['src/components/PortfolioMapPanel.tsx', 'src/components/BrandMapRenderer.tsx', 'src/services/streetView/streetViewService.ts']) {
     assert.ok(readFileSync(f, 'utf8').includes('&autoload=false&libraries=services`'), `${f}: one shared SDK URL with services (same script id)`);
   }
