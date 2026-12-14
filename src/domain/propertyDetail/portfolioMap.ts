@@ -32,15 +32,27 @@ const validLng = (value: unknown) => typeof value === 'number' && Number.isFinit
 export interface MapPin { id: string; name: string; latitude: number; longitude: number; priceLabel: string }
 
 /** Pins only for coordinates inside Korea's bounding box; the rest are counted as missing. */
-export function mapPins(properties: Property[], priceLabel: (property: Property) => string): { pins: MapPin[]; missing: number } {
+export interface UnplacedPin { id: string; name: string; address: string; priceLabel: string }
+
+/**
+ * Pins only for coordinates inside Korea's bounding box; the rest are counted as missing.
+ * Missing ones that have an address are returned as `unplaced` so the map can place them by address at display time
+ * (2026-12-14: 운영 물건 4건 모두 좌표 미저장이라 지도 0건). Nothing is written back to the property.
+ */
+export function mapPins(properties: Property[], priceLabel: (property: Property) => string): { pins: MapPin[]; missing: number; unplaced: UnplacedPin[] } {
   const pins: MapPin[] = [];
+  const unplaced: UnplacedPin[] = [];
   let missing = 0;
   properties.forEach((property) => {
     if (validLat(property.latitude) && validLng(property.longitude)) {
       pins.push({ id: property.id, name: property.name, latitude: property.latitude!, longitude: property.longitude!, priceLabel: priceLabel(property) });
-    } else missing += 1;
+    } else {
+      missing += 1;
+      const address = property.address?.trim();
+      if (address) unplaced.push({ id: property.id, name: property.name, address, priceLabel: priceLabel(property) });
+    }
   });
-  return { pins, missing };
+  return { pins, missing, unplaced };
 }
 
 /** HTML-escape for map overlay content (names are user-entered). */

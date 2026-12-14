@@ -39,7 +39,7 @@ const kakaoProvider: StreetViewProvider = {
   async openViewer(container, coordinates) {
     const javascriptKey = getKakaoJavascriptKey();
     if (!javascriptKey) throw new Error('Kakao 로드뷰용 JavaScript 키가 설정되지 않았습니다.');
-    await loadScript('kakao-maps-sdk', `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(javascriptKey)}&autoload=false`);
+    await loadScript('kakao-maps-sdk', `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(javascriptKey)}&autoload=false&libraries=services`);
     const runtime = browserWindow.kakao;
     if (!runtime) throw new Error('Kakao 로드뷰 모듈을 초기화하지 못했습니다.');
     await new Promise<void>((resolve) => runtime.maps.load(resolve));

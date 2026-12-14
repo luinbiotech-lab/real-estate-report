@@ -35,5 +35,15 @@ const panel = readFileSync('src/components/PortfolioMapPanel.tsx', 'utf8');
 assert.ok(panel.includes('escapeHtml(pin.name)') && panel.includes('escapeHtml(pin.priceLabel)'), 'overlay text must be escaped');
 assert.ok(panel.includes('Boolean(getKakaoJavascriptKey())'), 'map is gated on a configured key (no empty map box)');
 assert.ok(panel.includes('if (!sdk) { if (active) setError(MAP_INIT_ERROR); return; }'), 'script loaded without kakao.maps shows an explicit error');
-assert.ok(panel.includes('hidden={!pins.length || Boolean(error)}'), 'empty map canvas hidden on error');
+assert.ok(panel.includes('hidden={!anyPlaceable || Boolean(error)}'), 'empty map canvas hidden on error');
+// 2026-12-14: 좌표 없는 물건은 주소로 표시 위치만 찾는다(저장 안 함), 주소 없는 물건은 목록에만.
+{
+  const r = m.mapPins([{ id: 'a', name: 'A', address: '서울 서초구 방배동 815-11' }, { id: 'b', name: 'B', address: '  ' }, { id: 'c', name: 'C', latitude: 37.5, longitude: 127 }], () => '1억');
+  assert.equal(r.pins.length, 1); assert.equal(r.missing, 2);
+  assert.deepEqual(r.unplaced.map((u) => u.id), ['a'], 'only properties with an address are placed by address');
+  assert.ok(panel.includes("'portfolio-map-pin is-approx'") && panel.includes('geocodeCache') && !/saveProperty|updateProperty|upsert/.test(panel), 'address pins are marked approximate and never written back');
+  for (const f of ['src/components/PortfolioMapPanel.tsx', 'src/components/BrandMapRenderer.tsx', 'src/services/streetView/streetViewService.ts']) {
+    assert.ok(readFileSync(f, 'utf8').includes('&autoload=false&libraries=services`'), `${f}: one shared SDK URL with services (same script id)`);
+  }
+}
 console.log('PASS portfolio map: region parsing/counts, coordinate-gated pins, escaping, key gate, home wiring');
