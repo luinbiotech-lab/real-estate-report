@@ -257,7 +257,11 @@ async function createOffice(body: Json, req: Request, origin: string | null) {
 
   const { data: office, error: officeError } = await admin.from('offices').insert({ name }).select('id,name,created_at').single();
   if (officeError || !office) throw new Error('office_create_failed');
-  const removeOffice = async () => { await admin.from('offices').delete().eq('id', office.id); };
+  const removeOffice = async () => {
+    const { error } = await admin.from('offices').delete().eq('id', office.id);
+    // An empty office with no member grants nothing, but leave a trace so the operator can delete it by hand.
+    if (error) console.error('create_office cleanup failed', office.id, error.message);
+  };
 
   const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
     data: displayName ? { display_name: displayName } : undefined,

@@ -90,3 +90,14 @@ if (!text.edge.includes("case 'create_office'") || !text.edge.includes("throw ne
 if (!text.edge.includes("throw new Error('email_already_in_office')")) throw new Error('이미 사무소가 있는 계정은 새 사무소로 옮기면 안 됩니다.');
 if (text.edge.indexOf("email_already_in_office')") > text.edge.indexOf('inviteUserByEmail(email, {\n    data: displayName ? { display_name: displayName } : undefined,\n  });\n  if (inviteError')) throw new Error('메일 발송 전에 기존 계정을 확인해야 합니다.');
 console.log('remote-auth-admin office isolation checks: PASS');
+
+// 2026-12-14 (#115 review follow-up): every error code create_office can throw has a Korean message on the screen.
+{
+  const start = text.edge.indexOf('async function createOffice(');
+  const body = text.edge.slice(start, text.edge.indexOf('\nasync function ', start + 10));
+  const page = readFileSync('src/pages/AccessManagementPage.tsx', 'utf8');
+  const codes = [...new Set([...body.matchAll(/new Error\('([a-z_]+)'\)/g)].map((m) => m[1]))];
+  const missing = codes.filter((code) => !page.includes(`/${code}/.test(message)`));
+  if (!codes.length || missing.length) throw new Error(`새 사무소 만들기 오류 코드에 화면 문구가 없습니다: ${missing.join(', ')}`);
+  console.log(`create_office error messages: PASS (${codes.length} codes)`);
+}

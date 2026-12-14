@@ -27,6 +27,21 @@ const AUTH_CAPABILITY_LABELS = [
 /** Plain Korean role names for the operator-facing parts; the technical matrix keeps ROLE_LABELS. */
 const ROLE_KO: Record<AccessRole, string> = { owner: '대표 관리자', admin: '관리', editor: '편집', viewer: '조회' };
 
+// create_office error codes (and login/owner checks) in words an operator can act on; raw codes are never shown, Korean client messages pass through.
+function createOfficeErrorMessage(message: string): string {
+  if (/platform_owner_required/.test(message)) return '새 사무소는 운영자(LUIN 운영 사무소 관리자)만 만들 수 있습니다.';
+  if (/email_already_in_office/.test(message)) return '이 이메일은 이미 다른 사무소 계정입니다. 메일은 보내지 않았습니다.';
+  if (/office_name_required/.test(message)) return '사무소 이름을 입력해 주세요.';
+  if (/invalid_email/.test(message)) return '대표 이메일 주소를 확인해 주세요.';
+  if (/invite_profile_update_failed/.test(message)) return '초대 메일은 보냈지만 새 사무소에 연결하지 못했습니다. 그 계정은 아무 자료도 볼 수 없는 상태이니, 운영자가 사무소 연결을 확인해 주세요.';
+  if (/invite_failed/.test(message)) return '초대 메일을 보내지 못했습니다. 이미 가입된 이메일이면 초대 대신 운영자가 사무소 연결을 처리해야 합니다. 새 사무소는 만들지 않았습니다.';
+  if (/office_create_failed/.test(message)) return '새 사무소를 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+  if (/authentication_required|profile_not_found/.test(message)) return '로그인 정보를 확인할 수 없습니다. 다시 로그인한 뒤 시도해 주세요.';
+  if (/owner_required|owner_office_missing/.test(message)) return '사무소 관리자 계정만 새 사무소를 만들 수 있습니다.';
+  if (/[가-힣]/.test(message) && !message.startsWith('REMOTE AUTH 요청 실패')) return message;
+  return '새 사무소 만들기에 실패했습니다. 잠시 뒤 다시 시도해 주세요.';
+}
+
 export default function AccessManagementPage() {
   const [profiles, setProfiles] = useState<AccessProfile[]>(() => accessControlService.listProfiles());
   const [displayName, setDisplayName] = useState('');
@@ -122,9 +137,7 @@ export default function AccessManagementPage() {
       setNotice('새 중개사무소를 만들고 대표에게 초대 메일을 보냈습니다. 그 사무소는 자기 매물만 봅니다.');
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : '';
-      setError(/platform_owner_required/.test(message) ? '새 사무소는 운영자(LUIN 운영 사무소 관리자)만 만들 수 있습니다.'
-        : /email_already_in_office/.test(message) ? '이 이메일은 이미 다른 사무소 계정입니다. 메일은 보내지 않았습니다.'
-          : message || '새 사무소 만들기에 실패했습니다.');
+      setError(createOfficeErrorMessage(message));
     } finally {
       setRemoteBusy(false);
     }
