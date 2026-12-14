@@ -595,3 +595,4 @@ div.portfolio-load-state{background:#fff;border:1px solid #d5dfe9;border-radius:
   .app-shell .settings-layout{grid-template-columns:minmax(0,1fr)!important}
   .app-shell .settings-aside{position:static!important}
 }
+.portfolio-map-pin.is-approx{background:#3d5a80;border-style:dashed}

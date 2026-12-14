@@ -12,7 +12,7 @@ export default function BrandMapRenderer({ model, fallbackImage, interactive = t
   const mapRef = useRef<HTMLDivElement>(null); const [error, setError] = useState('');
   const groups = useMemo(() => BRIEFING_CATEGORIES.map((category) => ({ ...category, markers: model.markers.filter((marker) => marker.category === category.key) })).filter((group) => group.markers.length), [model]);
   useEffect(() => { if (!interactive || !mapRef.current) return; let active = true; const node = mapRef.current; node.replaceChildren(); setError(''); const key = getKakaoJavascriptKey(); if (!key) { setError('인터랙티브 지도 설정이 없습니다.'); return; }
-    loadScript('kakao-maps-sdk', `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(key)}&autoload=false`).then(() => runtime()?.load(() => {
+    loadScript('kakao-maps-sdk', `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${encodeURIComponent(key)}&autoload=false&libraries=services`).then(() => runtime()?.load(() => {
       if (!active) return; const maps = runtime(); if (!maps) { setError('지도 SDK를 초기화하지 못했습니다.'); return; }
       const center = new maps.LatLng(model.property.latitude, model.property.longitude); const map = new maps.Map(node, { center, level: 4 }); const bounds = new maps.LatLngBounds(); bounds.extend(center);
       new maps.CustomOverlay({ map, position: center, yAnchor: 1, content: `<div class="brand-map-pin property-pin"><strong>★ 대상 물건</strong><span>${model.property.name}</span></div>` });
