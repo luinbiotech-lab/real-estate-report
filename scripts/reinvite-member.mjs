@@ -33,6 +33,7 @@ try {
   const profiles = Array.isArray(listBody.profiles) ? listBody.profiles : [];
   const matches = profiles.filter((p) => String(p.display_name || '').includes(targetName));
   out.matches = matches.length;
+  out.list = profiles.map((p) => ({ email: mask(p.email), name: String(p.display_name || '').replace(/^(.).*$/u, '$1…'), role: p.role, active: p.is_active, createdAt: String(p.created_at || '').slice(0, 16) }));
   if (matches.length !== 1) throw new Error(`대상 ${matches.length}명(1명이어야 함)`);
   const t = matches[0];
   Object.assign(out, { email: mask(t.email), role: t.role, active: t.is_active, createdAt: t.created_at });
