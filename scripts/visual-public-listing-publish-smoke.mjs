@@ -7,6 +7,7 @@
  */
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { waitForSeed as waitForReferenceSeed } from './lib/report-qa-fixtures.mjs';
 
 const BASE_URL = process.env.REPORT_QA_BASE_URL || 'http://127.0.0.1:4174';
 const ARTIFACT_DIR = 'artifacts/agent-qa';
@@ -21,10 +22,8 @@ const browser = await chromium.launch({ headless: true });
 
 async function waitForSeed(page) {
   await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(async (seedId) => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('real-estate-report'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-    try { return await new Promise((res) => { try { const g = db.transaction('properties').objectStore('properties').get(seedId); g.onsuccess = () => res(Boolean(g.result)); g.onerror = () => res(false); } catch { res(false); } }); } finally { db.close(); }
-  }, SEED_ID, { timeout: 45_000 });
+  // DAON-059: async waitForFunction returned before the seed existed; poll with the shared helper.
+  await waitForReferenceSeed(page);
 }
 
 async function openPreview(page, id = SEED_ID) {

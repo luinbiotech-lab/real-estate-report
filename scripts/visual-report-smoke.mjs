@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { waitForSeed as waitForReferenceSeed } from './lib/report-qa-fixtures.mjs';
 import { annotateFailure } from './lib/qa-annotate.mjs';
 
 const BASE_URL = process.env.REPORT_QA_BASE_URL || 'http://127.0.0.1:4174';
@@ -42,23 +43,8 @@ try {
   // then inject QA-only, policy-valid Data Room exterior media.
   await page.goto(BASE_URL, { waitUntil: 'networkidle' });
   await page.waitForSelector('body', { timeout: 30_000 });
-  await page.waitForFunction(async () => {
-    const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('real-estate-report');
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    try {
-      return await new Promise((resolve) => {
-        const tx = db.transaction('properties', 'readonly');
-        const request = tx.objectStore('properties').get('daon-bangbae-815-11');
-        request.onsuccess = () => resolve(Boolean(request.result));
-        request.onerror = () => resolve(false);
-      });
-    } finally {
-      db.close();
-    }
-  }, undefined, { timeout: 30_000 });
+  // DAON-059: async waitForFunction returned before the seed existed; poll with the shared helper.
+  await waitForReferenceSeed(page, 30_000);
 
   await page.evaluate(async ({ mainImage, mapImage }) => {
     const db = await new Promise((resolve, reject) => {
