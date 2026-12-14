@@ -323,7 +323,7 @@ Deno.serve(async (req) => {
     const message = reason instanceof Error ? reason.message : 'remote_auth_admin_error';
     const status = message === 'authentication_required' ? 401
       : /forbidden|owner_required/.test(message) ? 403
-        : message === 'email_already_in_office' ? 409
+        : message === 'email_already_in_office' || message === 'already_registered' ? 409
         : /required|invalid|boolean|completed|protected|configured/.test(message) ? 400
           : 500;
     return json({ error: message }, status, origin);
