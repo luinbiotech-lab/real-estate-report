@@ -31,7 +31,10 @@ try {
   for (let i = 0; i < 60 && !listBody; i += 1) await page.waitForTimeout(500);
   if (!adminReq || !listBody) throw new Error('사용자 목록을 읽지 못함');
   const profiles = Array.isArray(listBody.profiles) ? listBody.profiles : [];
-  const matches = profiles.filter((p) => String(p.display_name || '').includes(targetName));
+  // 이름이 이메일로 저장된 계정이 있어, 이름이 안 맞으면 초대 생성 시각(분 단위)으로 찾는다.
+  const createdKey = process.env.REINVITE_TARGET_CREATED?.trim() || '';
+  let matches = profiles.filter((p) => String(p.display_name || '').includes(targetName));
+  if (!matches.length && createdKey) matches = profiles.filter((p) => String(p.created_at || '').startsWith(createdKey));
   out.matches = matches.length;
   out.list = profiles.map((p) => ({ email: mask(p.email), name: String(p.display_name || '').replace(/^(.).*$/u, '$1…'), role: p.role, active: p.is_active, createdAt: String(p.created_at || '').slice(0, 16) }));
   if (matches.length !== 1) throw new Error(`대상 ${matches.length}명(1명이어야 함)`);

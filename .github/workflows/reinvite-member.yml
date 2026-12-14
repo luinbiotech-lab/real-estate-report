@@ -28,4 +28,5 @@ jobs:
           DAON_PRODUCTION_OWNER_EMAIL: ${{ secrets.DAON_PRODUCTION_OWNER_EMAIL }}
           DAON_PRODUCTION_OWNER_PASSWORD: ${{ secrets.DAON_PRODUCTION_OWNER_PASSWORD }}
           REINVITE_TARGET_NAME: 김은미
+          REINVITE_TARGET_CREATED: 2026-12-11T05:49
         run: node scripts/reinvite-member.mjs
