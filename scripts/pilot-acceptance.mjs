@@ -51,6 +51,17 @@ try {
       const n = await page.locator('[aria-label="물건 목록"] li').count();
       await shot('2-list'); if (!n) throw new Error('물건 0건'); return `${n}건`;
     });
+    // 2026-12-14 루치오 "지도가 안 보이면 꽝": 목록 지도(카카오) 실제 표시 확인.
+    await step(`${dev}-2m`, '목록 지도 표시', async () => {
+      await page.waitForFunction(() => Boolean(window.kakao?.maps?.Map) || /지도 미표시|좌표가 저장된 물건이 없/.test(document.body.innerText), undefined, { timeout: 20000 }).catch(() => {});
+      await page.waitForTimeout(2500);
+      const kakao = await page.evaluate(() => Boolean(window.kakao?.maps?.Map));
+      const foot = (await page.locator('.portfolio-map-foot').first().innerText().catch(() => '')).trim();
+      const tiles = await page.locator('.portfolio-map-canvas img, .portfolio-map-canvas canvas').count();
+      await shot('2m-map');
+      if (!kakao || !tiles || /미표시/.test(foot)) throw new Error(`kakao.maps=${kakao} 타일=${tiles} ${foot}`);
+      return `kakao.maps=true 타일=${tiles} ${foot}`;
+    });
     await step(`${dev}-3`, '자료실(물건 상세)', async () => {
       await go(`/property/${PROPERTY}`); await page.waitForTimeout(2500);
       const t = await text(page); await shot('3-dataroom');
