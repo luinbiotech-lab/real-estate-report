@@ -52,11 +52,20 @@ export async function routeQaImages(target) {
 }
 
 /** Wait until the local bootstrap has seeded the reference property (the fixtures reuse its record shape). */
-export async function waitForSeed(page) {
-  await page.waitForFunction(async (seedId) => {
-    const db = await new Promise((res, rej) => { const r = indexedDB.open('real-estate-report'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-    try { return await new Promise((res) => { try { const g = db.transaction('properties').objectStore('properties').get(seedId); g.onsuccess = () => res(Boolean(g.result)); g.onerror = () => res(false); } catch { res(false); } }); } finally { db.close(); }
-  }, SEED_ID, { timeout: 45_000 });
+export async function waitForSeed(page, timeoutMs = 45_000) {
+  // DAON-059 (2026-12-14): page.waitForFunction with an async predicate resolved before the record existed (6 of 15
+  // fresh contexts read no reference property right after it returned), so a fixture could copy an undefined base and
+  // lose address/structure/parking. Poll with awaited evaluate calls instead and fail loudly on timeout.
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const found = await page.evaluate(async (seedId) => {
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('real-estate-report'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+      try { return await new Promise((res) => { try { const g = db.transaction('properties').objectStore('properties').get(seedId); g.onsuccess = () => res(Boolean(g.result?.address)); g.onerror = () => res(false); } catch { res(false); } }); } finally { db.close(); }
+    }, SEED_ID).catch(() => false);
+    if (found) return;
+    if (Date.now() > deadline) throw new Error(`reference property ${SEED_ID} was not seeded within ${timeoutMs} ms`);
+    await page.waitForTimeout(200);
+  }
 }
 
 /**
@@ -69,6 +78,7 @@ export async function seedReportFixture(page, { id, name, fx, overrides = {} }) 
     const get = (store, key) => new Promise((res, rej) => { const g = db.transaction(store).objectStore(store).get(key); g.onsuccess = () => res(g.result); g.onerror = () => rej(g.error); });
     try {
       const base = await get('properties', seedId);
+      if (!base?.address) throw new Error(`reference property ${seedId} missing; fixture would lose base fields`);
       const now = new Date().toISOString();
       const blank = fx.sparse ? { locationAnalysis: '', roadCondition: '', overallOpinion: '', features: '', developmentPlan: '', recommendedUse: '', occupancyStatus: long.occupancyStatus, buildingCoverageRate: 0, floorAreaRatio: 0, completionDate: '', mapImage: '', nearbyTransactions: '', landUnitPrice: 0 } : {};
       const property = {
