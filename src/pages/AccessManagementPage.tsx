@@ -36,8 +36,9 @@ function createOfficeErrorMessage(message: string): string {
   if (/invite_profile_update_failed/.test(message)) return '초대 메일은 보냈지만 새 사무소에 연결하지 못했습니다. 그 계정은 아무 자료도 볼 수 없는 상태이니, 운영자가 사무소 연결을 확인해 주세요.';
   if (/invite_failed/.test(message)) return '초대 메일을 보내지 못했습니다. 이미 가입된 이메일이면 초대 대신 운영자가 사무소 연결을 처리해야 합니다. 새 사무소는 만들지 않았습니다.';
   if (/office_create_failed/.test(message)) return '새 사무소를 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
-  if (/authentication_required|profile_not_found|owner_required|owner_office_missing/.test(message)) return '로그인 정보를 확인할 수 없습니다. 다시 로그인한 뒤 시도해 주세요.';
-  if (/[가-힣]/.test(message)) return message;
+  if (/authentication_required|profile_not_found/.test(message)) return '로그인 정보를 확인할 수 없습니다. 다시 로그인한 뒤 시도해 주세요.';
+  if (/owner_required|owner_office_missing/.test(message)) return '사무소 관리자 계정만 새 사무소를 만들 수 있습니다.';
+  if (/[가-힣]/.test(message) && !message.startsWith('REMOTE AUTH 요청 실패')) return message;
   return '새 사무소 만들기에 실패했습니다. 잠시 뒤 다시 시도해 주세요.';
 }
 
