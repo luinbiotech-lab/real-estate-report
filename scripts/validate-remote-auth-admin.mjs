@@ -101,3 +101,13 @@ console.log('remote-auth-admin office isolation checks: PASS');
   if (!codes.length || missing.length) throw new Error(`새 사무소 만들기 오류 코드에 화면 문구가 없습니다: ${missing.join(', ')}`);
   console.log(`create_office error messages: PASS (${codes.length} codes)`);
 }
+
+// 2026-12-14: 확인된 계정 재초대는 already_registered로 구분하고, 화면은 '로그인 링크 다시 보내기'(비밀번호 설정 메일)로 안내한다.
+{
+  const fn = readFileSync('supabase/functions/remote-auth-admin/index.ts', 'utf8');
+  const page = readFileSync('src/pages/AccessManagementPage.tsx', 'utf8');
+  if (!/throw new Error\('already_registered'\)/.test(fn)) throw new Error('inviteUser must map email_exists to already_registered');
+  if (!/already_registered/.test(page) || !/requestPasswordReset\(profile\.email/.test(page)) throw new Error('access page must explain already_registered and offer a login-link resend');
+  console.log('re-invite of a finished signup: PASS');
+}
+
