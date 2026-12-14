@@ -48,6 +48,8 @@ function inviteErrorMessage(message: string): string {
   if (/invalid_email/.test(message)) return '초대할 이메일 주소를 확인해 주세요.';
   if (/invite_profile_update_failed/.test(message)) return '초대 메일은 보냈지만 권한을 저장하지 못했습니다. 목록 새로고침 후 권한을 확인해 주세요.';
   if (/invite_failed/.test(message)) return '초대 메일을 보내지 못했습니다. 다른 사무소 계정이거나 메일 서버 문제일 수 있습니다. 잠시 뒤 다시 시도해 주세요.';
+  if (/authentication_required|profile_not_found/.test(message)) return '로그인 정보를 확인할 수 없습니다. 다시 로그인한 뒤 시도해 주세요.';
+  if (/owner_required|owner_office_missing/.test(message)) return '사무소 관리자 계정만 초대할 수 있습니다.';
   return createOfficeErrorMessage(message).replace('새 사무소 만들기에', '초대 메일 보내기에');
 }
 
