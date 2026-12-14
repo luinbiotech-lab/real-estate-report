@@ -163,6 +163,10 @@ async function bootstrapOwner(body: Json, req: Request, origin: string | null) {
   return json({ profile: data, bootstrap: 'completed' }, 200, origin);
 }
 
+function isAlreadyRegistered(error: { code?: string; status?: number; message?: string }) {
+  return error.code === 'email_exists' || /already been registered/i.test(error.message ?? '');
+}
+
 async function inviteUser(body: Json, req: Request, origin: string | null) {
   const { profile: inviter } = await requireOwner(req);
   const email = text(body.email, 320).toLowerCase();
@@ -173,6 +177,8 @@ async function inviteUser(body: Json, req: Request, origin: string | null) {
   const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
     data: displayName ? { display_name: displayName } : undefined,
   });
+  // A confirmed account cannot be re-invited (GoTrue email_exists); tell the operator to resend a login link instead.
+  if (error && isAlreadyRegistered(error)) throw new Error('already_registered');
   if (error || !data.user) throw new Error('invite_failed');
   // Never move an account that already belongs to another office (e.g. a re-sent invite).
   const existing = await profileFor(data.user.id);

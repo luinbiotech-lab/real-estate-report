@@ -42,6 +42,15 @@ function createOfficeErrorMessage(message: string): string {
   return '새 사무소 만들기에 실패했습니다. 잠시 뒤 다시 시도해 주세요.';
 }
 
+// invite_user errors. A finished signup cannot be re-invited; the operator resends a login link from the list instead.
+function inviteErrorMessage(message: string): string {
+  if (/already_registered/.test(message)) return '이미 가입을 마친 계정입니다. 초대 대신 아래 목록에서 그 계정의 \'로그인 링크 다시 보내기\'를 눌러 주세요.';
+  if (/invalid_email/.test(message)) return '초대할 이메일 주소를 확인해 주세요.';
+  if (/invite_profile_update_failed/.test(message)) return '초대 메일은 보냈지만 권한을 저장하지 못했습니다. 목록 새로고침 후 권한을 확인해 주세요.';
+  if (/invite_failed/.test(message)) return '초대 메일을 보내지 못했습니다. 다른 사무소 계정이거나 메일 서버 문제일 수 있습니다. 잠시 뒤 다시 시도해 주세요.';
+  return createOfficeErrorMessage(message).replace('새 사무소 만들기에', '초대 메일 보내기에');
+}
+
 export default function AccessManagementPage() {
   const [profiles, setProfiles] = useState<AccessProfile[]>(() => accessControlService.listProfiles());
   const [displayName, setDisplayName] = useState('');
@@ -152,7 +161,23 @@ export default function AccessManagementPage() {
       setRemoteProfiles(await remoteAuthGateway.listProfiles());
       setNotice('REMOTE 사용자 초대를 요청했습니다. 서버 profile은 OWNER 정책과 RLS가 최종 강제합니다.');
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'REMOTE 사용자 초대에 실패했습니다.');
+      const message = reason instanceof Error ? reason.message : '';
+      setError(inviteErrorMessage(message));
+    } finally {
+      setRemoteBusy(false);
+    }
+  };
+
+  // 2026-12-14: 초대 링크가 만료됐거나 이미 가입한 계정 → 비밀번호 설정 메일(로그인 화면 '비밀번호 찾기'와 같은 경로)로 다시 보낸다.
+  const resendLoginLink = async (profile: RemoteAuthProfile) => {
+    if (remoteSession?.role !== 'owner' || !profile.email || !remoteAuthGateway.requestPasswordReset) return;
+    if (!window.confirm(`${profile.email}로 비밀번호 설정 메일을 보냅니다. 링크는 짧은 시간 안에 열어야 합니다. 보낼까요?`)) return;
+    setRemoteBusy(true); setError(''); setNotice('');
+    try {
+      await remoteAuthGateway.requestPasswordReset(profile.email, window.location.origin + '/');
+      setNotice(`${profile.email}로 비밀번호 설정 메일을 보냈습니다. 받는 분께 메일을 받으면 바로 링크를 열어 비밀번호를 정하도록 안내해 주세요.`);
+    } catch {
+      setError('메일을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요. 같은 주소로 너무 자주 보내면 잠시 막힐 수 있습니다.');
     } finally {
       setRemoteBusy(false);
     }
@@ -266,6 +291,7 @@ export default function AccessManagementPage() {
           <div><strong style={{ display: 'block', fontSize: 13 }}>{profile.displayName || profile.email || profile.userId}</strong><small style={{ color: '#667085' }}>{profile.email || '이메일 미확인'} · {profile.active ? '사용 중' : '중지됨'}</small></div>
           <TextField select size="small" value={profile.role} disabled={remoteBusy} onChange={(event) => void updateRemoteRole(profile, event.target.value as AccessRole)}>{ROLES.map((role) => <MenuItem key={role} value={role}>{ROLE_KO[role]}</MenuItem>)}</TextField>
           <Button size="small" color={profile.active ? 'warning' : 'success'} disabled={remoteBusy} onClick={() => void toggleRemoteActive(profile)}>{profile.active ? '비활성화' : '활성화'}</Button>
+          {profile.email && profile.userId !== remoteSession?.userId && profile.active && <Button size="small" disabled={remoteBusy} onClick={() => void resendLoginLink(profile)}>로그인 링크 다시 보내기</Button>}
         </div>)}
         {!remoteProfiles.length && <p style={{ color: '#7b8794', margin: 0 }}>사용자 목록을 아직 불러오지 않았습니다. '목록 새로고침'을 눌러 주세요.</p>}
       </div>
