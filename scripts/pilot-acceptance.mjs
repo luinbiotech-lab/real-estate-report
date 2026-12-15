@@ -34,6 +34,11 @@ try {
     page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`${dev}: ${m.text().slice(0, 160)}`); });
     page.on('pageerror', (e) => consoleErrors.push(`${dev} pageerror: ${e.message.slice(0, 160)}`));
     page.on('response', (r) => { if (r.url().includes('/api/report-pdf')) pdfResponses.push(`${dev} ${r.status()}`); });
+    // 지도 진단: 카카오 관련 응답·실패·콘솔(모든 종류)을 모아 2m 근거에 붙인다.
+    const kakaoNet = [];
+    page.on('response', (r) => { const u = r.url(); if (/kakao|daumcdn/.test(u)) kakaoNet.push(`${r.status()} ${new URL(u).host}${new URL(u).pathname.slice(0, 40)}`); });
+    page.on('requestfailed', (r) => { const u = r.url(); if (/kakao|daumcdn/.test(u)) kakaoNet.push(`FAILED ${new URL(u).host}${new URL(u).pathname.slice(0, 40)} ${r.failure()?.errorText || ''}`); });
+    page.on('console', (m) => { if (/kakao|map|appkey|domain/i.test(m.text())) kakaoNet.push(`console.${m.type()}: ${m.text().slice(0, 120)}`); });
     const shot = (name) => page.screenshot({ path: `${OUT}/${dev}-${name}.png`, fullPage: false });
     const go = async (path) => { await page.goto(new URL(path, base).href, { waitUntil: 'domcontentloaded' }); await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {}); };
 
@@ -53,13 +58,14 @@ try {
     });
     // 2026-12-14 루치오 "지도가 안 보이면 꽝": 목록 지도(카카오) 실제 표시 확인.
     await step(`${dev}-2m`, '목록 지도 표시', async () => {
-      await page.waitForFunction(() => Boolean(window.kakao?.maps?.Map) || /지도 미표시|좌표가 저장된 물건이 없/.test(document.body.innerText), undefined, { timeout: 20000 }).catch(() => {});
+      await page.waitForFunction(() => Boolean(window.kakao?.maps?.Map) || /지도 미표시|좌표가 저장된 물건이 없/.test(document.body.innerText), undefined, { timeout: 40000 }).catch(() => {});
       await page.waitForTimeout(2500);
       const kakao = await page.evaluate(() => Boolean(window.kakao?.maps?.Map));
       const foot = (await page.locator('.portfolio-map-foot').first().innerText().catch(() => '')).trim();
       const tiles = await page.locator('.portfolio-map-canvas img, .portfolio-map-canvas canvas').count();
+      const sdkTag = await page.evaluate(() => { const s = document.getElementById('kakao-maps-sdk'); return s ? `script(loaded=${s.dataset.loaded || 'no'})` : 'script 없음'; });
       await shot('2m-map');
-      if (!kakao || !tiles || /미표시/.test(foot)) throw new Error(`kakao.maps=${kakao} 타일=${tiles} ${foot}`);
+      if (!kakao || !tiles || /미표시/.test(foot)) throw new Error(`kakao.maps=${kakao} 타일=${tiles} ${foot} | ${sdkTag} | ${kakaoNet.slice(0, 12).join(' ; ') || '카카오 요청 0'}`);
       return `kakao.maps=true 타일=${tiles} ${foot}`;
     });
     await step(`${dev}-3`, '자료실(물건 상세)', async () => {
