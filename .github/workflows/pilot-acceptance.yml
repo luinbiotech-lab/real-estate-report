@@ -39,7 +39,7 @@ jobs:
         if: always()
         run: |
           sudo apt-get install -y -qq poppler-utils >/dev/null
-          for k in 1P 7P; do f=pilot-out/pc-$k.pdf; [ -f "$f" ] || continue
+          for k in proposal report; do f=pilot-out/pc-$k.pdf; [ -f "$f" ] || continue
             pdftoppm -r 60 -jpeg -jpegopt quality=70 "$f" "pilot-out/img-$k"
             for p in pilot-out/img-$k-*.jpg; do echo "PAGEIMG $(basename $p) $(base64 -w0 $p)"; done
           done
