@@ -2,6 +2,7 @@ const NAVER_GEOCODE = 'https://maps.apigw.ntruss.com/map-geocode/v2/geocode';
 const NAVER_STATIC = 'https://maps.apigw.ntruss.com/map-static/v2/raster';
 const KAKAO_BASE = 'https://dapi.kakao.com';
 const VWORLD_IMAGE = 'https://api.vworld.kr/req/image';
+const VWORLD_WMS = 'https://api.vworld.kr/req/wms';
 
 function configuredAllowedOrigins() {
   return String(process.env.MAP_PROXY_ALLOWED_ORIGINS || '')
@@ -115,9 +116,48 @@ export function vworldStaticMapUrl(latitude, longitude, key = String(process.env
   return `${VWORLD_IMAGE}?${params}`;
 }
 
+/*
+ * Detail-report location map (owner order 2026-12-16 "지도 누락은 보충", decided basis 일반 지도 + 지적도). A larger,
+ * closer street map (zoom 18, 1024×576) plus a transparent VWorld WMS cadastral overlay (연속지적도 본번·부번) for the
+ * exact same Web-Mercator extent, so the client can lay parcel lines over the map. Existing 'map'/'aerial' requests
+ * are unchanged.
+ */
+export const REPORT_MAP = { zoom: 18, width: 1024, height: 576 };
+const WEB_MERCATOR_RADIUS = 6378137;
+export function webMercatorBbox(latitude, longitude, zoom = REPORT_MAP.zoom, width = REPORT_MAP.width, height = REPORT_MAP.height) {
+  const x = WEB_MERCATOR_RADIUS * longitude * Math.PI / 180;
+  const y = WEB_MERCATOR_RADIUS * Math.log(Math.tan(Math.PI / 4 + latitude * Math.PI / 360));
+  const resolution = (2 * Math.PI * WEB_MERCATOR_RADIUS) / 256 / 2 ** zoom;
+  const halfW = width / 2 * resolution; const halfH = height / 2 * resolution;
+  return [x - halfW, y - halfH, x + halfW, y + halfH];
+}
+export function vworldReportMapUrl(latitude, longitude, key = String(process.env.VWORLD_API_KEY || '').trim(), domain = vworldDomain()) {
+  const params = new URLSearchParams({
+    service: 'image', request: 'getmap', key, domain, format: 'png', basemap: 'GRAPHIC',
+    center: `${longitude},${latitude}`, crs: 'EPSG:4326', zoom: String(REPORT_MAP.zoom), size: `${REPORT_MAP.width},${REPORT_MAP.height}`,
+  });
+  return `${VWORLD_IMAGE}?${params}`;
+}
+export function vworldCadastralUrl(latitude, longitude, key = String(process.env.VWORLD_API_KEY || '').trim(), domain = vworldDomain()) {
+  const params = new URLSearchParams({
+    SERVICE: 'WMS', REQUEST: 'GetMap', VERSION: '1.3.0',
+    LAYERS: 'lp_pa_cbnd_bubun,lp_pa_cbnd_bonbun', STYLES: 'lp_pa_cbnd_bubun,lp_pa_cbnd_bonbun',
+    CRS: 'EPSG:900913', BBOX: webMercatorBbox(latitude, longitude).map((value) => value.toFixed(3)).join(','),
+    WIDTH: String(REPORT_MAP.width), HEIGHT: String(REPORT_MAP.height), FORMAT: 'image/png', TRANSPARENT: 'true',
+    BGCOLOR: '0xFFFFFF', EXCEPTIONS: 'text/xml', KEY: key, DOMAIN: domain,
+  });
+  return `${VWORLD_WMS}?${params}`;
+}
+const VWORLD_LAYER_URLS = {
+  map: (lat, lon) => vworldStaticMapUrl(lat, lon, undefined, undefined, 'map'),
+  aerial: (lat, lon) => vworldStaticMapUrl(lat, lon, undefined, undefined, 'aerial'),
+  report: (lat, lon) => vworldReportMapUrl(lat, lon),
+  cadastral: (lat, lon) => vworldCadastralUrl(lat, lon),
+};
+
 async function vworldStaticMap(latitude, longitude, response, origin, layer = 'map') {
   if (!vworldConfigured()) return fail(response, 503, 'API_NOT_CONFIGURED', 'VWorld API 설정이 없습니다.', origin);
-  const upstream = await fetch(vworldStaticMapUrl(latitude, longitude, undefined, undefined, layer === 'aerial' ? 'aerial' : 'map'));
+  const upstream = await fetch((VWORLD_LAYER_URLS[layer] || VWORLD_LAYER_URLS.map)(latitude, longitude));
   const type = upstream.headers.get('content-type') || '';
   // VWorld reports key/domain errors as 200 with an XML/JSON body: only an image is passed through.
   if (!upstream.ok || !type.startsWith('image/')) return fail(response, 502, 'UPSTREAM_ERROR', 'VWorld 지도 이미지를 받지 못했습니다.', origin);
@@ -133,7 +173,7 @@ export async function staticMap(searchParams, response, origin) {
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
     return fail(response, 400, 'INVALID_REQUEST', '유효한 위도와 경도가 필요합니다.', origin);
   }
-  if (searchParams.get('provider') === 'vworld') return vworldStaticMap(latitude, longitude, response, origin, searchParams.get('layer') === 'aerial' ? 'aerial' : 'map');
+  if (searchParams.get('provider') === 'vworld') return vworldStaticMap(latitude, longitude, response, origin, Object.hasOwn(VWORLD_LAYER_URLS, searchParams.get('layer') || '') ? searchParams.get('layer') : 'map');
   if (!naverConfigured()) return fail(response, 503, 'API_NOT_CONFIGURED', 'NAVER Maps API 설정이 없습니다.', origin);
   const position = `${longitude} ${latitude}`;
   const params = new URLSearchParams({

@@ -144,6 +144,8 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
     // No field photo: the VWorld aerial image (its kind and source are printed on the image) fills the hero.
     || visibleMedia.find((item) => item.category === 'aerial')?.url || null;
   const map = model.media.mapImage.value || null;
+  // Auto VWorld map (2026-12-16): legend, scale and attribution are drawn on the image, so no caption bar covers it.
+  const autoMap = Boolean(map && model.media.mapImage.state === 'calculated');
   const supporting = visibleMedia.filter((item) => item.url !== hero && item.category !== 'map').map((item) => item.url as string);
   const imageAt = (index: number) => supporting[index] || hero;
   const hasPhotos = Boolean(imageAt(0));
@@ -278,8 +280,10 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
 
     {shows(3) && <Page page={3} number={pageNumber(3)} eyebrow="LOCATION LEVERAGE" title="입지 분석" en="LOCATION LEVERAGE" source="입지표현: 공개 지도·현장 확인 기준" subtitle="입지와 생활권 수요를 매입 가치로 연결하는 방법" snapshot={snapshot} model={model}>
       <SectionBar right="LOCATION MAP">입지의 핵심 구조</SectionBar>
-      <div className={`dd-location-grid${map ? '' : ' no-map'}`}><div className="dd-map-wrap"><ImageSlot src={map} caption="입지 지도" className="map" /></div><div className="dd-location-cards" style={{ gridTemplateRows: equalColumns(p3CardCount) }}><GoldCard icon="pin" title={'도로 접근성'} copy={display(model.land.roadCondition)} field="도로조건" /><GoldCard icon="people" title="생활권 안의 목적형 자산" copy={display(model.location.locationAnalysis)} field="입지분석" /><GoldCard icon="chart" title="실사용 매수자에게 맞는 규모" copy={joinPresent(' ', display(model.land.landAreaPyeong), '토지 규모와 기존 건물 활용성을 함께 검토합니다.')} /></div></div>
-      {hasPhotos && <div className="dd-photo-three"><ImageSlot src={imageAt(0)} caption="인접 주거환경" /><ImageSlot src={imageAt(1)} caption="생활권과 다양한 상권" /><ImageSlot src={imageAt(2)} caption={'주변 도로·접근 환경'} /></div>}
+      {/* 2026-12-16 루치오: "지도를 표시하는 공간이 너무 작다" → the map spans the full page width, the cards sit in one row below. */}
+      <div className={`dd-location-grid${map ? ' map-wide' : ' no-map'}`}><div className="dd-map-wrap"><ImageSlot src={map} caption="입지 지도" className={autoMap ? 'map auto-map' : 'map'} /></div><div className="dd-location-cards" style={map ? { gridTemplateColumns: equalColumns(p3CardCount) } : { gridTemplateRows: equalColumns(p3CardCount) }}><GoldCard icon="pin" title={'도로 접근성'} copy={display(model.land.roadCondition)} field="도로조건" /><GoldCard icon="people" title="생활권 안의 목적형 자산" copy={display(model.location.locationAnalysis)} field="입지분석" /><GoldCard icon="chart" title="실사용 매수자에게 맞는 규모" copy={joinPresent(' ', display(model.land.landAreaPyeong), '토지 규모와 기존 건물 활용성을 함께 검토합니다.')} /></div></div>
+      {/* With the full-width map the page-3 photo row is dropped (photos stay on pages 1·2·5·6) so the page never overflows. */}
+      {hasPhotos && !map && <div className="dd-photo-three"><ImageSlot src={imageAt(0)} caption="인접 주거환경" /><ImageSlot src={imageAt(1)} caption="생활권과 다양한 상권" /><ImageSlot src={imageAt(2)} caption={'주변 도로·접근 환경'} /></div>}
       {points.length > 0 && <SectionBar right="KEY POINTS">매수자 관점에서 읽는 입지</SectionBar>}
       {points.length > 0 && <div className={`dd-key-list three${points.slice(0, 3).some((point) => splitLabel(point).label) ? ' has-labels' : ''}`}>{points.slice(0, 3).map((point, i) => { const { label, text } = splitLabel(point); return <div key={i} className={label ? '' : 'no-label'}><span>{i + 1}</span>{label ? <b>{label}</b> : <b className="dd-label-empty" />}<p>{text}</p></div>; })}</div>}
       <Insight compact icon="bulb" title="입지는 “유동인구 숫자”보다 어떤 매수자가 이 공간을 필요로 하는지를 보여줘야 합니다." copy={display(model.location.locationAnalysis)} field="입지분석" />

@@ -13,6 +13,45 @@ import {
   reportDataBuilder,
 } from './reportDataBuilder';
 
+const AUTO_MAP_TIMEOUT_MS = 20000;
+const withTimeout = <T,>(promise: Promise<T>, ms: number) => Promise.race([promise, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+
+/**
+ * Owner order 2026-12-16: a report with no uploaded location map gets one automatically (VWorld street map + cadastral
+ * lines) so the 입지 page is never empty. Only the Snapshot is filled; the Property record is not written. Coordinates come
+ * from the Property, else from geocoding its address. Any failure keeps today's behaviour (map slot omitted).
+ */
+export async function withAutoLocationMap(viewModel: ProfessionalReportViewModel): Promise<ProfessionalReportViewModel> {
+  if (viewModel.media.mapImage.value) return viewModel;
+  try {
+    const { mapService } = await import('../maps/mapService');
+    const { createReportLocationMap } = await import('../maps/vworldMapProvider');
+    await withTimeout(mapService.refreshProviderStatus(), 5000).catch(() => undefined);
+    let latitude = viewModel.location.latitude.value; let longitude = viewModel.location.longitude.value;
+    let pinSource = '물건 좌표';
+    if (typeof latitude !== 'number' || typeof longitude !== 'number') {
+      pinSource = '주소 자동 검색';
+      const address = String(viewModel.identity.address.value || '').trim();
+      if (!address) return viewModel;
+      const [candidate] = await withTimeout(mapService.geocode(address), AUTO_MAP_TIMEOUT_MS);
+      if (!candidate) return viewModel;
+      latitude = candidate.latitude; longitude = candidate.longitude;
+    }
+    const pinNote = pinSource === '물건 좌표' ? '' : '위치 핀: 주소 자동 검색 기준 · 현장 확인 필요';
+    const map = await withTimeout(createReportLocationMap({ latitude, longitude }, pinNote), AUTO_MAP_TIMEOUT_MS);
+    const made = new Date().toISOString();
+    return {
+      ...viewModel,
+      media: {
+        ...viewModel.media,
+        mapImage: { value: map.dataUrl, display: `자동 생성 위치지도(VWorld ${map.cadastral ? '일반 지도·지적도' : '일반 지도'}) · 중심 ${latitude.toFixed(6)}, ${longitude.toFixed(6)} (${pinSource}) · ${made}`, state: 'calculated', sourceIds: [] },
+      },
+    };
+  } catch {
+    return viewModel;
+  }
+}
+
 function applySnapshotMediaPolicy(viewModel: ProfessionalReportViewModel): ProfessionalReportViewModel {
   if (viewModel.media.internalPhotoAllowed) return viewModel;
   return {
@@ -43,10 +82,10 @@ function snapshotViewModel(snapshot: ReportSnapshot): ProfessionalReportViewMode
 
 export const reportSnapshotService = {
   async createDraft(propertyId: string, generatedBy?: string): Promise<ReportSnapshot> {
-    const viewModel = await reportDataBuilder.build(propertyId, {
+    const viewModel = await withAutoLocationMap(await reportDataBuilder.build(propertyId, {
       templateId: PROFESSIONAL_REPORT_TEMPLATE_ID,
       templateVersion: PROFESSIONAL_REPORT_TEMPLATE_VERSION,
-    });
+    }));
     const now = viewModel.generated.generatedAt;
     return propertyDataRoomRepository.createNextReportSnapshot({
       id: crypto.randomUUID(), propertyId, reportType: 'professional_report',
