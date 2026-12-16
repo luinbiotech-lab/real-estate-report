@@ -27,7 +27,7 @@ export function normalizeLeaseRows(rows: unknown): LeaseRow[] {
       monthlyRent: num(row.monthlyRent) || undefined, maintenanceFee: num(row.maintenanceFee) || undefined,
       leaseEnd: String(row.leaseEnd ?? '').trim() || undefined, note: String(row.note ?? '').trim() || undefined,
     }))
-    .filter((row) => row.floor || row.use || row.deposit || row.monthlyRent || row.maintenanceFee);
+    .filter((row) => row.floor || row.use || row.areaSqm || row.deposit || row.monthlyRent || row.maintenanceFee || row.leaseEnd || row.note);
 }
 
 export interface LeaseSummary {

@@ -8,8 +8,9 @@
 .daon-detail-master .daon-detail-page-3 .dd-location-grid.map-wide .dd-image.map img{object-fit:contain;background:#fff}
 .daon-detail-master .daon-detail-page-3 .dd-location-grid.map-wide .dd-image.auto-map figcaption{display:none}
 /* 2026-12-16 owner: rent roll + yield on detail page 2 (office PPT comparison). */
+.daon-detail-master .dd-body>.dd-lease-table{margin-bottom:2.5mm}.daon-detail-master .dd-body>.dd-lease-summary{margin-bottom:1.6mm}.daon-detail-master .dd-body>.dd-lease-note{margin:0 0 3mm}
 .daon-detail-master .dd-lease-table{background:#fff;border:.3mm solid var(--dd-line);margin-bottom:2.5mm;overflow:hidden}
-.daon-detail-master .dd-lease-row{display:grid;grid-template-columns:10mm 1.2fr 18mm 19mm 16mm 16mm 1.1fr;align-items:center;min-height:8.6mm;padding:0 2.4mm;border-bottom:.2mm solid #e2e6eb;font-size:9.6px;column-gap:3mm}
+.daon-detail-master .dd-lease-row{display:grid;grid-template-columns:10mm 1.2fr 18mm 19mm 16mm 16mm 1.1fr;align-items:center;min-height:7.6mm;padding:0 2.4mm;border-bottom:.2mm solid #e2e6eb;font-size:9.6px;column-gap:3mm}
 .daon-detail-master .dd-lease-row>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .daon-detail-master .dd-lease-row>span:nth-child(n+3):nth-child(-n+6){text-align:right}
 .daon-detail-master .dd-lease-head{background:#062f55;color:#fff;font-weight:800;font-size:9.2px;min-height:7.4mm}

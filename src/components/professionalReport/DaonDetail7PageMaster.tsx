@@ -218,7 +218,8 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
   // 임대차 현황·수익률 (owner order 2026-12-16, office PPT comparison). Rows = broker input, totals/yield = calculations.
   const leases = model.pricing.leases;
   const leaseRows = leases?.rows ?? [];
-  const showLease = Boolean(leases && leases.basis !== 'none');
+  // Only an entered rent roll prints: a property's single deposit/rent can be asking terms (전세·월세 listings), not a lease.
+  const showLease = Boolean(leases && leases.basis === 'rows');
   const leaseCells = showLease && leases ? ([
     ['보증금 합계', formatManwon(leases.deposit)],
     ['월세 합계', formatManwon(leases.monthlyRent)],
@@ -280,12 +281,12 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
         <SectionBar right="RENT ROLL · 입력값">층별 임대차 현황</SectionBar>
         <div className="dd-lease-table" data-testid="dd-lease-table">
           <div className="dd-lease-row dd-lease-head"><span>층</span><span>용도·임차</span><span>면적</span><span>보증금</span><span>월세</span><span>관리비</span><span>만기·비고</span></div>
-          {leaseRows.slice(0, 6).map((row, index) => <div className="dd-lease-row" key={`${row.floor}-${index}`}><b>{row.floor || '-'}</b><span>{row.use || '-'}</span><span>{row.areaSqm ? formatFloorArea(row.areaSqm) : '-'}</span><span>{formatManwon(row.deposit)}</span><span>{formatManwon(row.monthlyRent)}</span><span>{formatManwon(row.maintenanceFee)}</span><span>{joinPresent(' · ', row.leaseEnd ?? '', row.note ?? '') || '-'}</span></div>)}
-          {leaseRows.length > 6 && <div className="dd-lease-more">외 {leaseRows.length - 6}개 호실은 자료실 임대차 자료에서 확인할 수 있습니다.</div>}
+          {leaseRows.slice(0, 5).map((row, index) => <div className="dd-lease-row" key={`${row.floor}-${index}`}><b>{row.floor || '-'}</b><span>{row.use || '-'}</span><span>{row.areaSqm ? formatFloorArea(row.areaSqm) : '-'}</span><span>{formatManwon(row.deposit)}</span><span>{formatManwon(row.monthlyRent)}</span><span>{formatManwon(row.maintenanceFee)}</span><span>{joinPresent(' · ', row.leaseEnd ?? '', row.note ?? '') || '-'}</span></div>)}
+          {leaseRows.length > 5 && <div className="dd-lease-more">외 {leaseRows.length - 5}개 호실은 자료실 임대차 자료에서 확인할 수 있습니다.</div>}
         </div>
       </>}
       {showLease && <div className="dd-lease-summary" data-testid="dd-lease-summary" style={{ gridTemplateColumns: equalColumns(leaseCells.length) }}>{leaseCells.map(([label, value]) => <div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>}
-      {showLease && leases && <p className="dd-lease-note">※ {leases.basis === 'rows' ? '층별 금액은 중개사 입력값이며 합계·수익률은 산출값입니다.' : '보증금·월세는 물건 정보 입력값이며 수익률은 산출값입니다.'} 수익률 = {leases.yieldFormula}. 계약 전 임대차계약서로 재확인합니다.</p>}
+      {showLease && leases && <p className="dd-lease-note">※ 층별 금액은 중개사 입력값이며 합계·수익률은 전체 {leaseRows.length}개 호실 기준 산출값입니다. 수익률 = {leases.yieldFormula}. 계약 전 임대차계약서로 재확인합니다.</p>}
       {leaseRows.length === 0 && model.building.floors.length > 0 && <>
         <SectionBar>층별 구성과 현재 활용</SectionBar>
         <div className="dd-floor-placeholder" style={{ display: 'grid', placeItems: 'stretch', alignContent: 'stretch', gap: 0 }}>

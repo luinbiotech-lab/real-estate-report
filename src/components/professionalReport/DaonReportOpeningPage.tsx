@@ -27,7 +27,7 @@ export function DaonReportOpeningPage({ model }: { model: ProfessionalReportView
   // 2026-12-16 루치오 "표지 디자인이 필요해": the key numbers a buyer looks for first sit on the cover (only stored values;
   // blanks are omitted), still without photos (2026-11-05 decision: the cover emphasises the company).
   const keyFigures = ([
-    ['희망매매가', display(model.pricing.salePrice, '')],
+    [reportPurposeOf(model.identity.reportPurpose?.value) === 'analysis' ? '매매가' : '희망매매가', display(model.pricing.salePrice, '')],
     ['대지면적', [display(model.land.landAreaSqm, ''), display(model.land.landAreaPyeong, '')].filter(Boolean).join(' · ')],
     ['연면적', [display(model.building.totalFloorAreaSqm, ''), display(model.building.totalFloorAreaPyeong, '')].filter(Boolean).join(' · ')],
     ['용도지역', display(model.land.zoning, '')],

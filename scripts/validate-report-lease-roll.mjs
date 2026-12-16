@@ -32,7 +32,11 @@ assert.equal(formatManwon(2800000), '280만');
 assert.equal(formatManwon(0), '-');
 
 const master = readFileSync(new URL('../src/components/professionalReport/DaonDetail7PageMaster.tsx', import.meta.url), 'utf8');
-assert.match(master, /층별 금액은 중개사 입력값이며 합계·수익률은 산출값입니다/, 'input vs calculated labelled');
+assert.match(master, /층별 금액은 중개사 입력값이며 합계·수익률은 전체/, 'input vs calculated labelled');
+assert.match(master, /showLease = Boolean\(leases && leases\.basis === 'rows'\)/, 'asking deposit/rent alone never prints as a lease');
+const editor = readFileSync(new URL('../src/components/LeaseRowsEditor.tsx', import.meta.url), 'utf8');
+assert.match(editor, /key=\{rowKeys\[index\]\}/, 'stable row keys');
+assert.doesNotMatch(editor, /defaultValue/, 'no uncontrolled inputs');
 assert.match(master, /hasPhotos && !showLease && <div className=\{`dd-photo-three/, 'page-2 photo row yields to the rent roll (no overflow)');
 const cover = readFileSync(new URL('../src/components/professionalReport/DaonReportOpeningPage.tsx', import.meta.url), 'utf8');
 assert.match(cover, /\.filter\(\(\[, value\]\) => value && value\.trim\(\)\);[\s\S]*dcs-figures/, 'cover key figures omit blanks');
