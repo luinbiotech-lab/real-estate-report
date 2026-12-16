@@ -85,10 +85,21 @@ export function reportMapScaleBar(latitude: number, maxPixels = 160) {
   return { meters, pixels: Math.round(meters / mpp) };
 }
 
-export async function createReportLocationMap({ latitude, longitude }: Coordinates): Promise<{ dataUrl: string; cadastral: boolean }> {
+function hasVisiblePixels(image: HTMLImageElement) {
+  const probe = document.createElement('canvas'); probe.width = 128; probe.height = 72;
+  const ctx = probe.getContext('2d'); if (!ctx) return false;
+  ctx.drawImage(image, 0, 0, 128, 72);
+  const data = ctx.getImageData(0, 0, 128, 72).data;
+  let visible = 0; for (let i = 3; i < data.length; i += 4) if (data[i] > 24) visible += 1;
+  return visible > 20;
+}
+
+export async function createReportLocationMap({ latitude, longitude }: Coordinates, pinNote = ''): Promise<{ dataUrl: string; cadastral: boolean }> {
   if (!configured()) throw new MapServiceError('missing-key', 'VWorld API 설정이 없습니다.');
   const query = (layer: string) => proxyFetch('/api/maps/static', { provider: 'vworld', layer, latitude: String(latitude), longitude: String(longitude) }).then((response) => response.blob()).then(loadImage);
-  const [base, cadastral] = await Promise.all([query('report'), query('cadastral').catch(() => null)]);
+  const [base, cadastralImage] = await Promise.all([query('report'), query('cadastral').catch(() => null)]);
+  // An empty transparent tile is not a cadastral map: the legend must not claim one.
+  const cadastral = cadastralImage && hasVisiblePixels(cadastralImage) ? cadastralImage : null;
   const canvas = document.createElement('canvas');
   canvas.width = base.naturalWidth; canvas.height = base.naturalHeight;
   const ctx = canvas.getContext('2d');
@@ -107,6 +118,12 @@ export async function createReportLocationMap({ latitude, longitude }: Coordinat
   const legendWidth = ctx.measureText(legend).width + 22;
   ctx.fillStyle = 'rgba(3,47,86,0.92)'; ctx.fillRect(10, 10, legendWidth, 32);
   ctx.fillStyle = '#ffffff'; ctx.fillText(legend, 21, 26);
+  if (pinNote) {
+    ctx.font = '600 14px "Noto Sans KR", "Malgun Gothic", sans-serif';
+    const noteWidth = ctx.measureText(pinNote).width + 18;
+    ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.fillRect(10, 46, noteWidth, 26);
+    ctx.fillStyle = '#7a2a22'; ctx.fillText(pinNote, 19, 59);
+  }
   // Scale bar (bottom left).
   const scale = reportMapScaleBar(latitude);
   ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillRect(10, canvas.height - 40, scale.pixels + 70, 30);

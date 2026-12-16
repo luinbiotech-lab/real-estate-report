@@ -26,21 +26,25 @@ export async function withAutoLocationMap(viewModel: ProfessionalReportViewModel
   try {
     const { mapService } = await import('../maps/mapService');
     const { createReportLocationMap } = await import('../maps/vworldMapProvider');
-    await mapService.refreshProviderStatus?.();
+    await withTimeout(mapService.refreshProviderStatus(), 5000).catch(() => undefined);
     let latitude = viewModel.location.latitude.value; let longitude = viewModel.location.longitude.value;
+    let pinSource = '물건 좌표';
     if (typeof latitude !== 'number' || typeof longitude !== 'number') {
+      pinSource = '주소 자동 검색';
       const address = String(viewModel.identity.address.value || '').trim();
       if (!address) return viewModel;
       const [candidate] = await withTimeout(mapService.geocode(address), AUTO_MAP_TIMEOUT_MS);
       if (!candidate) return viewModel;
       latitude = candidate.latitude; longitude = candidate.longitude;
     }
-    const map = await withTimeout(createReportLocationMap({ latitude, longitude }), AUTO_MAP_TIMEOUT_MS);
+    const pinNote = pinSource === '물건 좌표' ? '' : '위치 핀: 주소 자동 검색 기준 · 현장 확인 필요';
+    const map = await withTimeout(createReportLocationMap({ latitude, longitude }, pinNote), AUTO_MAP_TIMEOUT_MS);
+    const made = new Date().toISOString();
     return {
       ...viewModel,
       media: {
         ...viewModel.media,
-        mapImage: { value: map.dataUrl, display: map.cadastral ? '자동 생성 위치지도(VWorld 일반 지도·지적도)' : '자동 생성 위치지도(VWorld 일반 지도)', state: 'calculated', sourceIds: [] },
+        mapImage: { value: map.dataUrl, display: `자동 생성 위치지도(VWorld ${map.cadastral ? '일반 지도·지적도' : '일반 지도'}) · 중심 ${latitude.toFixed(6)}, ${longitude.toFixed(6)} (${pinSource}) · ${made}`, state: 'calculated', sourceIds: [] },
       },
     };
   } catch {

@@ -30,4 +30,10 @@ const provider = readFileSync(new URL('../src/services/maps/vworldMapProvider.ts
 assert.match(provider, /'일반 지도 \+ 지적도\(연속지적\)' : '일반 지도 · 지적도 미연결'/, 'legend never claims a missing cadastral layer');
 const master = readFileSync(new URL('../src/components/professionalReport/DaonDetail7PageMaster.tsx', import.meta.url), 'utf8');
 assert.match(master, /map \? ' map-wide' : ' no-map'/, 'map spans the page width');
+assert.match(master, /hasPhotos && !map && <div className="dd-photo-three">/, 'page-3 photo row dropped beside the wide map (no overflow)');
+const css = readFileSync(new URL('../src/daon-detail-master.css', import.meta.url), 'utf8');
+assert.match(css, /map-wide \.dd-image\.map img\{object-fit:contain/, 'map shown whole: legend/scale/attribution never cropped');
+assert.match(provider, /hasVisiblePixels\(cadastralImage\)/, 'empty cadastral tile is not claimed');
+assert.match(snapshot, /withTimeout\(mapService\.refreshProviderStatus\(\), 5000\)/, 'status refresh bounded');
+assert.match(snapshot, /현장 확인 필요/, 'geocoded pin is labelled as needing a site check');
 console.log('PASS report location map: zoom-18 extent alignment, cadastral WMS contract, layer whitelist, snapshot-only fill, honest legend, wide layout');
