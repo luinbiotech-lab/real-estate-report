@@ -309,3 +309,20 @@
 .daon-cover-simple .dcs-foot{flex:0 0 16mm;display:flex;align-items:center;justify-content:space-between;padding:0 12mm;background:#062f55;border-top:.8mm solid #c6943b}
 .daon-cover-simple .dcs-foot b{font-family:Georgia,'Times New Roman',serif;font-size:13px;font-weight:700;letter-spacing:1.2px;color:#e9c77f}
 .daon-cover-simple .dcs-foot span{font-size:9.5px;color:#d6dde5}
+/* 2026-12-16 루치오 "표지 디자인이 필요해": deeper brand panel with a gold architectural ornament, key-figure band,
+   confidentiality line. Still no photo (2026-11-05: cover emphasises the company). */
+.daon-cover-simple .dcs-brand{position:relative;overflow:hidden;flex-basis:128mm;background:radial-gradient(120% 90% at 85% 10%,#0e5592 0%,rgba(14,85,146,0) 55%),linear-gradient(150deg,#041f3b 0%,#062f55 48%,#0a4579 100%)}
+.daon-cover-simple .dcs-ornament{position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(90deg,rgba(214,170,92,.09) 0 .25mm,transparent .25mm 14mm),linear-gradient(180deg,transparent 62%,rgba(198,148,59,.14) 100%)}
+.daon-cover-simple .dcs-ornament::before{content:'';position:absolute;left:50%;top:14mm;transform:translateX(-50%);width:86mm;height:86mm;border:.35mm solid rgba(214,170,92,.35);border-radius:50%}
+.daon-cover-simple .dcs-ornament::after{content:'';position:absolute;left:14mm;right:14mm;bottom:9mm;height:.3mm;background:linear-gradient(90deg,transparent,#c6943b 20%,#e9c77f 50%,#c6943b 80%,transparent)}
+.daon-cover-simple .dcs-logo,.daon-cover-simple .dcs-brand em{position:relative}
+.daon-cover-simple .dcs-body{justify-content:flex-start;padding:16mm 20mm 6mm}
+.daon-cover-simple .dcs-title h1{font-size:30px;line-height:1.3}
+.daon-cover-simple .dcs-figures{display:grid;gap:0;width:170mm;margin:10mm 0 0;border:.35mm solid #d8c39c;border-top:1.2mm solid #c6943b;background:#fffdf8}
+.daon-cover-simple .dcs-figures>div{padding:3.6mm 3mm;text-align:center;border-left:.25mm solid #e7dcc6;min-width:0}
+.daon-cover-simple .dcs-figures>div:first-child{border-left:0}
+.daon-cover-simple .dcs-figures small{display:block;font-size:10.5px;font-weight:700;color:#a86f20;letter-spacing:.5px}
+.daon-cover-simple .dcs-figures b{display:block;margin-top:1.6mm;font-size:14px;line-height:1.3;font-weight:800;color:#0f2c50;word-break:keep-all;overflow-wrap:anywhere}
+.daon-cover-simple .dcs-figures>div:first-child b{color:#9f6b1e;font-size:17px}
+.daon-cover-simple .dcs-facts{margin-top:9mm;width:150mm}
+.daon-cover-simple .dcs-notice{margin:0 0 4mm;padding:0 20mm;text-align:center;font-size:9px;color:#7a8696;letter-spacing:.1px}

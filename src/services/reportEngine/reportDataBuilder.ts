@@ -1,3 +1,4 @@
+import { summarizeLeases } from '../../domain/lease/leaseRoll';
 import { findPriceEstimate } from '../../domain/professionalReport/priceLayerView';
 import type { DataRoomBundle, DocumentType, VerificationStatus } from '../../domain/propertyDataRoom/types';
 import type { ProfessionalReportComparable, ProfessionalReportMedia, ProfessionalReportViewModel, ReportValue } from '../../domain/professionalReport/types';
@@ -135,6 +136,8 @@ export function buildProfessionalReportViewModel(property: Property, inputBundle
     negotiable: reportValue(property.negotiable, context('negotiable', { formatter: ((value: boolean) => value ? '협의 가능' : '협의 없음') as (value: never) => string })),
     occupancyStatus: text('occupancyStatus'),
     priceEstimate: findPriceEstimate(bundle.dataSources, property.id),
+    // Rent roll + rent-only yield (owner order 2026-12-16). Rows are broker input; totals/yield are calculations.
+    leases: summarizeLeases(property.leaseRows ?? [], { deposit: property.deposit, monthlyRent: property.monthlyRent }, property.salePrice),
     brokerAchievablePrice: number('brokerAchievablePrice', formatNullableWon),
     brokerAchievablePriceRationale: text('brokerAchievablePriceRationale'),
     brokerAchievablePriceConfirmedAt: text('brokerAchievablePriceConfirmedAt'),

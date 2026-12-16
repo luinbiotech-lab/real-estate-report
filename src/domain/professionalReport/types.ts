@@ -1,3 +1,4 @@
+import type { LeaseSummary } from '../lease/leaseRoll';
 import type { AchievablePriceEstimate } from './priceLayerView';
 import type { BriefingItem } from '../../types';
 import type { DataSourceType, DocumentType, MediaCategory, SpaceType, VerificationStatus } from '../propertyDataRoom/types';
@@ -150,6 +151,8 @@ export interface ProfessionalReportViewModel {
     listingStatus: ReportValue<string>;
     /** DA:ON achievable-price estimate frozen into the Snapshot (owner decision 2026-11-01; not an appraisal). Absent in older Snapshots. */
     priceEstimate?: AchievablePriceEstimate | null;
+    /** 임대차 현황·수익률 (2026-12-16). Absent in older Snapshots. */
+    leases?: LeaseSummary;
     brokerAchievablePrice?: ReportValue<number>; brokerAchievablePriceRationale?: ReportValue<string>; brokerAchievablePriceConfirmedAt?: ReportValue<string>;
   };
   building: {
