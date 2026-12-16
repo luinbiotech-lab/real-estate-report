@@ -68,3 +68,55 @@ export async function createVworldAerialImage({ latitude, longitude }: Coordinat
   const response = await proxyFetch('/api/maps/static', { provider: 'vworld', layer: 'aerial', latitude: String(latitude), longitude: String(longitude) });
   return stampVworldMap(await response.blob(), VWORLD_AERIAL_LABEL);
 }
+
+/*
+ * Detail-report location map (owner order 2026-12-16): VWorld street map with the cadastral parcel lines (지적도) laid
+ * over the same extent, a centre marker, a scale bar and the source line. If the cadastral layer is unavailable the
+ * street map is still returned and the legend says so — the report never claims a 지적도 it does not show.
+ */
+export const REPORT_MAP_ZOOM = 18;
+export function reportMapMetersPerPixel(latitude: number, zoom = REPORT_MAP_ZOOM) {
+  return (2 * Math.PI * 6378137 * Math.cos(latitude * Math.PI / 180)) / 256 / 2 ** zoom;
+}
+export function reportMapScaleBar(latitude: number, maxPixels = 160) {
+  const mpp = reportMapMetersPerPixel(latitude);
+  const steps = [10, 20, 25, 50, 100, 200, 250, 500];
+  const meters = steps.filter((step) => step / mpp <= maxPixels).pop() ?? 10;
+  return { meters, pixels: Math.round(meters / mpp) };
+}
+
+export async function createReportLocationMap({ latitude, longitude }: Coordinates): Promise<{ dataUrl: string; cadastral: boolean }> {
+  if (!configured()) throw new MapServiceError('missing-key', 'VWorld API 설정이 없습니다.');
+  const query = (layer: string) => proxyFetch('/api/maps/static', { provider: 'vworld', layer, latitude: String(latitude), longitude: String(longitude) }).then((response) => response.blob()).then(loadImage);
+  const [base, cadastral] = await Promise.all([query('report'), query('cadastral').catch(() => null)]);
+  const canvas = document.createElement('canvas');
+  canvas.width = base.naturalWidth; canvas.height = base.naturalHeight;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new MapServiceError('request-failed', '지도 이미지를 처리할 수 없습니다.');
+  ctx.drawImage(base, 0, 0);
+  if (cadastral) { ctx.globalAlpha = 0.85; ctx.drawImage(cadastral, 0, 0, canvas.width, canvas.height); ctx.globalAlpha = 1; }
+  const x = canvas.width / 2; const y = canvas.height / 2;
+  ctx.fillStyle = 'rgba(210,59,47,0.16)'; ctx.strokeStyle = '#d23b2f'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y, 34, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#d23b2f'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y - 26, 13, Math.PI * 0.82, Math.PI * 0.18); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y - 26, 5, 0, Math.PI * 2); ctx.fill();
+  // Legend (top left).
+  const legend = cadastral ? '일반 지도 + 지적도(연속지적)' : '일반 지도 · 지적도 미연결';
+  ctx.font = '700 17px "Noto Sans KR", "Malgun Gothic", sans-serif'; ctx.textBaseline = 'middle';
+  const legendWidth = ctx.measureText(legend).width + 22;
+  ctx.fillStyle = 'rgba(3,47,86,0.92)'; ctx.fillRect(10, 10, legendWidth, 32);
+  ctx.fillStyle = '#ffffff'; ctx.fillText(legend, 21, 26);
+  // Scale bar (bottom left).
+  const scale = reportMapScaleBar(latitude);
+  ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillRect(10, canvas.height - 40, scale.pixels + 70, 30);
+  ctx.strokeStyle = '#26384d'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(18, canvas.height - 18); ctx.lineTo(18 + scale.pixels, canvas.height - 18); ctx.moveTo(18, canvas.height - 24); ctx.lineTo(18, canvas.height - 18); ctx.moveTo(18 + scale.pixels, canvas.height - 24); ctx.lineTo(18 + scale.pixels, canvas.height - 18); ctx.stroke();
+  ctx.fillStyle = '#26384d'; ctx.font = '700 15px "Noto Sans KR", "Malgun Gothic", sans-serif'; ctx.fillText(`${scale.meters}m`, 26 + scale.pixels, canvas.height - 22);
+  // Source attribution (bottom right).
+  ctx.font = '600 14px "Noto Sans KR", "Malgun Gothic", sans-serif';
+  const width = ctx.measureText(VWORLD_ATTRIBUTION).width + 16;
+  ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillRect(canvas.width - width - 8, canvas.height - 32, width, 24);
+  ctx.fillStyle = '#26384d'; ctx.fillText(VWORLD_ATTRIBUTION, canvas.width - width, canvas.height - 20);
+  return { dataUrl: canvas.toDataURL('image/jpeg', 0.88), cadastral: Boolean(cadastral) };
+}
