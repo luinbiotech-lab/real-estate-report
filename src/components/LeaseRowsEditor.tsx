@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AddRounded, DeleteOutlineRounded } from '@mui/icons-material';
 import { Button, IconButton, TextField } from '@mui/material';
 import type { LeaseRow } from '../domain/lease/leaseRoll';
@@ -23,7 +23,9 @@ function NumberText({ label, initial, onCommit }: { label: string; initial: stri
 export function LeaseRowsEditor({ rows, salePrice, onChange }: { rows: LeaseRow[]; salePrice: number; onChange: (rows: LeaseRow[]) => void }) {
   // Stable row keys so deleting a row never shifts another row's half-typed input into it.
   const [keys, setKeys] = useState<string[]>(() => rows.map(newKey));
-  const rowKeys = keys.length === rows.length ? keys : rows.map((_, i) => keys[i] ?? newKey());
+  // Rows replaced from outside (e.g. a reload) resync once; until then a fixed fallback key avoids remounting every render.
+  useEffect(() => { if (keys.length !== rows.length) setKeys((current) => rows.map((_, i) => current[i] ?? newKey())); }, [rows, keys.length]);
+  const rowKeys = keys.length === rows.length ? keys : rows.map((_, i) => keys[i] ?? `lease-pending-${i}`);
   const update = (index: number, patch: Partial<LeaseRow>) => onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   const add = () => { setKeys([...rowKeys, newKey()]); onChange([...rows, { floor: '', use: '' }]); };
   const remove = (index: number) => { setKeys(rowKeys.filter((_, i) => i !== index)); onChange(rows.filter((_, i) => i !== index)); };
