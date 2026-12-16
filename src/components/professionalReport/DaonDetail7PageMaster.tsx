@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { DaonLogoImage } from '../brand/DaonLogoImage';
 import { buildingAgeDisplay, comparableUnitDisplay, coverageDisplay, floorAreaRatioDisplay, koreaDateLabel, scenarioEvidence, shortOrFirstLine } from '../../domain/professionalReport/reportDisplayRules';
 import { reportWording } from '../../domain/professionalReport/reportPurpose';
+import { formatManwon } from '../../domain/lease/leaseRoll';
 import type { ReportSnapshot } from '../../domain/propertyDataRoom/types';
 import type { ProfessionalReportViewModel, ReportValue } from '../../domain/professionalReport/types';
 import { reportMediaCategoryAllowed } from '../../domain/professionalReport/reportAccessPolicy';
@@ -214,6 +215,16 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
     ['공시지가 기준 토지가 (산출)', display(model.land.estimatedOfficialLandValue)],
     ['주차', joinPresent(' · ', parkingOfficial && `공부상 ${parkingOfficial}`, parkingField && `현장 ${parkingField}${parkingFieldNote}`)],
   ] as Array<[string, string]>).filter(([, value]) => has(value));
+  // 임대차 현황·수익률 (owner order 2026-12-16, office PPT comparison). Rows = broker input, totals/yield = calculations.
+  const leases = model.pricing.leases;
+  const leaseRows = leases?.rows ?? [];
+  const showLease = Boolean(leases && leases.basis !== 'none');
+  const leaseCells = showLease && leases ? ([
+    ['보증금 합계', formatManwon(leases.deposit)],
+    ['월세 합계', formatManwon(leases.monthlyRent)],
+    ...(leases.maintenanceFee ? [['관리비 합계', formatManwon(leases.maintenanceFee)]] : []),
+    ['수익률 (산출)', leases.yieldPercent === null ? '-' : `${leases.yieldPercent.toFixed(2)}%`],
+  ] as Array<[string, string]>) : [];
   const p3CardCount = [display(model.land.roadCondition), display(model.location.locationAnalysis)].filter(has).length + 1;
   // Price layers (owner decision 2026-11-02, 안 A): 4 cards on page 4 + the deals behind the estimate.
   const priceEstimate = model.pricing.priceEstimate ?? null;
@@ -265,7 +276,17 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
     <Page page={2} number={pageNumber(2)} eyebrow="PROPERTY PROFILE" title="물건 개요 및 층별 구성" en="PROPERTY PROFILE" source="자료기준: 건축물대장·현장 확인" subtitle="공적자료와 현장 이용을 함께 보는 자산 구성" snapshot={snapshot} model={model}>
       <SectionBar>자산 개요</SectionBar>
       <div className={`dd-profile-grid${hero ? '' : ' no-photo'}`}><ImageSlot src={hero} caption="본건 외관" /><div className="dd-info-table">{visibleFacts.map(([label, value]) => <InfoRow key={label} label={label} value={value} />)}</div></div>
-      {model.building.floors.length > 0 && <>
+      {leaseRows.length > 0 && <>
+        <SectionBar right="RENT ROLL · 입력값">층별 임대차 현황</SectionBar>
+        <div className="dd-lease-table" data-testid="dd-lease-table">
+          <div className="dd-lease-row dd-lease-head"><span>층</span><span>용도·임차</span><span>면적</span><span>보증금</span><span>월세</span><span>관리비</span><span>만기·비고</span></div>
+          {leaseRows.slice(0, 6).map((row, index) => <div className="dd-lease-row" key={`${row.floor}-${index}`}><b>{row.floor || '-'}</b><span>{row.use || '-'}</span><span>{row.areaSqm ? formatFloorArea(row.areaSqm) : '-'}</span><span>{formatManwon(row.deposit)}</span><span>{formatManwon(row.monthlyRent)}</span><span>{formatManwon(row.maintenanceFee)}</span><span>{joinPresent(' · ', row.leaseEnd ?? '', row.note ?? '') || '-'}</span></div>)}
+          {leaseRows.length > 6 && <div className="dd-lease-more">외 {leaseRows.length - 6}개 호실은 자료실 임대차 자료에서 확인할 수 있습니다.</div>}
+        </div>
+      </>}
+      {showLease && <div className="dd-lease-summary" data-testid="dd-lease-summary" style={{ gridTemplateColumns: equalColumns(leaseCells.length) }}>{leaseCells.map(([label, value]) => <div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div>}
+      {showLease && leases && <p className="dd-lease-note">※ {leases.basis === 'rows' ? '층별 금액은 중개사 입력값이며 합계·수익률은 산출값입니다.' : '보증금·월세는 물건 정보 입력값이며 수익률은 산출값입니다.'} 수익률 = {leases.yieldFormula}. 계약 전 임대차계약서로 재확인합니다.</p>}
+      {leaseRows.length === 0 && model.building.floors.length > 0 && <>
         <SectionBar>층별 구성과 현재 활용</SectionBar>
         <div className="dd-floor-placeholder" style={{ display: 'grid', placeItems: 'stretch', alignContent: 'stretch', gap: 0 }}>
           <div style={{ display: 'grid', gridTemplateColumns: '12mm 1fr 25mm 1.05fr', alignItems: 'center', background: '#062f55', color: '#fff', borderRadius: '1.6mm 1.6mm 0 0', padding: '0 2.5mm', fontSize: '9.6px', fontWeight: 800 }}><span>층</span><span>공적대장 용도</span><span>면적</span><span>현재 이용 / 비고</span></div>
@@ -273,8 +294,8 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
           {model.building.floors.length > 4 && <div className="dd-floor-more" style={{ padding: '1.4mm 2.5mm', fontSize: '10px', color: '#6d7a88' }}>외 {model.building.floors.length - 4}개 층은 Data Room 층별 자료에서 확인할 수 있습니다.</div>}
         </div>
       </>}
-      {hasPhotos && <SectionBar>공간에서 보이는 가능성</SectionBar>}
-      {hasPhotos && <div className={`dd-photo-three${model.building.floors.length ? '' : ' tall'}`}><ImageSlot src={imageAt(0)} caption="인접 주거환경" /><ImageSlot src={imageAt(1)} caption="생활권·주변 상권" /><ImageSlot src={imageAt(2)} caption="주변 상업·업무 환경" /></div>}
+      {hasPhotos && !showLease && <SectionBar>공간에서 보이는 가능성</SectionBar>}
+      {hasPhotos && !showLease && <div className={`dd-photo-three${model.building.floors.length ? '' : ' tall'}`}><ImageSlot src={imageAt(0)} caption="인접 주거환경" /><ImageSlot src={imageAt(1)} caption="생활권·주변 상권" /><ImageSlot src={imageAt(2)} caption="주변 상업·업무 환경" /></div>}
       <Insight compact icon="building" title="현재 활용을 존중하면서 다음 용도를 설계할 수 있습니다." copy={display(model.investment.recommendedUse, '사옥, 주거, 업무, 복합공간 등 활용 방향은 인허가 및 현장검토 후 확정합니다.')} field="추천용도" />
     </Page>
 

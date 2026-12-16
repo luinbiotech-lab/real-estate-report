@@ -7,6 +7,7 @@ import ExteriorVerificationPanel from '../components/ExteriorVerificationPanel';
 import BrandMapEditor from '../components/BrandMapEditor';
 import PropertyPublicDiscoveryPanel from '../components/PropertyPublicDiscoveryPanel';
 import MarketPresencePanel from '../components/MarketPresencePanel';
+import { LeaseRowsEditor } from '../components/LeaseRowsEditor';
 import { propertyRepository } from '../repositories/propertyRepository';
 import { BRIEFING_CATEGORIES } from '../services/briefingService';
 import { streetViewProvenanceService } from '../services/streetViewProvenanceService';
@@ -99,6 +100,7 @@ export default function PropertyForm({ settings }: { settings: Settings }) {
       onApply={(patch) => setProperty((previous) => ({ ...previous, ...patch }))}
     />
     {Object.entries(sections).map(([title, fields]) => <section className="form-section" key={title}><h2>{title}</h2><div className="field-grid">{fields.map((field) => field.key === 'tradeType' ? <TextField select key={field.key} label={field.label} value={property.tradeType} onChange={(event) => change(field.key, event.target.value)}>{['매매', '전세', '월세'].map((value) => <MenuItem key={value} value={value}>{value}</MenuItem>)}</TextField> : field.key === 'reportPurpose' ? <TextField select key={field.key} label={field.label} value={property.reportPurpose || 'exclusive_sale'} onChange={(event) => change(field.key, event.target.value)}><MenuItem value="exclusive_sale">전속매각 보고서</MenuItem><MenuItem value="analysis">분석 보고서 (매물 아님)</MenuItem></TextField> : <TextField key={field.key} label={field.label} type={field.type || 'text'} value={String(property[field.key] ?? '')} InputLabelProps={field.type === 'date' ? { shrink: true } : undefined} onChange={(event) => { if (field.type !== 'number') { change(field.key, event.target.value); return; } const parsed = parseNonNegativeNumberInput(event.target.value); if (parsed !== undefined) change(field.key, parsed); }} inputProps={field.type === 'number' ? { min: 0 } : undefined} />)}</div>{title === '거래정보' && <FormControlLabel control={<Checkbox checked={property.negotiable} onChange={(event) => change('negotiable', event.target.checked)} />} label="가격 협의 가능" />}</section>)}
+    <LeaseRowsEditor rows={property.leaseRows ?? []} salePrice={property.salePrice} onChange={(rows) => setProperty((previous) => ({ ...previous, leaseRows: rows }))} />
     <MarketPresencePanel property={property} onChange={(patch) => setProperty((previous) => ({ ...previous, ...patch }))} />
     <MapAutomationPanel property={property} change={change} />
     <section className="form-section"><h2>분석 / 설명</h2><div className="field-grid textareas">{analysisFields.map((field) => <TextField key={field.key} multiline minRows={3} label={field.label} value={String(property[field.key])} onChange={(event) => change(field.key, event.target.value)} />)}</div></section>

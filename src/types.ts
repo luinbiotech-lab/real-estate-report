@@ -1,3 +1,4 @@
+import type { LeaseRow } from './domain/lease/leaseRoll';
 export type TradeType = '매매' | '전세' | '월세';
 export type ListingStatus = 'unknown' | 'daon_exclusive' | 'daon_active' | 'external_observed' | 'off_market_confirmed';
 export type BriefingCategory = 'fashion' | 'beauty' | 'food' | 'officeCulture' | 'transport' | 'development' | 'other';
@@ -21,6 +22,8 @@ export type PropertyRecordClass = 'operational' | 'sample' | 'qa_fixture';
 export interface Property {
   id: string; propertyNumber: string; name: string; buildingName: string; tradeType: TradeType;
   salePrice: number; deposit: number; monthlyRent: number; negotiable: boolean; occupancyStatus: string;
+  /** Per-floor rent roll entered by the broker (owner order 2026-12-16). Optional; stored in properties.payload jsonb. */
+  leaseRows?: LeaseRow[];
   listingStatus?: ListingStatus; listingStatusSource?: string; listingStatusCheckedAt?: string; listingStatusNote?: string;
   address: string; detailAddress: string; latitude?: number; longitude?: number; nearbyStation: string; stationDistance: string; roadCondition: string;
   landAreaPyeong: number; landAreaSqm: number; totalFloorAreaPyeong: number; totalFloorAreaSqm: number; buildingAreaPyeong: number;
