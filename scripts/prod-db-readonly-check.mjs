@@ -11,6 +11,7 @@ export const QUERIES = {
   inquiries: `select kind, count(*)::int as n, max(created_at) as last_at from public.public_listing_inquiries group by kind order by kind`,
   auth_users: `select count(*)::int as users, max(last_sign_in_at) as last_sign_in from auth.users`,
   properties: `select id, "updatedAt" as updated_at from public.properties order by "updatedAt" desc nulls last`,
+  account_logins: `select created_at, last_sign_in_at, updated_at from auth.users order by created_at`,
   anon_grants: `select table_name, string_agg(privilege_type, ',' order by privilege_type) as privileges from information_schema.role_table_grants where grantee = 'anon' and table_schema = 'public' group by table_name order by table_name`,
 };
 
