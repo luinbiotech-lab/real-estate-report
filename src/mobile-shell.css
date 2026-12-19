@@ -150,6 +150,9 @@ div.portfolio-load-state{background:#fff;border:1px solid #d5dfe9;border-radius:
   .bottom-tab.active svg{color:#b8923f}
   .app-shell main{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
   .property-report-bar{bottom:calc(56px + env(safe-area-inset-bottom));padding-bottom:10px}
+  /* 2026-12-19: the fixed 저장하기 button sat under the bottom tabs (same z-index, tabs later in the DOM) and could not be tapped. */
+  .app-shell:has(.bottom-tabs) .form-save-button{bottom:calc(68px + env(safe-area-inset-bottom))}
+  .app-shell:has(.bottom-tabs):has(.form-save-button)>main{padding-bottom:calc(144px + env(safe-area-inset-bottom))}
   .data-room-page{padding-bottom:140px}
 }
 
