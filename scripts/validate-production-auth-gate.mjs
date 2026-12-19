@@ -64,6 +64,13 @@ if (!text.env.includes('VITE_REQUIRE_REMOTE_AUTH=false')) {
     [new TypeError('Failed to fetch'), '인터넷 연결'],
     [new Error('REMOTE AUTH 요청 실패 (500)'), '로그인하지 못했습니다'],
     ['x', '로그인하지 못했습니다'],
+    [new Error('비활성화된 REMOTE AUTH 사용자입니다.'), '관리자에게 문의'],
+    [new Error('REMOTE AUTH profile을 찾을 수 없습니다.'), '관리자에게 문의'],
+    [new Error('REMOTE AUTH user id가 없습니다.'), '관리자에게 문의'],
+    [new Error('REMOTE AUTH token 응답이 올바르지 않습니다.'), '로그인하지 못했습니다'],
+    [new Error('REMOTE AUTH 요청 실패 (400): User is banned [user_banned]'), '관리자에게 문의'],
+    [new Error('The Internet connection appears to be offline.'), '인터넷 연결'],
+    [new Error('이메일과 비밀번호를 입력하세요.'), '이메일과 비밀번호를 입력하세요.'],
   ];
   for (const [input, expected] of cases) {
     const out = fn(input);

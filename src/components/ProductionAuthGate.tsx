@@ -16,8 +16,9 @@ export function loginErrorMessage(reason: unknown): string {
   if (/invalid login credentials|invalid_credentials|invalid_grant/i.test(message)) return '이메일 또는 비밀번호가 맞지 않습니다. 비밀번호가 기억나지 않으면 아래 \'비밀번호를 잊으셨나요?\'를 눌러 주세요.';
   if (/email not confirmed|email_not_confirmed/i.test(message)) return '아직 가입이 끝나지 않은 계정입니다. 초대 메일의 링크를 먼저 눌러 주세요.';
   if (/\(429\)|rate limit|too many/i.test(message)) return '잠시 동안 시도가 너무 많았습니다. 1분 뒤 다시 로그인해 주세요.';
-  if (/failed to fetch|networkerror|load failed/i.test(message)) return '인터넷 연결을 확인한 뒤 다시 로그인해 주세요.';
-  if (/[가-힣]/.test(message) && !/요청 실패/.test(message)) return message;
+  if (/failed to fetch|networkerror|load failed|network connection|offline/i.test(message)) return '인터넷 연결을 확인한 뒤 다시 로그인해 주세요.';
+  if (/비활성화|profile을 찾을 수 없|user id가 없|user_banned|user is banned/i.test(message)) return '사용이 중지되었거나 등록되지 않은 계정입니다. 관리자에게 문의해 주세요.';
+  if (/[가-힣]/.test(message) && !/요청 실패|REMOTE AUTH/.test(message)) return message;
   return '로그인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
 }
 

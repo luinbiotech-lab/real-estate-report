@@ -21,7 +21,7 @@ async function signInAndVerify(context, label) {
   await page.waitForFunction(() => !document.body?.innerText.includes('운영자 로그인'), undefined, { timeout: 30_000 });
 
   const body = await page.locator('body').innerText();
-  if (!body || body.includes('로그인에 실패했습니다.')) throw new Error(`${label}: Production 로그인 실패`);
+  if (!body || /로그인하지 못했습니다|맞지 않습니다|관리자에게 문의/.test(body)) throw new Error(`${label}: Production 로그인 실패`);
 
   for (const path of ['/', '/migration-readiness', '/backup', '/external-shares']) {
     await page.goto(new URL(path, base), { waitUntil: 'domcontentloaded' });
