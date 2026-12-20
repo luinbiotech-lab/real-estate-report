@@ -128,7 +128,7 @@ export interface PropertyDiscoveryResult {
 const AUTO_FILL_LABELS: Record<string, string> = {
   name: '물건명', address: '주소', buildingName: '건물명', landAreaSqm: '대지면적', buildingAreaPyeong: '건축면적', totalFloorAreaSqm: '연면적',
   buildingCoverageRate: '건폐율', floorAreaRatio: '용적률', structure: '구조', mainUse: '주용도', groundFloors: '지상층', basementFloors: '지하층',
-  completionDate: '준공일', parkingOfficial: '주차대수', elevator: '승강기', officialLandPricePerSqm: '개별공시지가', estimatedOfficialLandValue: '공시지가 총액',
+  completionDate: '준공일', parkingOfficial: '공부상 주차대수', elevator: '승강기', officialLandPricePerSqm: '개별공시지가', estimatedOfficialLandValue: '공시지가 총액',
   officialLandPriceYear: '공시지가 기준연도', landCategory: '지목', landUseSituation: '토지이용상황', zoning: '용도지역', roadCondition: '도로조건',
   nearbyStation: '인근역', stationDistance: '역 거리',
 };
