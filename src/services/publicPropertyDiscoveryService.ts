@@ -119,9 +119,19 @@ export interface PropertyDiscoveryResult {
   usageEvidence?: BuildingUsageEvidence;
   operatingBusinessEvidence?: OperatingBusinessEvidence;
   kakaoPoiEvidence?: KakaoPoiEvidence;
+  /** Nearest subway station from Kakao Local (straight-line distance from the parcel point). */
+  nearestStation?: { name: string; distanceMeters?: number; basis: string } | null;
   providerStatus?: Record<string, { ok: boolean; error?: string }>;
   sources?: Record<string,string>; collectedAt?: string;
 }
+
+const AUTO_FILL_LABELS: Record<string, string> = {
+  name: '물건명', address: '주소', buildingName: '건물명', landAreaSqm: '대지면적', buildingAreaPyeong: '건축면적', totalFloorAreaSqm: '연면적',
+  buildingCoverageRate: '건폐율', floorAreaRatio: '용적률', structure: '구조', mainUse: '주용도', groundFloors: '지상층', basementFloors: '지하층',
+  completionDate: '준공일', parkingOfficial: '공부상 주차대수', elevator: '승강기', officialLandPricePerSqm: '개별공시지가', estimatedOfficialLandValue: '공시지가 총액',
+  officialLandPriceYear: '공시지가 기준연도', landCategory: '지목', landUseSituation: '토지이용상황', zoning: '용도지역', roadCondition: '도로조건',
+  nearbyStation: '인근역', stationDistance: '역 거리',
+};
 
 const fieldList = [
   'address','buildingName','latitude','longitude','landAreaSqm','landAreaPyeong','buildingAreaPyeong',
@@ -152,7 +162,7 @@ export const publicPropertyDiscoveryService = {
     };
 
     if (building) {
-      if (building.buildingName) patch.buildingName = building.buildingName;
+      if (building.buildingName?.trim()) patch.buildingName = building.buildingName.trim();
       if (building.landAreaSqm) {
         patch.landAreaSqm = building.landAreaSqm;
         patch.landAreaPyeong = Math.round((building.landAreaSqm / 3.3058) * 100) / 100;
@@ -160,8 +170,10 @@ export const publicPropertyDiscoveryService = {
       if (building.buildingAreaPyeong) patch.buildingAreaPyeong = building.buildingAreaPyeong;
       if (building.totalFloorAreaSqm) patch.totalFloorAreaSqm = building.totalFloorAreaSqm;
       if (building.totalFloorAreaPyeong) patch.totalFloorAreaPyeong = building.totalFloorAreaPyeong;
-      if (building.buildingCoverageRate != null) patch.buildingCoverageRate = building.buildingCoverageRate;
-      if (building.floorAreaRatio != null) patch.floorAreaRatio = building.floorAreaRatio;
+      // A register that leaves 건폐율·용적률 blank reports 0; 0 is 미기재, never a real ratio (2026-12-20, 방배동 815-11).
+      const recorded = (key: 'buildingCoverageRate' | 'floorAreaRatio') => !building.unrecordedFields?.includes(key) && Number(building[key]) > 0;
+      if (recorded('buildingCoverageRate')) patch.buildingCoverageRate = building.buildingCoverageRate;
+      if (recorded('floorAreaRatio')) patch.floorAreaRatio = building.floorAreaRatio;
       if (building.structure) patch.structure = building.structure;
       if (building.mainUse) patch.mainUse = building.mainUse;
       if (building.groundFloors) patch.groundFloors = building.groundFloors;
@@ -191,8 +203,41 @@ export const publicPropertyDiscoveryService = {
       || (landProfile?.useZones || []).filter((zone) => /지역$/.test(zone) && !/^도시지역$/.test(zone)).join(', ')
       || '';
     if (zoning) patch.zoning = zoning;
+    // VWorld 토지특성 도로접면 (e.g. 세로각지(가)) is the official road-contact class of the parcel.
+    if (landProfile?.roadSide) patch.roadCondition = `도로접면 ${landProfile.roadSide} (토지특성)`;
+    const station = result.nearestStation;
+    if (station?.name) {
+      patch.nearbyStation = station.name;
+      if (station.distanceMeters != null) patch.stationDistance = `${Math.round(station.distanceMeters).toLocaleString('ko-KR')}m (직선)`;
+    }
 
     return patch;
+  },
+
+  /**
+   * Fill only the fields the person has not entered yet (2026-12-20 owner request: 공공 무료 정보는 사람이 입력하지 않게).
+   * Values already typed are never overwritten; the explicit '공적정보 적용' buttons still replace them.
+   */
+  fillEmpty(property: Property, result: PropertyDiscoveryResult): { patch: Partial<Property>; filled: string[] } {
+    const full = this.patchFrom(result);
+    // 공부상 주차(parkingOfficial) is not the on-site count (parkingSpaces); only an explicit '적용' copies it there.
+    delete full.parkingSpaces;
+    // 대지면적 ㎡/평 travel together: never fill one half next to a typed other half.
+    const typed = (value: unknown) => value != null && value !== '' && value !== 0;
+    if (typed(property.landAreaSqm) || typed(property.landAreaPyeong)) { delete full.landAreaSqm; delete full.landAreaPyeong; }
+    const patch: Partial<Property> = {};
+    const filled: string[] = [];
+    const record = property as unknown as Record<string, unknown>;
+    for (const [key, value] of Object.entries(full) as [keyof Property, unknown][]) {
+      if (value == null || value === '') continue;
+      const current = record[key as string];
+      const empty = current == null || current === '' || current === 0;
+      if (!empty || value === current) continue;
+      (patch as Record<string, unknown>)[key as string] = value;
+      const label = AUTO_FILL_LABELS[key as string];
+      if (label && !filled.includes(label)) filled.push(label);
+    }
+    return { patch, filled };
   },
 
   async refreshExisting(property: Property, result: PropertyDiscoveryResult) {
@@ -227,23 +272,26 @@ export const publicPropertyDiscoveryService = {
       if (duplicate) continue;
       const addressField = ['address', 'latitude', 'longitude'].includes(fieldKey);
       const calculatedField = fieldKey === 'estimatedOfficialLandValue';
-      const landProfileField = ['officialLandPricePerSqm','officialLandPriceYear','landCategory','landUseSituation'].includes(fieldKey)
+      const landProfileField = ['officialLandPricePerSqm','officialLandPriceYear','landCategory','landUseSituation','roadCondition'].includes(fieldKey)
         || (fieldKey === 'zoning' && Boolean(result.landProfile));
+      const stationField = fieldKey === 'nearbyStation' || fieldKey === 'stationDistance';
       const candidate = {
         id: crypto.randomUUID(),
         propertyId: property.id,
         fieldKey,
         currentValue,
         candidateValue,
-        sourceType: addressField ? 'map_provider' as const : calculatedField ? 'calculated' as const : 'public_api' as const,
+        sourceType: addressField || stationField ? 'map_provider' as const : calculatedField ? 'calculated' as const : 'public_api' as const,
         sourceName: addressField
           ? result.sources?.address || 'Kakao Local Address API'
+          : stationField
+            ? result.nearestStation?.basis || 'Kakao Local 지하철역(SW8)'
           : calculatedField
             ? '개별공시지가 × 공개 토지면적 계산'
             : landProfileField
               ? result.sources?.landProfile || '국토교통부 VWorld NED 토지정보'
               : result.sources?.building || '국토교통부 건축HUB 건축물대장정보',
-        sourceReference: addressField
+        sourceReference: addressField || stationField
           ? result.address?.lotAddress || result.address?.officialAddress
           : calculatedField || landProfileField
             ? result.landProfile?.pnu || result.address?.lotAddress
@@ -277,8 +325,19 @@ export const publicPropertyDiscoveryService = {
         verificationStatus: 'confirmed',
         metadata: {
           landProfile: result.landProfile,
-          explicitFields: ['officialLandPricePerSqm','officialLandPriceYear','landCategory','landUseSituation','landAreaSqm','landAreaPyeong','zoning'],
+          explicitFields: ['officialLandPricePerSqm','officialLandPriceYear','landCategory','landUseSituation','landAreaSqm','landAreaPyeong','zoning','roadCondition'],
         },
+        createdAt: now,
+      });
+    }
+    if (result.nearestStation?.name) {
+      // Kakao map POI + straight-line distance: an observation, never a confirmed fact (walking time not measured).
+      await propertyDataRoomRepository.saveDataSource({
+        id: `nearest-station:${propertyId}`, propertyId, fieldKey: 'nearbyStation', resourceType: 'nearest_station_observation',
+        sourceType: 'map_provider', sourceName: result.nearestStation.basis || 'Kakao Local 지하철역(SW8)',
+        sourceReference: result.address.lotAddress || result.address.officialAddress, collectedAt: now,
+        verificationStatus: 'imported',
+        metadata: { nearestStation: result.nearestStation, explicitFields: ['nearbyStation','stationDistance'], distanceSemantics: 'straight_line_from_parcel_point' },
         createdAt: now,
       });
     }

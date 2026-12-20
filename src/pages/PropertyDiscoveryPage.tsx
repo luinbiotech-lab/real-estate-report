@@ -119,6 +119,7 @@ export default function PropertyDiscoveryPage() {
         void resolveExisting(value);
       }}
       onApply={(value) => setPreview((previous) => ({ ...previous, ...value }))}
+      autoFill={false}
     />
 
     {result?.address && <section className="panel">
