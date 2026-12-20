@@ -698,6 +698,7 @@ try {
       usageEvidence: { state: 'no_public_record', interpretation: '공개 사용량 자료 없음', positiveMonths: 0, monthly: [] },
       operatingBusinessEvidence: { state: 'no_public_record', interpretation: '공개 상가업소 기록 없음', sameAddress: [], nearby: [] },
       kakaoPoiEvidence: { state: 'not_configured', interpretation: '', sameAddress: [], nearby: [] },
+      nearestStation: { name: '방배역 2호선', distanceMeters: 412.4, basis: 'Kakao Local 지하철역(SW8) · 필지 좌표 기준 직선거리' },
       providerStatus: { buildingTitle: { ok: true }, landTrades: { ok: true }, commercialTrades: { ok: true }, vworldLandProfile: { ok: true } },
     };
     await page.route('**/api/property-discovery**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fixture) }));
@@ -705,10 +706,19 @@ try {
       await check(`조회${width}`, '지번 조회 결과 — 유형·요약·탭·건물 선택(Issue #37)', async () => {
         await page.setViewportSize({ width, height: 860 });
         await page.goto(`${BASE_URL}/property/new`, { waitUntil: 'domcontentloaded' });
+        // 2026-12-20: a value the person already typed must survive the automatic fill.
+        await page.getByLabel('구조', { exact: true }).fill('철골조(직접 입력)');
         await page.getByLabel('건물 조회 주소').fill('서울 서초구 동광로1길 49');
-        await page.getByRole('button', { name: '건물 조회' }).click();
+        await page.getByRole('button', { name: '조회하고 자동 입력' }).click();
         const summary = page.getByTestId('discovery-summary');
         await summary.waitFor({ state: 'visible', timeout: 15_000 });
+        const filledText = await page.getByTestId('discovery-autofill').innerText();
+        assert(/항목을 자동으로 채웠습니다/.test(filledText) && filledText.includes('연면적') && filledText.includes('인근역'), `자동 입력 안내 오류: ${filledText.slice(0, 160)}`);
+        const fieldValue = (label) => page.getByLabel(label, { exact: true }).inputValue();
+        assert(await fieldValue('연면적 ㎡') === '160.87', `연면적 자동 입력 실패: ${await fieldValue('연면적 ㎡')}`);
+        assert(await fieldValue('구조') === '철골조(직접 입력)', '이미 입력한 구조 값을 자동 입력이 덮어썼습니다.');
+        assert(await fieldValue('인근역') === '방배역 2호선' && /^412m \(직선\)$/.test(await fieldValue('역 거리')), `인근역 자동 입력 오류: ${await fieldValue('인근역')} / ${await fieldValue('역 거리')}`);
+        assert(!/건폐율|용적률/.test(filledText), '건축물대장 미기재(0) 건폐율·용적률을 자동 입력 값으로 채웠습니다.');
         const text = await summary.innerText();
         assert(text.includes(`유형: ${fixture.propertyType.label}`), `유형 표시 누락: ${text.slice(0, 80)}`);
         assert(text.includes('시세') && text.includes('아닙니다'), '공시지가 기준 토지가액이 시세가 아니라는 안내가 없습니다.');
@@ -773,7 +783,7 @@ try {
         await page.setViewportSize({ width, height: 860 });
         await page.goto(`${BASE_URL}/property/new`, { waitUntil: 'domcontentloaded' });
         await page.getByLabel('건물 조회 주소').fill('서울 종로구 명륜2가 237');
-        await page.getByRole('button', { name: '건물 조회' }).click();
+        await page.getByRole('button', { name: '조회하고 자동 입력' }).click();
         await page.getByTestId('discovery-summary').waitFor({ state: 'visible', timeout: 15_000 });
         await page.getByRole('tab', { name: '단지 비교' }).click();
         const panel = page.getByTestId('residential-complex');

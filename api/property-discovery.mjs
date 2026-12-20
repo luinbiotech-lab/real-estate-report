@@ -113,6 +113,19 @@ async function kakaoPoiEvidence(resolved) {
     nearby:unique.slice(0,50)
   };
 }
+// 2026-12-20 owner request: free public facts must not be typed by hand. Nearest subway station (Kakao SW8, straight-line
+// distance from the parcel point) fills 인근역·역 거리; walking time is not computed here.
+async function nearestStation(resolved) {
+  const key=process.env.KAKAO_REST_API_KEY;
+  if (!key) return null;
+  const params=new URLSearchParams({category_group_code:'SW8',x:String(resolved.longitude),y:String(resolved.latitude),radius:'2000',size:'1',sort:'distance'});
+  const response=await fetchWithTimeout(`${KAKAO_CATEGORY}?${params}`,{headers:{Authorization:`KakaoAK ${key}`}});
+  if(!response.ok) throw new Error(`Kakao 지하철역 조회 실패 (${response.status})`);
+  const doc=(await response.json())?.documents?.[0];
+  if(!doc) return null;
+  const distanceMeters=num(doc.distance);
+  return {name:String(doc.place_name||''),distanceMeters,basis:'Kakao Local 지하철역(SW8) · 필지 좌표 기준 직선거리'};
+}
 async function building(path, resolved, key) {
   const baseParams={
     serviceKey:key,sigunguCd:resolved.sigunguCd,bjdongCd:resolved.bjdongCd,
@@ -503,7 +516,8 @@ export default async function handler(request,response){
   try{
     const address=await kakaoResolve(query);
     if(!address) return sendJson(response,200,{status:'not_found',query,publicDataConfigured:Boolean(process.env.DATA_GO_KR_SERVICE_KEY)},origin);
-    const kakaoEvidence=await kakaoPoiEvidence(address);
+    const [kakaoEvidence,stationResult]=await Promise.all([kakaoPoiEvidence(address),safeProvider('nearestStation',()=>nearestStation(address))]);
+    const station=stationResult.ok ? stationResult.value : null;
     const key=normalizedServiceKey(process.env.DATA_GO_KR_SERVICE_KEY||'');
     const vworldKey=String(process.env.VWORLD_API_KEY||'').trim();
     const vworldResult=vworldKey
@@ -518,6 +532,7 @@ export default async function handler(request,response){
       usageEvidence:{state:'not_configured',interpretation:'공공데이터포털 서비스키 등록 후 조회',positiveMonths:0,monthly:[]},
       operatingBusinessEvidence:{state:'not_configured',interpretation:'공공데이터포털 서비스키 등록 후 조회',sameAddress:[],nearby:[]},
       kakaoPoiEvidence:kakaoEvidence,
+      nearestStation:station,
       sources:{address:'Kakao Local Address API',kakaoPoi:'Kakao Local Category Search',landProfile:'국토교통부 VWorld NED 토지정보'}
     },origin);
 
@@ -569,6 +584,7 @@ export default async function handler(request,response){
       usageEvidence,
       operatingBusinessEvidence:businessEvidence,
       kakaoPoiEvidence:kakaoEvidence,
+      nearestStation:station,
       sources:{
         address:'Kakao Local Address API',
         building:'국토교통부 건축HUB 건축물대장정보',

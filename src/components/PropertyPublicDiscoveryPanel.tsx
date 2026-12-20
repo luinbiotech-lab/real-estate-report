@@ -31,6 +31,10 @@ export default function PropertyPublicDiscoveryPanel({
   // Issue #37: mobile first screen = summary; details live in tabs. Building choice when one lot has several register titles.
   const [tab, setTab] = useState<DiscoveryTab>('summary');
   const [buildingIndex, setBuildingIndex] = useState(0);
+  // 2026-12-20 owner request: after a lookup, free public facts go straight into the empty fields (typed values stay).
+  const [autoFilled, setAutoFilled] = useState<string[] | null>(null);
+  const propertyRef = useRef(property);
+  propertyRef.current = property;
 
   useEffect(() => {
     if (!query && property.address) setQuery(property.address);
@@ -41,13 +45,18 @@ export default function PropertyPublicDiscoveryPanel({
     // Enter bypasses the disabled button; never run overlapping searches or let a late result win.
     if (!value || loading) return;
     const requestId = ++searchRequestRef.current;
-    setLoading(true); setError('');
+    setLoading(true); setError(''); setAutoFilled(null);
     try {
       const next = await publicPropertyDiscoveryService.discover(value);
       if (requestId !== searchRequestRef.current) return;
       setResult(next);
       setTab('summary'); setBuildingIndex(0);
       onResolved(next);
+      if (next.address) {
+        const { patch, filled } = publicPropertyDiscoveryService.fillEmpty(propertyRef.current, next);
+        if (Object.keys(patch).length) onApply(patch);
+        setAutoFilled(filled);
+      } else setAutoFilled(null);
     } catch (reason) {
       if (requestId === searchRequestRef.current) setError(reason instanceof Error ? reason.message : '부동산 공공데이터 조회에 실패했습니다.');
     } finally {
@@ -80,8 +89,8 @@ export default function PropertyPublicDiscoveryPanel({
     <div className="section-heading-row">
       <div>
         <p className="eyebrow">주소 조회</p>
-        <h2>주소 · 지번으로 건물 자동조회</h2>
-        <p>주소를 입력하면 필지/건물을 먼저 식별하고 공적 장부와 최근 실거래를 조회합니다. 조회값은 확인 후 적용됩니다.</p>
+        <h2>주소만 넣으면 공공자료 자동 입력</h2>
+        <p>주소·지번을 넣고 조회하면 건축물대장·토지특성·공시지가·용도지역·인근역을 무료 공공자료에서 받아 빈 칸을 자동으로 채웁니다. 이미 입력한 칸은 바꾸지 않습니다.</p>
       </div>
       <Chip size="small" icon={<VerifiedRounded />} label="출처 추적" />
     </div>
@@ -96,11 +105,16 @@ export default function PropertyPublicDiscoveryPanel({
         style={{ minHeight: 44, border: '1px solid #c8d0da', borderRadius: 8, padding: '0 12px', fontSize: 15 }}
       />
       <Button variant="contained" startIcon={loading ? <CircularProgress size={16} /> : <SearchRounded />} disabled={loading || !query.trim()} onClick={() => void search()}>
-        건물 조회
+        조회하고 자동 입력
       </Button>
     </Box>
 
     {error && <Alert severity="error" sx={{ mt: 1.5 }}>{error}</Alert>}
+    {autoFilled && <Alert severity={autoFilled.length ? 'success' : 'info'} sx={{ mt: 1.5 }} data-testid="discovery-autofill">
+      {autoFilled.length
+        ? `공공자료로 ${autoFilled.length}개 항목을 자동으로 채웠습니다: ${autoFilled.join(', ')}. 이미 입력한 칸은 그대로 두었습니다. 저장 전에 값을 한 번 확인해 주세요.`
+        : '자동으로 채울 빈 칸이 없었습니다. 공공자료와 다른 값은 아래 결과에서 확인하고 필요하면 적용하세요.'}
+    </Alert>}
     {result?.status === 'not_found' && <Alert severity="warning" sx={{ mt: 1.5 }}>주소/지번에 해당하는 위치를 찾지 못했습니다.</Alert>}
     {result?.address && <Box sx={{ mt: 1.5, border: '1px solid #dce2e9', borderRadius: 2, p: 1.5 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>

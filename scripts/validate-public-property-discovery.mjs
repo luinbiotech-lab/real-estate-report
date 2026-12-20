@@ -65,7 +65,9 @@ for (const marker of [
 ]) if (!api.includes(marker)) throw new Error(`Property discovery API marker missing: ${marker}`);
 
 for (const marker of [
-  '주소 · 지번으로 건물 자동조회',
+  '주소만 넣으면 공공자료 자동 입력',
+  '이미 입력한 칸은 바꾸지 않습니다',
+  'fillEmpty(propertyRef.current, next)',
   '현재 매물 여부',
   '실제 사용 / 점유 상태',
   '에너지 사용 흔적 있음',
@@ -112,7 +114,7 @@ if (!form.includes('publicPropertyDiscoveryService.persist')) throw new Error('P
 if (!service.includes('async refreshExisting') || !service.includes('saveVerificationCandidate')) throw new Error('기존 물건 공공자료 비파괴 refresh/verification candidate 연결 누락');
 if (!service.includes("fieldKey === 'name'") || !service.includes('equivalentAddresses.includes(currentAddress)')) throw new Error('공공자료 refresh 검증후보 노이즈 억제 규칙 누락');
 if (!service.includes('const patch: Partial<Property>') || service.includes("buildingName: building?.buildingName || ''")) throw new Error('부분 공공조회가 기존 Property를 빈값/0으로 덮어쓰지 않도록 sparse patch를 유지해야 합니다.');
-if (!service.includes("const calculatedField = fieldKey === 'estimatedOfficialLandValue'") || !service.includes("sourceType: addressField ? 'map_provider' as const : calculatedField ? 'calculated' as const")) throw new Error('공시지가 계산값 provenance는 public_api가 아니라 calculated여야 합니다.');
+if (!service.includes("const calculatedField = fieldKey === 'estimatedOfficialLandValue'") || !service.includes("sourceType: addressField || stationField ? 'map_provider' as const : calculatedField ? 'calculated' as const")) throw new Error('공시지가 계산값 provenance는 public_api가 아니라 calculated여야 합니다.');
 if (!discoveryPage.includes('공공자료 저장') || !discoveryPage.includes('refreshExisting(existing, result)')) throw new Error('기존 물건 공공자료 refresh UI 연결 누락');
 if (!form.includes('location.state')) throw new Error('Discovery → PropertyForm state 전달 연결 누락');
 if (!discoveryPage.includes('주소 · 지번으로 물건 조회') || !discoveryPage.includes('이 주소로 물건 등록') || !discoveryPage.includes('자세히 입력해서 등록')) throw new Error('Address-first discovery workspace contract 누락');
