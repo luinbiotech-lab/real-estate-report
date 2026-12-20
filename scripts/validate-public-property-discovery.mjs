@@ -68,6 +68,7 @@ for (const marker of [
   '주소만 넣으면 공공자료 자동 입력',
   '이미 입력한 칸은 바꾸지 않습니다',
   'fillEmpty(propertyRef.current, next)',
+  'if (autoFill && next.address)',
   '현재 매물 여부',
   '실제 사용 / 점유 상태',
   '에너지 사용 흔적 있음',
@@ -421,3 +422,16 @@ if (!/\|\| landProfile\?\.primaryUseZone\n/.test(service) || /\|\| landProfile\?
 console.log('PASS public property discovery contract');
 console.log('PASS MOLIT dealAmount 만원→KRW normalization regression');
 console.log('PASS residential sale/jeonse/monthly complex comparison (Issue #37 phase 2)');
+
+// 2026-12-20 (PR #127 review): road/station values must carry their own provenance, never the building register's.
+{
+  const svc = readFileSync('src/services/publicPropertyDiscoveryService.ts', 'utf8');
+  const registerFields = svc.match(/const fieldList = \[([\s\S]*?)\];/)?.[1] || '';
+  for (const key of ['roadCondition', 'nearbyStation', 'stationDistance']) {
+    if (registerFields.includes(`'${key}'`)) throw new Error(`${key} must not be listed as a building-register field`);
+  }
+  if (!/explicitFields: \[[^\]]*'roadCondition'\]/.test(svc)) throw new Error('roadCondition must be attributed to the VWorld land profile source');
+  if (!svc.includes("id: `nearest-station:${propertyId}`") || !/nearest-station[\s\S]{0,400}verificationStatus: 'imported'/.test(svc)) throw new Error('nearest station needs its own map_provider source, not confirmed');
+  if (!svc.includes('delete full.parkingSpaces')) throw new Error('auto-fill must not copy 공부상 주차 into the on-site parking field');
+  console.log('PASS auto-fill provenance (road/station sources, 공부상 주차 kept apart)');
+}

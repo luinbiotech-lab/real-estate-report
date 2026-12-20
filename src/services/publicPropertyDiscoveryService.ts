@@ -137,8 +137,7 @@ const fieldList = [
   'address','buildingName','latitude','longitude','landAreaSqm','landAreaPyeong','buildingAreaPyeong',
   'totalFloorAreaSqm','totalFloorAreaPyeong','buildingCoverageRate','floorAreaRatio','structure','mainUse',
   'groundFloors','basementFloors','completionDate','parkingOfficial','parkingSpaces','elevator',
-  'officialLandPricePerSqm','estimatedOfficialLandValue','officialLandPriceYear','landCategory','landUseSituation','zoning',
-  'roadCondition','nearbyStation','stationDistance'
+  'officialLandPricePerSqm','estimatedOfficialLandValue','officialLandPriceYear','landCategory','landUseSituation','zoning'
 ];
 
 export const publicPropertyDiscoveryService = {
@@ -221,6 +220,11 @@ export const publicPropertyDiscoveryService = {
    */
   fillEmpty(property: Property, result: PropertyDiscoveryResult): { patch: Partial<Property>; filled: string[] } {
     const full = this.patchFrom(result);
+    // 공부상 주차(parkingOfficial) is not the on-site count (parkingSpaces); only an explicit '적용' copies it there.
+    delete full.parkingSpaces;
+    // 대지면적 ㎡/평 travel together: never fill one half next to a typed other half.
+    const typed = (value: unknown) => value != null && value !== '' && value !== 0;
+    if (typed(property.landAreaSqm) || typed(property.landAreaPyeong)) { delete full.landAreaSqm; delete full.landAreaPyeong; }
     const patch: Partial<Property> = {};
     const filled: string[] = [];
     const record = property as unknown as Record<string, unknown>;
@@ -321,8 +325,19 @@ export const publicPropertyDiscoveryService = {
         verificationStatus: 'confirmed',
         metadata: {
           landProfile: result.landProfile,
-          explicitFields: ['officialLandPricePerSqm','officialLandPriceYear','landCategory','landUseSituation','landAreaSqm','landAreaPyeong','zoning'],
+          explicitFields: ['officialLandPricePerSqm','officialLandPriceYear','landCategory','landUseSituation','landAreaSqm','landAreaPyeong','zoning','roadCondition'],
         },
+        createdAt: now,
+      });
+    }
+    if (result.nearestStation?.name) {
+      // Kakao map POI + straight-line distance: an observation, never a confirmed fact (walking time not measured).
+      await propertyDataRoomRepository.saveDataSource({
+        id: `nearest-station:${propertyId}`, propertyId, fieldKey: 'nearbyStation', resourceType: 'nearest_station_observation',
+        sourceType: 'map_provider', sourceName: result.nearestStation.basis || 'Kakao Local 지하철역(SW8)',
+        sourceReference: result.address.lotAddress || result.address.officialAddress, collectedAt: now,
+        verificationStatus: 'imported',
+        metadata: { nearestStation: result.nearestStation, explicitFields: ['nearbyStation','stationDistance'], distanceSemantics: 'straight_line_from_parcel_point' },
         createdAt: now,
       });
     }

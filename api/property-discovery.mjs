@@ -527,7 +527,7 @@ export default async function handler(request,response){
     if(!key) return sendJson(response,200,{
       status:'partial',publicDataConfigured:false,vworldConfigured:Boolean(vworldKey),address,building:null,floors:[],
       landProfile,
-      providerStatus:{vworldLandProfile:{ok:vworldResult.ok,error:vworldResult.error}},
+      providerStatus:{vworldLandProfile:{ok:vworldResult.ok,error:vworldResult.error},nearestStation:{ok:stationResult.ok,error:stationResult.error}},
       market:{commercial:[],land:[]},
       usageEvidence:{state:'not_configured',interpretation:'공공데이터포털 서비스키 등록 후 조회',positiveMonths:0,monthly:[]},
       operatingBusinessEvidence:{state:'not_configured',interpretation:'공공데이터포털 서비스키 등록 후 조회',sameAddress:[],nearby:[]},
@@ -554,7 +554,7 @@ export default async function handler(request,response){
       ? businessResult.value
       : {state:'provider_unavailable',interpretation:businessResult.error||'상가업소 공급원 조회 실패',nearby:[],sameAddress:[]};
     const providerStatus=Object.fromEntries([
-      titleResult,floorResult,zoneResult,commercialResult,landResult,electricityResult,gasResult,businessResult,vworldResult
+      titleResult,floorResult,zoneResult,commercialResult,landResult,electricityResult,gasResult,businessResult,vworldResult,stationResult
     ].map(result=>[result.label,{ok:result.ok,error:result.error}]));
     const buildingTitle=titles[0] ? normalizeTitle(titles[0]) : null;
     // Rows of another dong are dropped; rows with a blank dong (or a lookup without a dong) are kept but never counted as same dong.

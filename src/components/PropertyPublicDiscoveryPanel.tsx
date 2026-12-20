@@ -18,10 +18,13 @@ export default function PropertyPublicDiscoveryPanel({
   property,
   onApply,
   onResolved,
+  autoFill = true,
 }: {
   property: Property;
   onApply: (patch: Partial<Property>) => void;
   onResolved: (result: PropertyDiscoveryResult) => void;
+  /** Fill empty fields right after a lookup (property form). The standalone discovery page previews the full result instead. */
+  autoFill?: boolean;
 }) {
   const [query, setQuery] = useState(property.address || '');
   const [result, setResult] = useState<PropertyDiscoveryResult>();
@@ -52,7 +55,7 @@ export default function PropertyPublicDiscoveryPanel({
       setResult(next);
       setTab('summary'); setBuildingIndex(0);
       onResolved(next);
-      if (next.address) {
+      if (autoFill && next.address) {
         const { patch, filled } = publicPropertyDiscoveryService.fillEmpty(propertyRef.current, next);
         if (Object.keys(patch).length) onApply(patch);
         setAutoFilled(filled);
@@ -112,7 +115,7 @@ export default function PropertyPublicDiscoveryPanel({
     {error && <Alert severity="error" sx={{ mt: 1.5 }}>{error}</Alert>}
     {autoFilled && <Alert severity={autoFilled.length ? 'success' : 'info'} sx={{ mt: 1.5 }} data-testid="discovery-autofill">
       {autoFilled.length
-        ? `공공자료로 ${autoFilled.length}개 항목을 자동으로 채웠습니다: ${autoFilled.join(', ')}. 이미 입력한 칸은 그대로 두었습니다. 저장 전에 값을 한 번 확인해 주세요.`
+        ? `공공자료로 ${autoFilled.length}개 항목을 자동으로 채웠습니다: ${autoFilled.join(', ')}. 이미 입력한 칸은 그대로 두었습니다(숫자 칸의 0은 빈 칸으로 봅니다). 저장 전에 값을 한 번 확인해 주세요.`
         : '자동으로 채울 빈 칸이 없었습니다. 공공자료와 다른 값은 아래 결과에서 확인하고 필요하면 적용하세요.'}
     </Alert>}
     {result?.status === 'not_found' && <Alert severity="warning" sx={{ mt: 1.5 }}>주소/지번에 해당하는 위치를 찾지 못했습니다.</Alert>}
