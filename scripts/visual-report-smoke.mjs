@@ -94,7 +94,8 @@ try {
 
   await page.goto(`${BASE_URL}/document/proposal/daon-bangbae-815-11`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.d1-sheet', { timeout: 30_000 });
-  await waitForQaImages(page, '.d1-sheet', 2);
+  // 2026-12-04 (#83, 루인 option A): the 1P prints no map, so only the exterior photo is expected here.
+  await waitForQaImages(page, '.d1-sheet', 1);
   const onePage = await page.evaluate(() => {
     const sheet = document.querySelector('.d1-sheet');
     if (!(sheet instanceof HTMLElement)) throw new Error('1P sheet missing');
@@ -131,14 +132,17 @@ try {
   assert(onePage.templateVersion === 'daon-1p-v2', `1P template version mismatch: ${onePage.templateVersion}`);
   assert(onePage.facts.length > 0 && onePage.facts.length <= 12, `1P visible facts expected 1..12 after empty-value omission, got ${onePage.facts.length}`);
   assert(!onePage.facts.some((value) => value.includes('확인 필요')), '1P empty-value placeholder should be omitted');
-  assert(onePage.facts.some((value) => value.includes('공부상 주차')), '1P 공부상 주차 fact missing');
+  // #110 (12/12): the canonical seed records no official parking count, and an untouched 0 is "not entered";
+  // the 1P must omit the fact rather than print a fabricated '0대 (입력값)'.
+  assert(!onePage.facts.some((value) => value.includes('0대 (입력값)')), '1P prints an unentered parking 0 as a value');
   assert(onePage.facts.some((value) => value.includes('현장 주차')), '1P 현장 주차 fact missing');
   assert(!onePage.text.includes('용적률 참고 계산'), '1P deprecated FAR calculated fact is visible');
   assert(onePage.titleText === '전속매각 | 방배동 815-11 코너빌딩', `1P header title mismatch: ${onePage.titleText}`);
   assert(onePage.titleTextOverflow !== 'ellipsis', '1P header title uses ellipsis');
   assert(onePage.titleWithinContainer, '1P header title is clipped outside its header cell');
   assert(onePage.logos.length > 0 && onePage.logos.every(Boolean), '1P brand logo image missing or failed to load');
-  assert(onePage.images.length >= 2 && onePage.images.every((image) => image.width > 0 && image.height > 0), '1P QA fixture images failed to render');
+  assert(onePage.images.length >= 1 && onePage.images.every((image) => image.width > 0 && image.height > 0), '1P QA fixture images failed to render');
+  assert(!onePage.images.some((image) => image.src.includes('map')), '1P must not print the map image (NAVER logo/copyright crop, DAON-058)');
   assert(onePage.images.every((image) => image.src.startsWith('/__qa__/')), '1P unexpected production media dependency in rendered QA');
   assert(onePage.scrollHeight <= onePage.clientHeight + 2, `1P vertical overflow: ${onePage.scrollHeight}/${onePage.clientHeight}`);
   assert(onePage.scrollWidth <= onePage.clientWidth + 2, `1P horizontal overflow: ${onePage.scrollWidth}/${onePage.clientWidth}`);
