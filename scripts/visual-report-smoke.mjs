@@ -134,7 +134,8 @@ try {
   assert(!onePage.facts.some((value) => value.includes('확인 필요')), '1P empty-value placeholder should be omitted');
   // #110 (12/12): the canonical seed records no official parking count, and an untouched 0 is "not entered";
   // the 1P must omit the fact rather than print a fabricated '0대 (입력값)'.
-  assert(!onePage.facts.some((value) => value.includes('0대 (입력값)')), '1P prints an unentered parking 0 as a value');
+  assert(!onePage.facts.some((value) => value.includes('공부상 주차')), '1P prints 공부상 주차 although the seed records none');
+  assert(!onePage.facts.some((value) => /(^|[^0-9])0대 \(입력값\)/.test(value)), '1P prints an unentered parking 0 as a value');
   assert(onePage.facts.some((value) => value.includes('현장 주차')), '1P 현장 주차 fact missing');
   assert(!onePage.text.includes('용적률 참고 계산'), '1P deprecated FAR calculated fact is visible');
   assert(onePage.titleText === '전속매각 | 방배동 815-11 코너빌딩', `1P header title mismatch: ${onePage.titleText}`);
