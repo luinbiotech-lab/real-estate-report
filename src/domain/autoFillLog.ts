@@ -25,7 +25,7 @@ const same = (key: string, a: unknown, b: unknown) => {
 
 /**
  * Record the values the public-data panel put into the form. A value the form already held (e.g. the name a person
- * typed, which '적용' re-sends) is not a machine value and is skipped unless that field was machine-filled before.
+ * typed, which '적용' re-sends) never overwrites the log, so a person's edit is not erased (conservative definition).
  */
 export function recordAutoFill(property: Property, patch: Partial<Property>, now: string): Property {
   const record = property as unknown as Record<string, unknown>;
@@ -33,7 +33,7 @@ export function recordAutoFill(property: Property, patch: Partial<Property>, now
   const values: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(patch)) {
     if (!LOGGED.has(key) || !isMeaningful(value) || typeof value === 'object') continue;
-    if (same(key, record[key], value) && !(previous && key in previous.values)) continue;
+    if (same(key, record[key], value)) continue;
     values[key] = value;
   }
   const next = { ...property, ...patch };
