@@ -9,7 +9,7 @@ const ARTIFACT_DIR = 'artifacts/agent-qa';
 await mkdir(ARTIFACT_DIR, { recursive: true });
 const browser = await chromium.launch({ headless: true });
 try {
-  for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['small-phone', { width: 320, height: 640 }]]) {
+  for (const [device, viewport] of [['phone', { width: 390, height: 844 }], ['small-phone', { width: 320, height: 640 }], ['tablet', { width: 768, height: 1024 }]]) {
     const page = await browser.newPage({ viewport });
     await page.goto(`${BASE_URL}/`, { waitUntil: 'domcontentloaded' });
     await waitForSeed(page);
@@ -17,6 +17,14 @@ try {
     const editor = page.locator('.lease-rows-editor');
     await editor.waitFor({ timeout: 30_000 });
     await page.locator('.bottom-tabs').waitFor({ timeout: 30_000 });
+
+    // 2026-12-22: at 701-900px the button was lifted onto the page title. The title must be readable at the top.
+    const titleHit = await page.evaluate(() => {
+      const h = document.querySelector('.page-header h1'); if (!h) return { ok: false, why: '제목 없음' };
+      const r = h.getBoundingClientRect(); const top = document.elementFromPoint(r.left + Math.min(r.width, 60) / 2, r.top + r.height / 2);
+      return { ok: h.contains(top), why: `제목 ${Math.round(r.top)}~${Math.round(r.bottom)} 위에 ${top && top.tagName}.${top && top.className}` };
+    });
+    if (!titleHit.ok) throw new Error(`${device}: 페이지 제목이 가려짐 ${titleHit.why}`);
 
     // The point actually tapped must belong to the save button, at the top, middle and bottom of the page scroll.
     for (const ratio of [0, 0.5, 1]) {

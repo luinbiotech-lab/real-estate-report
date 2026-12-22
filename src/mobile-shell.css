@@ -151,7 +151,9 @@ div.portfolio-load-state{background:#fff;border:1px solid #d5dfe9;border-radius:
   .app-shell main{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
   .property-report-bar{bottom:calc(56px + env(safe-area-inset-bottom));padding-bottom:10px}
   /* 2026-12-19: the fixed 저장하기 button sat under the bottom tabs (same z-index, tabs later in the DOM) and could not be tapped. */
-  .app-shell:has(.bottom-tabs) .form-save-button{bottom:calc(68px + env(safe-area-inset-bottom))}
+  /* 2026-12-22: at 701-900px the button was not fixed (the fixed rule is <=700px), so bottom:68px lifted it 68px
+     onto the page title. Tablets also show the bottom tabs, so pin the button above them at every width up to 900px. */
+  .app-shell:has(.bottom-tabs) .form-save-button{position:fixed;left:12px;right:12px;z-index:1100;min-height:48px;box-shadow:var(--brand-shadow-raised);bottom:calc(68px + env(safe-area-inset-bottom))}
   .app-shell:has(.bottom-tabs):has(.form-save-button)>main{padding-bottom:calc(144px + env(safe-area-inset-bottom))}
   .data-room-page{padding-bottom:140px}
 }
