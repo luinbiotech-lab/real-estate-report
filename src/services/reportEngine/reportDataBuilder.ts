@@ -174,10 +174,15 @@ export function buildProfessionalReportViewModel(property: Property, inputBundle
         sourceIds,
       };
     });
+  // 12/22: a new property starts every area at 0, so 0 means "not entered" and must not print as '건축면적 0평'.
+  const area = (fieldKey: 'totalFloorAreaSqm' | 'totalFloorAreaPyeong' | 'buildingAreaPyeong', unit: '평' | '㎡') => {
+    const raw = property[fieldKey] as number | undefined;
+    return numericReportValue(typeof raw === 'number' && raw > 0 ? raw : undefined, context(fieldKey, { formatter: ((value: number) => formatNullableArea(value, unit)) as (value: never) => string }));
+  };
   const building = {
-    totalFloorAreaSqm: number('totalFloorAreaSqm', (value) => formatNullableArea(value, '㎡')),
-    totalFloorAreaPyeong: number('totalFloorAreaPyeong', (value) => formatNullableArea(value, '평')),
-    buildingAreaPyeong: number('buildingAreaPyeong', (value) => formatNullableArea(value, '평')),
+    totalFloorAreaSqm: area('totalFloorAreaSqm', '㎡'),
+    totalFloorAreaPyeong: area('totalFloorAreaPyeong', '평'),
+    buildingAreaPyeong: area('buildingAreaPyeong', '평'),
     mainUse: text('mainUse'), structure: text('structure'), basementFloors: number('basementFloors', (value) => formatNullableNumber(value, '층')),
     groundFloors: number('groundFloors', (value) => formatNullableNumber(value, '층')), completionDate: text('completionDate'),
     buildingCoverageRate: number('buildingCoverageRate', (value) => formatNullableNumber(value, '%')),
