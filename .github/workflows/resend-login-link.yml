@@ -1,0 +1,26 @@
+# 1회성: 김은미 대표 계정 로그인 링크(비밀번호 설정 메일) 재발송. 2026-12-22 루치오 지시. 기존 Secret 사용, 새 권한 없음.
+name: resend-login-link
+on:
+  push:
+    branches: [claude/daon-pilot-acceptance]
+    paths: [scripts/resend-login-link.mjs]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          npm install --no-save --ignore-scripts playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: 재발송
+        env:
+          DAON_PRODUCTION_BASE_URL: https://real-estate-report-lime.vercel.app
+          DAON_PRODUCTION_OWNER_EMAIL: ${{ secrets.DAON_PRODUCTION_OWNER_EMAIL }}
+          DAON_PRODUCTION_OWNER_PASSWORD: ${{ secrets.DAON_PRODUCTION_OWNER_PASSWORD }}
+        run: node scripts/resend-login-link.mjs
