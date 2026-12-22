@@ -57,6 +57,8 @@ export interface Property {
   recordClass?: PropertyRecordClass;
   /** Who/what set recordClass (e.g. 'local-bootstrap', 'owner'), for audit. */
   recordClassSource?: string;
+  /** Values the public-data panel put into the form (auto-fill or '적용'), kept so a later count can tell which saved values a person changed. Never shown in reports. */
+  autoFillLog?: AutoFillLog;
   createdAt: string; updatedAt: string;
 }
 
@@ -117,3 +119,11 @@ export const emptyProperty: Property = {
   companyName: '', mainImage: '', additionalImages: [], mapImage: '', locationAnalysisImage: '', briefingItems: [], briefingUpdatedAt: '',
   createdAt: '', updatedAt: '',
 };
+
+export interface AutoFillLog {
+  source: 'public_discovery';
+  /** Last machine-supplied value per Property field. */
+  values: Record<string, unknown>;
+  firstAt: string;
+  lastAt: string;
+}
