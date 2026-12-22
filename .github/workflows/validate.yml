@@ -352,8 +352,9 @@ jobs:
       - name: Rendered migration readiness dry run QA
         run: node scripts/visual-migration-readiness-smoke.mjs
 
-      - name: Rendered report smoke QA (design advisory)
-        continue-on-error: true
+      # DAON-019 (12/21): this step was continue-on-error and had been failing unseen on stale fixture expectations.
+      # It now gates the job like every other rendered QA step.
+      - name: Rendered report smoke QA
         run: node scripts/visual-report-smoke.mjs
 
       - name: Upload QA screenshots

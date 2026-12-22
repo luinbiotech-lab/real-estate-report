@@ -44,6 +44,15 @@ if (!operationPreview.includes('geometryMutated: false') || !operationPreview.in
 if (!geometryEngine.includes("mode: 'preview_only'") || !geometryEngine.includes('wallUnionMiter: false') || !geometryEngine.includes('openingBoolean: false') || !geometryEngine.includes('slabCoreBoolean: false') || !geometryEngine.includes('productionExport: false')) throw new Error('Geometry engine provider boundary must default to preview-only/non-mutating capabilities.');
 if (!geometryEngine.includes('assertMutationEngineConfigured') || !geometryEngine.includes('mutationApplied: false')) throw new Error('Geometry mutation engine guard is missing.');
 if (!remoteInspection.includes("REMOTE_INSPECTION_VERSION = 'daon-remote-inspection-v1'") || !remoteInspection.includes('buildRemoteInspectionHtml') || !remoteInspection.includes('productionReady: false')) throw new Error('Multi-floor remote inspection package/html is incomplete.');
+// DAON-020 (12/21): the shared HTML viewer writes floor labels, operation types and blocker text with innerHTML.
+// Every interpolated value must go through the in-page H() escaper, and a raw value concatenation must fail here.
+{
+  const script = remoteInspection.slice(remoteInspection.indexOf('<script>'));
+  if (!script.includes('function H(v)')) throw new Error('Remote inspection viewer must define the H() HTML escaper.');
+  for (const raw of ["'+f.floorLabel+'", "'+s.type+'", "'+s.status+'", "'<li>'+v+'</li>'", "'+(s.floorLabel||'BUILDING')+'"]) {
+    if (script.includes(raw)) throw new Error(`Remote inspection viewer inserts an unescaped value into innerHTML: ${raw}`);
+  }
+}
 if (!remoteInspection.includes('operationPlan') || !remoteInspection.includes('Geometry Operation Plan') || !remoteInspection.includes('operationEligibleCount')) throw new Error('Remote inspection must expose geometry operation plan/readiness.');
 if (!twinPackage.includes('wallGeometryMergeEligible') || !twinPackage.includes('openingBooleanEligible') || !twinPackage.includes('slabCoreAligned')) throw new Error('Twin handoff readiness is missing merge/boolean/slab-core eligibility signals.');
 if (!twinPackage.includes('wallMergeEligibility') || !twinPackage.includes('openingBooleanEligibility') || !twinPackage.includes('slabCoreAlignment') || !twinPackage.includes('productionMeshReady: false')) throw new Error('Twin handoff geometry eligibility payload is incomplete.');
