@@ -88,7 +88,8 @@ try {
     await step(`${dev}-5s`, '저장하기 버튼 안 가림(새 물건 화면)', async () => {
       await go('/property/new'); await page.waitForTimeout(2500);
       const out = [];
-      for (const ratio of [0, 0.5, 1]) {
+      // 휴대폰은 저장 버튼이 화면 아래 고정이라 어느 스크롤에서도 눌려야 함. PC는 머리줄 버튼이라 맨 위에서만 확인.
+      for (const ratio of dev === 'phone' ? [0, 0.5, 1] : [0]) {
         await page.evaluate((r) => window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * r), ratio);
         const hit = await page.evaluate(() => {
           const b = [...document.querySelectorAll('button')].find((x) => x.classList.contains('form-save-button') || x.textContent?.trim() === '저장하기');
