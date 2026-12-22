@@ -12,7 +12,7 @@ export interface DiscoveredBuilding {
   landAreaSqm?: number; landAreaPyeong?: number; buildingAreaSqm?: number; buildingAreaPyeong?: number;
   totalFloorAreaSqm?: number; totalFloorAreaPyeong?: number; buildingCoverageRate?: number; floorAreaRatio?: number;
   structure: string; mainUse: string; groundFloors: number; basementFloors: number;
-  householdCount?: number; familyCount?: number; heightM?: number; elevatorCount?: number; parkingOfficial?: number;
+  householdCount?: number; familyCount?: number; heightM?: number; elevatorCount?: number | null; parkingOfficial?: number | null;
   completionDate: string; rawPk: string;
   registerKind?: string; detailUse?: string; dongName?: string;
   /** Register fields recorded as 0/blank — shown as 미기재, never as a measured 0. */
