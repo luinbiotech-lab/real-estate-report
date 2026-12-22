@@ -84,6 +84,35 @@ try {
       const files = await page.locator('input[type=file]').count();
       await shot('5-edit'); if (inputs < 5) throw new Error(`입력칸 ${inputs}개`); return `입력칸 ${inputs}, 파일칸 ${files}`;
     });
+    // 12/22: #126 저장 버튼 가림 수정·#127 공공자료 자동 입력이 운영에서 실제로 되는지. 새 물건 화면만 쓰고 저장은 누르지 않음.
+    await step(`${dev}-5s`, '저장하기 버튼 안 가림(새 물건 화면)', async () => {
+      await go('/property/new'); await page.waitForTimeout(2500);
+      const out = [];
+      for (const ratio of [0, 0.5, 1]) {
+        await page.evaluate((r) => window.scrollTo(0, (document.documentElement.scrollHeight - window.innerHeight) * r), ratio);
+        const hit = await page.evaluate(() => {
+          const b = [...document.querySelectorAll('button')].find((x) => x.classList.contains('form-save-button') || x.textContent?.trim() === '저장하기');
+          if (!b) return { ok: false, why: '저장 버튼 없음' };
+          const r = b.getBoundingClientRect(); const tabs = document.querySelector('.bottom-tabs'); const t = tabs?.getBoundingClientRect();
+          const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return { ok: b.contains(top) && (!t || t.height === 0 || r.bottom <= t.top), why: `버튼 ${Math.round(r.top)}~${Math.round(r.bottom)} 메뉴 ${t ? Math.round(t.top) : '-'}` };
+        });
+        if (!hit.ok) throw new Error(`스크롤 ${ratio}: ${hit.why}`);
+        out.push(hit.why);
+      }
+      return out.join(' | ');
+    });
+    await step(`${dev}-5a`, '공공자료 자동 입력(저장 안 함)', async () => {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.getByLabel('건물 조회 주소').fill('서울 종로구 난계로 233');
+      await page.getByRole('button', { name: '조회하고 자동 입력' }).click();
+      const note = page.getByTestId('discovery-autofill');
+      await note.waitFor({ timeout: 40000 });
+      const text = (await note.textContent()) || '';
+      await shot('5a-autofill');
+      if (!/연면적/.test(text)) throw new Error(`자동 입력 안내에 연면적 없음: ${text.slice(0, 120)}`);
+      return text.replace(/\s+/g, ' ').slice(0, 160);
+    });
     await step(`${dev}-6`, '사진 올리는 곳(자료실)', async () => {
       await go(`/property/${PROPERTY}`); await page.waitForTimeout(2000);
       const files = await page.locator('input[type=file]').count();
