@@ -73,6 +73,14 @@ try {
       const t = await text(page); await shot('3-dataroom');
       if (/찾을 수 없|없는 물건/.test(t)) throw new Error('물건 없음'); return t.slice(0, 60).replace(/\s+/g, ' ');
     });
+    // 2026-12-22 #132: '확인할 것'에 보고서 필수 빈칸 줄(있으면). 읽기만 한다.
+    await step(`${dev}-3c`, '확인할 것(보고서 필수 빈칸)', async () => {
+      const box = page.locator('.property-hub-checks');
+      if (!(await box.count())) return '확인할 것 없음(빈칸 0)';
+      const t = (await box.first().innerText()).replace(/\s+/g, ' ');
+      if (/undefined|NaN/.test(t)) throw new Error(`표시 오류: ${t.slice(0, 120)}`);
+      return t.slice(0, 120);
+    });
     await step(`${dev}-4`, '지도 표시', async () => {
       const kakao = await page.evaluate(() => Boolean(window.kakao?.maps));
       const tiles = await page.locator('img[src*="daumcdn"], img[src*="map.kakao"], img[src*="pstatic"], canvas').count();
