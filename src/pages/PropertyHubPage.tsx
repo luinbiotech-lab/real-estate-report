@@ -7,6 +7,7 @@ import type { DataRoomBundle } from '../domain/propertyDataRoom/types';
 import { propertyDataRoomService } from '../services/propertyDataRoomService';
 import { scopeDataRoomBundle } from '../services/propertyReadinessService';
 import { formatUnitPricePerPyeong, hubFactRows, selectHubHeroMedia, summarizeComparables } from '../domain/propertyDetail/propertyDetailModel';
+import { onePageBlankFields, requiredBlankFields } from '../domain/professionalReport/reportBlankFields';
 import { propertyRepository } from '../repositories/propertyRepository';
 import type { Property } from '../types';
 
@@ -59,6 +60,7 @@ export default function PropertyHubPage({ section = 'summary' }: { section?: 'su
   if (!property) return <div className="property-hub"><Alert severity="error" action={<Button color="inherit" size="small" onClick={() => navigate('/properties')}>물건 목록</Button>}>{error || '물건을 찾을 수 없습니다.'}</Alert></div>;
 
   const factRows = hubFactRows(property);
+  const reportRequiredBlanks = requiredBlankFields(onePageBlankFields(property));
   const missingFacts = factRows.filter((row) => row.missing).length;
   // The title band already shows 매매가·대지·연면적·용도지역 (benchmark redesign 2026-11-12), so the card leads with the rest.
   const keyFacts = new Set(factRows.filter((row) => !MASTHEAD_FACTS.has(row.label)).map((row) => row.label));
@@ -66,6 +68,8 @@ export default function PropertyHubPage({ section = 'summary' }: { section?: 'su
   // Only what still needs a person: blanks, documents, pending verification, floor data. Counts live on the 자료 tab.
   const checks = [
     missingFacts > 0 && { label: `미입력 ${missingFacts}개 항목`, detail: '물건 정보에서 입력하기', action: () => navigate(`/property/${property.id}/edit`) },
+    // 2026-12-22 (G1-b rehearsal): the 1P 필수 빈칸, e.g. 핵심 투자포인트, surfaced only in the pre-print popup. Show them here first.
+    reportRequiredBlanks.length > 0 && { label: `보고서 필수 빈칸 ${reportRequiredBlanks.length}개`, detail: `${reportRequiredBlanks.map((field) => field.label).join(' · ')} · 입력하기`, action: () => navigate(`/property/${property.id}/edit`) },
     !summary?.reportReady && { label: '문서 준비도', detail: documentReadiness, action: () => navigate(`/property/${id}?tab=documents`) },
     (summary?.verificationPending ?? 0) > 0 && { label: `검증 대기 ${summary?.verificationPending}건`, detail: '자료 검증에서 승인·반려', action: () => navigate(`/property/${id}?tab=verification`) },
     !floors.length && { label: '층별 데이터 미연결', detail: '도면·층별에서 연결', action: () => navigate(`/property/${id}?tab=spatial`) },
