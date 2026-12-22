@@ -292,8 +292,8 @@ export default function PropertyPublicDiscoveryPanel({
             ['건폐율', registerValue(building, 'buildingCoverageRate', '%')],
             ['용적률', registerValue(building, 'floorAreaRatio', '%')],
             ['사용승인일', building.completionDate || '-'],
-            ['주차', building.parkingOfficial != null ? building.parkingOfficial + '대' : '-'],
-            ['승강기', building.elevatorCount != null ? building.elevatorCount + '대' : '-'],
+            ['주차', registerValue(building, 'parkingOfficial', '대')],
+            ['승강기', registerValue(building, 'elevatorCount', '대')],
             ['층별개요', (result.floors?.length || 0) + '건'],
           ].map(([label, value]) => <div key={label} style={{ background: '#f7f9fb', borderRadius: 8, padding: 10 }}>
             <small style={{ color: '#667085' }}>{label}</small><div style={{ marginTop: 3, fontWeight: 700 }}>{value}</div>
