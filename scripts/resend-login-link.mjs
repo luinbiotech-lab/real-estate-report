@@ -20,7 +20,10 @@ try {
   await page.getByRole('button', { name: '로그인', exact: true }).click();
   await page.waitForFunction(() => !document.body?.innerText.includes('운영자 로그인'), undefined, { timeout: 30000 });
   await page.goto(new URL('/access', base).href, { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(4000);
+  await page.waitForTimeout(3000);
+  const refresh = page.getByRole('button', { name: /목록 새로고침/ });
+  if (await refresh.count()) await refresh.first().click().catch(() => {});
+  await page.waitForFunction((src) => new RegExp(src, 'i').test(document.body.innerText), 'k[\\w.+-]*@gmail\\.com', { timeout: 20000 }).catch(() => {});
   const emails = [...new Set(((await page.locator('body').innerText()).match(/[\w.+-]+@[\w.-]+\.\w+/g) || []))];
   const targets = emails.filter((e) => TARGET.test(e));
   if (targets.length !== 1) throw new Error(`대상 계정이 1개가 아님: ${targets.map(mask).join(', ') || '없음'} / 전체 ${emails.map(mask).join(', ')}`);
