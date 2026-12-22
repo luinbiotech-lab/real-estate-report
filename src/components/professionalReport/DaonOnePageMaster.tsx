@@ -26,7 +26,7 @@ import { equalColumns } from '../../domain/professionalReport/reportLayoutFill';
 // Area as stored: both units when both exist; otherwise only the unit that exists (no "- (36평)" placeholder — owner
 // iPhone PDF 2026-11-07).
 // 2026-12-22 (G1-b rehearsal): thousands separator like the price band and the 7P (1,388.08평, not 1388.08평). Digits unchanged.
-const areaNum = (v: number) => v.toLocaleString('ko-KR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const areaNum = (v: number) => v.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/\.00$/, '');
 const areaPair = (sqm: number, py: number) => sqm && py ? `${areaNum(sqm)}㎡ (${areaNum(py)}평)` : sqm ? `${areaNum(sqm)}㎡` : py ? `${areaNum(py)}평` : '';
 const first = (value: string, fallback: string) => lines(value)[0] || fallback;
 const hasNumber = (value: number | undefined) => typeof value === 'number' && Number.isFinite(value);
