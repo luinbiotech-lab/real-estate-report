@@ -25,7 +25,8 @@ import { equalColumns } from '../../domain/professionalReport/reportLayoutFill';
 // Fixed grid cells keep their slot (layout of the approved MASTER is unchanged) and list-like entries are omitted.
 // Area as stored: both units when both exist; otherwise only the unit that exists (no "- (36평)" placeholder — owner
 // iPhone PDF 2026-11-07).
-const areaNum = (v: number) => v.toFixed(2).replace(/\.00$/, '');
+// 2026-12-22 (G1-b rehearsal): thousands separator like the price band and the 7P (1,388.08평, not 1388.08평). Digits unchanged.
+const areaNum = (v: number) => v.toLocaleString('ko-KR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const areaPair = (sqm: number, py: number) => sqm && py ? `${areaNum(sqm)}㎡ (${areaNum(py)}평)` : sqm ? `${areaNum(sqm)}㎡` : py ? `${areaNum(py)}평` : '';
 const first = (value: string, fallback: string) => lines(value)[0] || fallback;
 const hasNumber = (value: number | undefined) => typeof value === 'number' && Number.isFinite(value);
@@ -118,7 +119,7 @@ export function DaonOnePageMaster({ property: p, priceEstimate = null }: { prope
   const factValues: Array<[string, string]> = [
     ['주소', p.address || ''], ['주용도', p.mainUse || ''], ['토지면적', areaPair(p.landAreaSqm, p.landAreaPyeong)], ['용도지역', p.zoning || ''],
     ['지목', p.landCategory || ''], ['사용승인일', p.completionDate || ''], ['연면적', areaPair(p.totalFloorAreaSqm, p.totalFloorAreaPyeong)],
-    ['건축면적', p.buildingAreaPyeong ? `${p.buildingAreaPyeong.toFixed(2)}평` : ''], ['규모', floorText(p)], ['공부상 주차', officialParking],
+    ['건축면적', p.buildingAreaPyeong ? `${areaNum(p.buildingAreaPyeong)}평` : ''], ['규모', floorText(p)], ['공부상 주차', officialParking],
     ['현장 주차', fieldParking], ['현재 이용·명도', occupancySummary],
   ];
   const presentFactLabels = factValues.filter(([, value]) => value && value.trim()).map(([label]) => label);
@@ -162,7 +163,7 @@ export function DaonOnePageMaster({ property: p, priceEstimate = null }: { prope
             <Fact icon={<DescriptionOutlined />} label="지목" value={p.landCategory || ''} wide={wideFact === '지목'} />
             <Fact icon={<CalendarMonthOutlined />} label="사용승인일" value={p.completionDate || ''} wide={wideFact === '사용승인일'} />
             <Fact icon={<StraightenOutlined />} label="연면적" value={areaPair(p.totalFloorAreaSqm, p.totalFloorAreaPyeong)} wide={wideFact === '연면적'} />
-            <Fact icon={<ApartmentOutlined />} label="건축면적" value={p.buildingAreaPyeong ? `${p.buildingAreaPyeong.toFixed(2)}평` : ''} wide={wideFact === '건축면적'} />
+            <Fact icon={<ApartmentOutlined />} label="건축면적" value={p.buildingAreaPyeong ? `${areaNum(p.buildingAreaPyeong)}평` : ''} wide={wideFact === '건축면적'} />
             <Fact icon={<ApartmentOutlined />} label="규모" value={floorText(p)} wide={wideFact === '규모'} />
             <Fact icon={<LocalParkingOutlined />} label="공부상 주차" value={officialParking} wide={wideFact === '공부상 주차'} />
             <Fact icon={<LocalParkingOutlined />} label="현장 주차" value={fieldParking} wide={wideFact === '현장 주차'} />
