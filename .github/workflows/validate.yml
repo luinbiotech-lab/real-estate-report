@@ -346,6 +346,9 @@ jobs:
       - name: Rendered phone property form QA (save button not covered, lease roll reaches the report)
         run: node scripts/visual-property-form-phone-smoke.mjs
 
+      - name: Rendered property hub report-blank check QA (필수 빈칸 shown before print)
+        run: node scripts/visual-hub-report-blanks-smoke.mjs
+
       - name: Rendered local backup center QA
         run: node scripts/visual-backup-smoke.mjs
 
