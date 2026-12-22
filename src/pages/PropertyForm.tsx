@@ -13,6 +13,7 @@ import { BRIEFING_CATEGORIES } from '../services/briefingService';
 import { streetViewProvenanceService } from '../services/streetViewProvenanceService';
 import { publicPropertyDiscoveryService, type PropertyDiscoveryResult } from '../services/publicPropertyDiscoveryService';
 import { marketPresenceService } from '../services/marketPresenceService';
+import { recordAutoFill } from '../domain/autoFillLog';
 import { buildPropertyToSave, parseNonNegativeNumberInput, type EditFormLoadState } from '../domain/propertyDetail/propertyDetailModel';
 import { emptyProperty, type BriefingItem, type BrandMapSettings, type Property, type Settings, type StreetViewVerification } from '../types';
 
@@ -58,7 +59,7 @@ export default function PropertyForm({ settings }: { settings: Settings }) {
     const state = location.state as { discoveryResult?: PropertyDiscoveryResult; discoveryPatch?: Partial<Property> } | null;
     if (state?.discoveryResult) {
       setDiscoveryResult(state.discoveryResult);
-      setProperty((previous) => ({ ...previous, ...(state.discoveryPatch ?? publicPropertyDiscoveryService.patchFrom(state.discoveryResult!)) }));
+      setProperty((previous) => recordAutoFill(previous, state.discoveryPatch ?? publicPropertyDiscoveryService.patchFrom(state.discoveryResult!), new Date().toISOString()));
     }
   }, [id, location.state]);
   const change = (key: keyof Property, value: ChangeValue) => setProperty((previous) => { const next = { ...previous, [key]: value }; if (key === 'brokerAchievablePrice' || key === 'brokerAchievablePriceRationale') next.brokerAchievablePriceConfirmedAt = new Date().toISOString(); if (key === 'landAreaPyeong') next.landAreaSqm = Math.round(Number(value) * 3.3058 * 100) / 100; if (key === 'landAreaSqm') next.landAreaPyeong = Math.round(Number(value) / 3.3058 * 100) / 100; if (key === 'totalFloorAreaPyeong') next.totalFloorAreaSqm = Math.round(Number(value) * 3.3058 * 100) / 100; if (key === 'totalFloorAreaSqm') next.totalFloorAreaPyeong = Math.round(Number(value) / 3.3058 * 100) / 100; return next; });
@@ -97,7 +98,7 @@ export default function PropertyForm({ settings }: { settings: Settings }) {
     <PropertyPublicDiscoveryPanel
       property={property}
       onResolved={setDiscoveryResult}
-      onApply={(patch) => setProperty((previous) => ({ ...previous, ...patch }))}
+      onApply={(patch) => setProperty((previous) => recordAutoFill(previous, patch, new Date().toISOString()))}
     />
     {Object.entries(sections).map(([title, fields]) => <section className="form-section" key={title}><h2>{title}</h2><div className="field-grid">{fields.map((field) => field.key === 'tradeType' ? <TextField select key={field.key} label={field.label} value={property.tradeType} onChange={(event) => change(field.key, event.target.value)}>{['매매', '전세', '월세'].map((value) => <MenuItem key={value} value={value}>{value}</MenuItem>)}</TextField> : field.key === 'reportPurpose' ? <TextField select key={field.key} label={field.label} value={property.reportPurpose || 'exclusive_sale'} onChange={(event) => change(field.key, event.target.value)}><MenuItem value="exclusive_sale">전속매각 보고서</MenuItem><MenuItem value="analysis">분석 보고서 (매물 아님)</MenuItem></TextField> : <TextField key={field.key} label={field.label} type={field.type || 'text'} value={String(property[field.key] ?? '')} InputLabelProps={field.type === 'date' ? { shrink: true } : undefined} onChange={(event) => { if (field.type !== 'number') { change(field.key, event.target.value); return; } const parsed = parseNonNegativeNumberInput(event.target.value); if (parsed !== undefined) change(field.key, parsed); }} inputProps={field.type === 'number' ? { min: 0 } : undefined} />)}</div>{title === '거래정보' && <FormControlLabel control={<Checkbox checked={property.negotiable} onChange={(event) => change('negotiable', event.target.checked)} />} label="가격 협의 가능" />}</section>)}
     <LeaseRowsEditor rows={property.leaseRows ?? []} salePrice={property.salePrice} onChange={(rows) => setProperty((previous) => ({ ...previous, leaseRows: rows }))} />
