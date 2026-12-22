@@ -435,3 +435,17 @@ console.log('PASS residential sale/jeonse/monthly complex comparison (Issue #37 
   if (!svc.includes('delete full.parkingSpaces')) throw new Error('auto-fill must not copy 공부상 주차 into the on-site parking field');
   console.log('PASS auto-fill provenance (road/station sources, 공부상 주차 kept apart)');
 }
+{
+  // 12/22 G1-b rehearsal: a register 0 (parking, elevator) means "not recorded" and must never print as '0대'; an
+  // unentered area 0 must never print as '건축면적 0평'.
+  const api = readFileSync('api/property-discovery.mjs', 'utf8');
+  const svc = readFileSync('src/services/publicPropertyDiscoveryService.ts', 'utf8');
+  const builder = readFileSync('src/services/reportEngine/reportDataBuilder.ts', 'utf8');
+  if (!api.includes('const parking=parkingSum>0?parkingSum:null;') || !api.includes('elevatorCount:elevatorSum>0?elevatorSum:null')) throw new Error('register parking/elevator 0 must be null (not recorded)');
+  if (!api.includes("['parkingOfficial',parking]")) throw new Error('unrecorded register parking must be listed in unrecordedFields');
+  if (!/building\.parkingOfficial > 0\)/.test(svc) || !/building\.elevatorCount > 0\)/.test(svc)) throw new Error('auto-fill must not copy a register 0 for parking/elevator');
+  for (const key of ['totalFloorAreaSqm', 'totalFloorAreaPyeong', 'buildingAreaPyeong']) {
+    if (!builder.includes(`${key}: area('${key}'`)) throw new Error(`report ${key} must treat 0 as not entered`);
+  }
+  console.log('PASS register/area zero is not printed (공부상 주차 0대, 건축면적 0평)');
+}

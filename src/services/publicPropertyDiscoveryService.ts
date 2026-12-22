@@ -179,11 +179,12 @@ export const publicPropertyDiscoveryService = {
       if (building.groundFloors) patch.groundFloors = building.groundFloors;
       if (building.basementFloors) patch.basementFloors = building.basementFloors;
       if (building.completionDate) patch.completionDate = building.completionDate;
-      if (building.parkingOfficial != null) {
+      // A register 0 is "not recorded" (api normalizeTitle); never turn it into a printed '0대'.
+      if (typeof building.parkingOfficial === 'number' && building.parkingOfficial > 0) {
         patch.parkingOfficial = building.parkingOfficial;
         patch.parkingSpaces = building.parkingOfficial;
       }
-      if (building.elevatorCount != null) patch.elevator = String(building.elevatorCount);
+      if (typeof building.elevatorCount === 'number' && building.elevatorCount > 0) patch.elevator = String(building.elevatorCount);
     }
 
     if (!patch.landAreaSqm && landProfile?.landAreaSqm) {

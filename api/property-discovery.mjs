@@ -147,7 +147,11 @@ async function building(path, resolved, key) {
 }
 function normalizeTitle(row={}) {
   const landArea=num(row.platArea), total=num(row.totArea), build=num(row.archArea);
-  const parking=(num(row.indrMechUtcnt)||0)+(num(row.oudrMechUtcnt)||0)+(num(row.indrAutoUtcnt)||0)+(num(row.oudrAutoUtcnt)||0);
+  // 12/22 (G1-b rehearsal): an old 4,588㎡ office register returned 0 in all four parking counts and was printed as
+  // '공부상 주차 0대'. A register 0 means "not recorded" (same rule as areas below), so only a positive sum is a value.
+  const parkingSum=(num(row.indrMechUtcnt)||0)+(num(row.oudrMechUtcnt)||0)+(num(row.indrAutoUtcnt)||0)+(num(row.oudrAutoUtcnt)||0);
+  const parking=parkingSum>0?parkingSum:null;
+  const elevatorSum=(num(row.rideUseElvtCnt)||0)+(num(row.emgenUseElvtCnt)||0);
   return {
     buildingName: row.bldNm || '',
     lotAddress: row.platPlc || '',
@@ -159,7 +163,7 @@ function normalizeTitle(row={}) {
     structure:row.strctCdNm||row.etcStrct||'', mainUse:row.mainPurpsCdNm||row.etcPurps||'',
     groundFloors:num(row.grndFlrCnt)||0, basementFloors:num(row.ugrndFlrCnt)||0,
     householdCount:num(row.hhldCnt), familyCount:num(row.fmlyCnt), heightM:num(row.heit),
-    elevatorCount:(num(row.rideUseElvtCnt)||0)+(num(row.emgenUseElvtCnt)||0),
+    elevatorCount:elevatorSum>0?elevatorSum:null,
     parkingOfficial:parking, completionDate:ymd(row.useAprDay),
     rawPk:row.mgmBldrgstPk||'',
     // Classification inputs (Issue #37): register kind (일반/집합), detailed use text, dong name.
@@ -167,7 +171,7 @@ function normalizeTitle(row={}) {
     detailUse:String(row.etcPurps||'').trim(),
     dongName:String(row.dongNm||'').trim(),
     // A 0 in the register means "not recorded", not a measured zero (e.g. 방배동 765-32 platArea=0 while VWorld has 146.2㎡).
-    unrecordedFields:[['landAreaSqm',landArea],['totalFloorAreaSqm',total],['buildingAreaSqm',build],['buildingCoverageRate',num(row.bcRat)],['floorAreaRatio',num(row.vlRat)]]
+    unrecordedFields:[['landAreaSqm',landArea],['totalFloorAreaSqm',total],['buildingAreaSqm',build],['buildingCoverageRate',num(row.bcRat)],['floorAreaRatio',num(row.vlRat)],['parkingOfficial',parking],['elevatorCount',elevatorSum]]
       .filter(([,value])=>!(value>0)).map(([key])=>key)
   };
 }
