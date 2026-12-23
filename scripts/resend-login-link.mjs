@@ -2,6 +2,7 @@
 // 2026-12-22 루치오 지시("접속 안 했으면 다시 메일 보내, 승인 필요 없이"). 대상: k로 시작하는 gmail 계정 정확히 1개일 때만.
 // 주소는 화면에서만 읽고 로그에는 가린 형태만 남긴다.
 // 재발송 기록: 2026-12-22 17:28 KST 2차(14:48 이후 접속 없음).
+// 재발송 기록: 2026-12-23 10:05 KST 3차(12/22 17:28 이후 접속 없음, 마지막 로그인 12/16).
 import { chromium } from 'playwright';
 
 const base = new URL(process.env.DAON_PRODUCTION_BASE_URL || 'https://real-estate-report-lime.vercel.app');
