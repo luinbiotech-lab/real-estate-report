@@ -37,7 +37,8 @@ export function ReportBlankFieldsDialog({ open, fields, actionLabel, onEnterValu
         <b>1P에서 잘리는 문구 {long.length}개:</b> {blankFieldsSummary(long)}. 원문은 바꾸지 않고 두 줄까지만 인쇄됩니다. 물건 수정의 「1P 짧은 표시 문구」에 확인한 짧은 문구를 입력하면 잘리지 않습니다.
       </Alert>}
     </DialogContent>
-    <DialogActions>
+    {/* 휴대폰(좁은 화면): 버튼 3개가 한 줄에 끼어 '값 입력하러 가기'가 세 줄로 접히던 문제(2026-12-23 실측) → 세로로 꽉 차게, 저장 버튼이 맨 위 */}
+    <DialogActions sx={{ '@media (max-width:600px)': { flexDirection: 'column-reverse', alignItems: 'stretch', gap: 1, '& > :not(style) ~ :not(style)': { ml: 0 } } }}>
       <Button onClick={onClose}>취소</Button>
       <Button variant={required.length ? 'contained' : 'outlined'} onClick={onEnterValues}>값 입력하러 가기</Button>
       <Button variant={required.length ? 'outlined' : 'contained'} color={required.length ? 'warning' : 'primary'} onClick={onContinue} data-testid="report-blank-fields-continue">{required.length ? '주의사항 확인, ' : ''}{blankCount ? '숨김 처리하고 ' : '그대로 '}{actionLabel}</Button>

@@ -90,6 +90,8 @@ if (/onClick=\{markReady\}|onClick=\{\(\) => print\(\)\}/.test(snapshotPage)) fa
 const gate = readFileSync('src/components/professionalReport/ReportBlankFieldsGate.tsx', 'utf8');
 for (const marker of ['값 입력하러 가기', "'숨김 처리하고 ' : '그대로 '}{actionLabel}", 'REPORT_BLANK_HIDE_NOTICE']) if (!gate.includes(marker)) fail(`공란 확인 대화상자 누락: ${marker}`);
 
+if (!gate.includes("flexDirection: 'column-reverse'")) fail('공란 확인 대화상자: 휴대폰에서 버튼을 세로로 쌓는 규칙이 빠졌습니다(2026-12-23 실측).');
+
 // 6. Negative control: a gate that never asks must be detected.
 const source = readFileSync('src/domain/professionalReport/reportBlankFields.ts', 'utf8');
 const broken = source.replace('return fields.length > 0 && acknowledgedSignature !== blankFieldsSignature(fields);', 'return false;');
