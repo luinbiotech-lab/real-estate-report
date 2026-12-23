@@ -124,6 +124,20 @@ export function DaonOnePageMaster({ property: p, priceEstimate = null }: { prope
   ];
   const presentFactLabels = factValues.filter(([, value]) => value && value.trim()).map(([label]) => label);
   const wideFact = presentFactLabels.length % 2 === 1 ? presentFactLabels[presentFactLabels.length - 1] : '';
+  // 2026-12-23 개선 시안(루치오 승인 전, 미병합): 사진이 없으면 회색 빈 칸 대신 이미 입력된 공공자료 요약을 크게 보여 준다.
+  // 값은 Property에 있는 것만 쓰고 새로 만들지 않는다(없으면 예전 '대표 외관사진 · 데이터 미연결' 그대로).
+  const heroInfo = ([
+    ['위치', [p.address, p.detailAddress].filter(Boolean).join(' ')],
+    ['교통', [p.nearbyStation, p.stationDistance].filter(Boolean).join(' · ')],
+    ['용도지역', p.zoning || ''],
+    ['도로', roadSummary],
+  ] as Array<[string, string]>).filter(([, value]) => value && value.trim());
+  // 값 없는 입지 카드는 빈 도식만 남기지 않고 숨기며, 남은 카드가 줄을 나눠 쓴다(빈칸 숨김 규칙과 같은 방식).
+  const miniCards = [
+    (roadAddress || p.roadCondition) && <article key="road"><b>ROAD ACCESS</b><div className="d1-road-diagram"><i/><span>본건</span></div>{roadAddress && <p>{roadAddress} · 주요 도로 연결</p>}{p.roadCondition && <small>{p.roadCondition}</small>}</article>,
+    (p.nearbyStation || p.stationDistance) && <article key="transit"><b>TRANSIT</b><div className="d1-transit-diagram"><i/><i/></div>{p.nearbyStation && <p>{p.nearbyStation}</p>}{p.stationDistance && <small>{p.stationDistance}</small>}</article>,
+    first(p.locationAnalysis, '') && <article key="network"><b>LIVING NETWORK</b><div className="d1-network"><span>주거</span><span>본건</span><span>상권</span></div><p>{first(p.locationAnalysis, '')}</p></article>,
+  ].filter(Boolean);
 
   return <div className="daon-one-page-master" data-template-id={DAON_ONE_PAGE_MASTER_TEMPLATE_ID} data-template-version={DAON_ONE_PAGE_MASTER_TEMPLATE_VERSION}>
     <article className={`d1-sheet${presentHighlights.length ? '' : ' d1-sheet-no-highlight'}${priceCells.length ? '' : ' d1-sheet-no-price'}`}>
@@ -146,10 +160,10 @@ export function DaonOnePageMaster({ property: p, priceEstimate = null }: { prope
         <span>PRIME LOCATION<br/>VALUABLE ASSET</span>
       </section>
 
-      <section className="d1-main-grid">
+      <section className={`d1-main-grid${points.length ? '' : ' d1-main-grid-solo'}`}>
         <div className="d1-left">
           <div className="d1-hero">
-            {p.mainImage ? <img src={p.mainImage} alt={`${p.name} 대표 외관`} /> : <div className="d1-empty">대표 외관사진<br/><small>데이터 미연결</small></div>}
+            {p.mainImage ? <img src={p.mainImage} alt={`${p.name} 대표 외관`} /> : heroInfo.length ? <div className="d1-empty d1-hero-info" data-testid="d1-hero-info"><small className="d1-hero-info-tag">외관 사진 준비 중 · 입력된 공공자료 요약</small><dl>{heroInfo.map(([label, value]) => <div key={label}><dt>{label}</dt><dd title={value}>{value}</dd></div>)}</dl></div> : <div className="d1-empty">대표 외관사진<br/><small>데이터 미연결</small></div>}
             <div className="d1-hero-copy">
               <h2>{heroHeadline}</h2>
               <p>DA:ON ASSET<br/>{wording.heroTag}</p>
@@ -185,11 +199,7 @@ export function DaonOnePageMaster({ property: p, priceEstimate = null }: { prope
         </div>
       </section>
 
-      <section className="d1-mini-grid">
-        <article><b>ROAD ACCESS</b><div className="d1-road-diagram"><i/><span>본건</span></div>{roadAddress && <p>{roadAddress} · 주요 도로 연결</p>}{p.roadCondition && <small>{p.roadCondition}</small>}</article>
-        <article><b>TRANSIT</b><div className="d1-transit-diagram"><i/><i/></div>{p.nearbyStation && <p>{p.nearbyStation}</p>}{p.stationDistance && <small>{p.stationDistance}</small>}</article>
-        <article><b>LIVING NETWORK</b><div className="d1-network"><span>주거</span><span>본건</span><span>상권</span></div>{first(p.locationAnalysis, '') && <p>{first(p.locationAnalysis, '')}</p>}</article>
-      </section>
+      {miniCards.length > 0 && <section className="d1-mini-grid" style={{ gridTemplateColumns: equalColumns(miniCards.length, 'minmax(0,1fr)') }}>{miniCards}</section>}
 
       {presentHighlights.length > 0 && <section className="d1-highlight-strip" style={{ gridTemplateColumns: equalColumns(presentHighlights.length) }}>
         {presentHighlights.map((item, index) => <div key={`${item.text}-${index}`}><span className="d1-highlight-icon">{item.icon}</span><b>{item.text}</b></div>)}

@@ -22,6 +22,7 @@ import '../daon-one-page-quality.css';
 import '../daon-detail-quality.css';
 import '../report-layout-guard.css';
 import '../daon-master-draft-20261202.css';
+import '../daon-1p-draft-20261223.css';
 import { describeReportLayoutIssues, findReportLayoutIssues, fitReportLayout, type ReportLayoutIssue } from '../domain/professionalReport/reportLayoutFit';
 
 /*
