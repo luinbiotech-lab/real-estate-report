@@ -15,6 +15,7 @@ import { publicPropertyDiscoveryService, type PropertyDiscoveryResult } from '..
 import { marketPresenceService } from '../services/marketPresenceService';
 import { recordAutoFill } from '../domain/autoFillLog';
 import { buildPropertyToSave, parseNonNegativeNumberInput, type EditFormLoadState } from '../domain/propertyDetail/propertyDetailModel';
+import { restrictiveWording } from '../domain/professionalReport/pointWording';
 import { emptyProperty, type BriefingItem, type BrandMapSettings, type Property, type Settings, type StreetViewVerification } from '../types';
 
 type Field = { label: string; key: keyof Property; type?: string };
@@ -31,7 +32,7 @@ const sections: Record<string, Field[]> = {
 // 특징 칸에 들어가 장점처럼 인쇄될 뻔했다 → 입력 화면에서 어디에 찍히는지 미리 알린다(1P MASTER는 그대로).
 const analysisHints: Partial<Record<keyof Property, string>> = {
   features: '고객 제안서(1P) ✓ 핵심 포인트에 한 줄씩 표시됩니다. 제약·주의 사항은 리스크 칸에 적어 주세요.',
-  investmentPoints: '고객 제안서(1P) ✓ 핵심 포인트에 한 줄씩 표시됩니다(장점 1~3줄 권장).',
+  investmentPoints: '고객 제안서(1P) ✓ 핵심 포인트에 한 줄씩 표시되고, 대표 문구가 비면 첫 줄이 사진 위 제목이 됩니다(장점 1~3줄 권장).',
   risks: '상세 보고서에만 표시되고 고객 제안서(1P)에는 나오지 않습니다.',
 };
 const analysisFields: Field[] = [{ label: '특징', key: 'features' }, { label: '투자포인트', key: 'investmentPoints' }, { label: '입지분석', key: 'locationAnalysis' }, { label: '개발계획', key: 'developmentPlan' }, { label: '추천용도', key: 'recommendedUse' }, { label: '리스크', key: 'risks' }, { label: '종합의견', key: 'overallOpinion' }, { label: '인근거래사례', key: 'nearbyTransactions' }];
@@ -69,6 +70,12 @@ export default function PropertyForm({ settings }: { settings: Settings }) {
       setProperty((previous) => recordAutoFill(previous, state.discoveryPatch ?? publicPropertyDiscoveryService.patchFrom(state.discoveryResult!), new Date().toISOString()));
     }
   }, [id, location.state]);
+  // 특징·투자포인트에 제약 표현이 있으면 1P에 장점처럼 찍힌다는 안내로 바꿔 보여 준다(저장은 막지 않음).
+  const pointWarning = (key: keyof Property): string | undefined => {
+    if (key !== 'features' && key !== 'investmentPoints') return undefined;
+    const hit = restrictiveWording(String(property[key] ?? ''));
+    return hit ? `⚠ '${hit.word}' 같은 제약 표현이 있습니다. 이 칸은 1P ✓ 핵심 포인트(대표 문구가 비면 사진 위 제목)로 찍힙니다. 리스크 칸으로 옮겨 주세요.` : undefined;
+  };
   const change = (key: keyof Property, value: ChangeValue) => setProperty((previous) => { const next = { ...previous, [key]: value }; if (key === 'brokerAchievablePrice' || key === 'brokerAchievablePriceRationale') next.brokerAchievablePriceConfirmedAt = new Date().toISOString(); if (key === 'landAreaPyeong') next.landAreaSqm = Math.round(Number(value) * 3.3058 * 100) / 100; if (key === 'landAreaSqm') next.landAreaPyeong = Math.round(Number(value) / 3.3058 * 100) / 100; if (key === 'totalFloorAreaPyeong') next.totalFloorAreaSqm = Math.round(Number(value) * 3.3058 * 100) / 100; if (key === 'totalFloorAreaSqm') next.totalFloorAreaPyeong = Math.round(Number(value) / 3.3058 * 100) / 100; return next; });
   const upload = (key: 'mainImage' | 'mapImage' | 'locationAnalysisImage' | 'additionalImages', event: ChangeEvent<HTMLInputElement>) => {
     const input = event.target;
@@ -111,7 +118,7 @@ export default function PropertyForm({ settings }: { settings: Settings }) {
     <LeaseRowsEditor rows={property.leaseRows ?? []} salePrice={property.salePrice} onChange={(rows) => setProperty((previous) => ({ ...previous, leaseRows: rows }))} />
     <MarketPresencePanel property={property} onChange={(patch) => setProperty((previous) => ({ ...previous, ...patch }))} />
     <MapAutomationPanel property={property} change={change} />
-    <section className="form-section"><h2>분석 / 설명</h2><div className="field-grid textareas">{analysisFields.map((field) => <TextField key={field.key} multiline minRows={3} label={field.label} helperText={analysisHints[field.key]} value={String(property[field.key])} onChange={(event) => change(field.key, event.target.value)} />)}</div></section>
+    <section className="form-section"><h2>분석 / 설명</h2><div className="field-grid textareas">{analysisFields.map((field) => <TextField key={field.key} multiline minRows={3} label={field.label} helperText={pointWarning(field.key) ?? analysisHints[field.key]} FormHelperTextProps={{ sx: pointWarning(field.key) ? { color: 'warning.dark', fontWeight: 700 } : undefined }} value={String(property[field.key])} onChange={(event) => change(field.key, event.target.value)} />)}</div></section>
     <section className="form-section briefing-form"><div className="section-heading-row"><div><h2>입지 브리핑 정보</h2><p>확인된 브랜드·시설만 입력하세요. 카카오 후보와 수동 입력 항목은 함께 보존됩니다.</p></div><Button startIcon={<AddRounded />} onClick={addBriefingItem}>항목 추가</Button></div>{property.briefingItems.length ? <div className="briefing-item-list">{property.briefingItems.map((item, index) => <div className="briefing-item-row" key={index}><TextField select label="카테고리" value={item.category} onChange={(event) => updateBriefingItem(index, { category: event.target.value as BriefingItem['category'] })}>{BRIEFING_CATEGORIES.map((category) => <MenuItem key={category.key} value={category.key}>{category.label}</MenuItem>)}</TextField><TextField label="항목명" value={item.name} onChange={(event) => updateBriefingItem(index, { name: event.target.value })} /><TextField label={item.source === 'kakao' ? '간단 설명 · 카카오 후보' : '간단 설명'} value={item.description} onChange={(event) => updateBriefingItem(index, { description: event.target.value })} /><Button color="error" aria-label={`브리핑 항목 ${index + 1} 삭제`} onClick={() => removeBriefingItem(index)}><DeleteOutlineRounded /></Button></div>)}</div> : <div className="briefing-empty-form">아직 입력된 브리핑 항목이 없습니다.</div>}</section>
     <BrandMapEditor property={property} onSettings={(value) => change('brandMapSettings', value)} onItems={(value) => change('briefingItems', value)} />
   </div><aside className="upload-panel"><h2>이미지</h2><ExteriorVerificationPanel property={property} onVerified={(value) => change('streetViewVerification', value)} /><ImageUpload label="대표사진" value={property.mainImage} multiple={false} onChange={(event) => upload('mainImage', event)} onRemove={() => change('mainImage', '')} />{([['mapImage', '위치지도'], ['locationAnalysisImage', '입지분석 이미지']] as const).map(([key, label]) => <ImageUpload key={key} label={label} value={property[key]} multiple={false} onChange={(event) => upload(key, event)} onRemove={() => change(key, '')} />)}<ImageUpload label="추가사진" value={property.additionalImages} multiple onChange={(event) => upload('additionalImages', event)} onRemove={(index) => change('additionalImages', property.additionalImages.filter((_, itemIndex) => itemIndex !== index))} onMakePrimary={makeAdditionalPrimary} /></aside></div></>;
