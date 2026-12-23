@@ -220,7 +220,7 @@ for (const file of ['src/components/professionalReport/DaonOnePageMaster.tsx', '
   if (!/features: '고객 제안서\(1P\) ✓ 핵심 포인트/.test(form) || !/analysisHints\[field\.key\]/.test(form)) fail('입력 화면: 특징 칸이 1P 핵심 포인트로 찍힌다는 안내가 빠졌습니다.');
   if (!/helperText=\{pointWarning\(field\.key\) \?\? analysisHints\[field\.key\]\}/.test(form)) fail('입력 화면: 특징·투자포인트 제약 표현 경고가 빠졌습니다.');
   const { restrictiveWording } = await importTs('src/domain/professionalReport/pointWording.ts');
-  const cases = [['지구단위계획으로 단독개발 현재 불가능. 인근 재개발중', '불가능'], ['역세권 코너\n누수 이력 있음', '누수'], ['양면 도로 코너 · 사옥 적합', null], ['', null]];
+  const cases = [['지구단위계획으로 단독개발 현재 불가능. 인근 재개발중', '불가능'], ['역세권 코너\n누수 이력 있음', '누수'], ['양면 도로 코너 · 사옥 적합', null], ['용적률 제한 완화 예정', null], ['하자 없음 · 위험 낮음', null], ['어려움 없이 명도 가능', null], ['', null]];
   for (const [text, word] of cases) { const hit = restrictiveWording(text); if ((hit?.word ?? null) !== word) fail(`제약 표현 감지: "${text}" → ${hit?.word} (기대 ${word})`); }
   if (/risks/.test(onePage)) fail('1P에 리스크가 표시되게 바뀌었습니다: 리스크 칸 안내 문구를 고치세요.');
 }
