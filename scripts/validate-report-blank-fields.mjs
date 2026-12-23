@@ -212,4 +212,13 @@ for (const file of ['src/components/professionalReport/DaonOnePageMaster.tsx', '
   if (/>\s*전속매각|EXCLUSIVE SALE|전속매각 문의/.test(code.replace(/\/\*[\s\S]*?\*\//g, ''))) fail(`${file}: 전속매각 문구는 reportWording으로만 출력해야 합니다.`);
 }
 
+// 2026-12-23: 1P가 특징·투자포인트를 '✓ 핵심 포인트'로 찍는다는 안내가 입력 화면에 남아 있어야 한다(대표 1호에서 제약 문장이 장점처럼 찍힐 뻔함).
+{
+  const form = readFileSync('src/pages/PropertyForm.tsx', 'utf8');
+  const onePage = readFileSync('src/components/professionalReport/DaonOnePageMaster.tsx', 'utf8');
+  if (!/lines\(p\.features\)/.test(onePage)) fail('1P가 특징 칸을 핵심 포인트로 쓰지 않게 바뀌었습니다: 입력 화면 안내(PropertyForm analysisHints)도 함께 고치세요.');
+  if (!/features: '고객 제안서\(1P\) ✓ 핵심 포인트/.test(form) || !/helperText=\{analysisHints\[field\.key\]\}/.test(form)) fail('입력 화면: 특징 칸이 1P 핵심 포인트로 찍힌다는 안내가 빠졌습니다.');
+  if (/risks/.test(onePage)) fail('1P에 리스크가 표시되게 바뀌었습니다: 리스크 칸 안내 문구를 고치세요.');
+}
+
 console.log(`Report blank-field policy validation passed (1P blank fields for empty property: ${fields.length}, 7P: ${detailAll.length}).`);
