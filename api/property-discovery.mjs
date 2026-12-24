@@ -671,7 +671,7 @@ export default async function handler(request,response){
     const landUseZones=zones.map(normalizeZone).filter(zone=>zone.name);
     const usageEvidence=normalizeEnergy(electricityRaw,gasRaw,months);
     // Owner request 2026-11-01: achievable-price estimate from ALL comparable rows (the lists below are truncated to 40).
-    const subjectLandAreaSqm=(landProfile?.landAreaSqm>0 ? landProfile.landAreaSqm : buildingTitle?.landAreaSqm>0 ? buildingTitle.landAreaSqm : undefined);
+    const subjectLandAreaSqm=(landProfile?.landAreaSqm>0 ? landProfile.landAreaSqm : titleOnly?.landAreaSqm>0 ? titleOnly.landAreaSqm : undefined); // 총괄표제부 대지면적 is an unverified candidate, not an estimate input
     const priceEstimate=estimateAchievablePrice({landAreaSqm:subjectLandAreaSqm,rows:marketRows,subjectDong});
     const propertyType=titleResult.ok ? classifyPropertyType({titles:titles.map(normalizeTitle),landProfile}) : {type:'unconfirmed',label:PROPERTY_TYPE_LABELS.unconfirmed,confidence:'none',basis:['건축물대장 조회 실패 — 유형 미확인'],multipleBuildings:false};
     // Issue #37 phase 2: residential sale/jeonse/monthly APIs are called only for a residential type (each needs its own approval).
