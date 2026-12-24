@@ -51,10 +51,10 @@ export const REPORT_PLACEHOLDER_PATTERN = /확인 필요|검토 필요|분석 �
  * The 1P MASTER stays as it is; the app warns before print/PDF and the user chooses.
  * One condition for every trade type (re-review on 5429354): the price band has no 'asking' cell and shows 'official'.
  * 매매 → ask for 희망매매가. 전세/월세 → the 1P never prints 보증금·월세, so entering them is no fix: tell the user to
- * state the lease terms in the description or when handing the report over. Shown even after deposit/rent are entered.
+ * tell the lease terms separately when handing the report over. Shown even after deposit/rent are entered.
  */
 export const ONE_PAGE_MISSING_ASKING_PRICE_WARNING = '희망매매가가 비어 있습니다. 이대로 만들면 공시지가 토지가액(계산값)이 맨 앞 금액으로 보여 호가로 오해될 수 있습니다.';
-export const ONE_PAGE_LEASE_PRICE_WARNING = '이 1P는 보증금·월세를 싣지 않아 공시지가 토지가액(계산값)이 맨 앞 금액으로 보입니다. 호가로 오해될 수 있으니 임대 조건은 설명란에 적거나 전달할 때 따로 알려 주세요.';
+export const ONE_PAGE_LEASE_PRICE_WARNING = '이 1P는 보증금·월세를 싣지 않아 공시지가 토지가액(계산값)이 맨 앞 금액으로 보입니다. 호가로 오해될 수 있으니 임대 조건은 전달할 때 따로 알려 주세요.';
 
 type AskingPriceInput = Pick<Partial<Property>, 'tradeType' | 'salePrice' | 'deposit' | 'monthlyRent'>;
 const isLease = (p: AskingPriceInput) => p.tradeType === '전세' || p.tradeType === '월세';
@@ -176,6 +176,19 @@ export function blankFieldsSignature(fields: ReportBlankField[]) {
 
 export function needsBlankFieldConfirmation(fields: ReportBlankField[], acknowledgedSignature: string | null) {
   return fields.length > 0 && acknowledgedSignature !== blankFieldsSignature(fields);
+}
+
+/**
+ * 1P pre-publish decision including the price-band misread warning (review 3 on 4d81c2c): the warning alone (no blank
+ * fields, e.g. a lease with deposit/rent entered) still requires one explicit acknowledgement, and the warning is part of
+ * the signature so a changed warning asks again.
+ */
+export function onePageConfirmationSignature(fields: ReportBlankField[], priceWarning: string) {
+  return [blankFieldsSignature(fields), priceWarning ? `price-warning:${priceWarning}` : ''].join('#');
+}
+
+export function needsOnePageConfirmation(fields: ReportBlankField[], priceWarning: string, acknowledgedSignature: string | null) {
+  return (Boolean(priceWarning) || fields.length > 0) && acknowledgedSignature !== onePageConfirmationSignature(fields, priceWarning);
 }
 
 export function blankFieldsSummary(fields: ReportBlankField[]) {

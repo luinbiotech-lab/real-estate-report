@@ -15,7 +15,7 @@ import type { Property } from '../types';
 import { DaonOnePageMaster } from '../components/professionalReport/DaonOnePageMaster';
 import { findPriceEstimate, priceLayerCells, type AchievablePriceEstimate } from '../domain/professionalReport/priceLayerView';
 import { ReportBlankFieldsDialog, ReportBlankFieldsNotice } from '../components/professionalReport/ReportBlankFieldsGate';
-import { blankFieldsSignature, needsBlankFieldConfirmation, onePageAskingPriceWarning, onePageBlankFields, onePageLengthWarnings } from '../domain/professionalReport/reportBlankFields';
+import { needsOnePageConfirmation, onePageAskingPriceWarning, onePageConfirmationSignature, onePageBlankFields, onePageLengthWarnings } from '../domain/professionalReport/reportBlankFields';
 import '../daon-one-page-master.css';
 import '../assets/fonts/noto-sans-kr/index.css';
 import '../report-device-fit.css';
@@ -108,9 +108,10 @@ export default function DocumentPreview() {
 
   const property = current.property;
   const blankFields = [...onePageBlankFields(property), ...onePageLengthWarnings(property)];
-  const blankAcknowledgedNow = !needsBlankFieldConfirmation(blankFields, blankAcknowledged?.propertyId === property.id ? blankAcknowledged.signature : null);
-  // Same cells the 1P price band draws: asking price (매매/전세/월세) blank + calculated 공시지가 토지가액 → warn before print/PDF (2026-12-24).
+  // Same cells the 1P price band draws: no asking cell + calculated 공시지가 토지가액 → warn before print/PDF (2026-12-24).
   const priceWarning = onePageAskingPriceWarning(property, priceLayerCells(property, current.priceEstimate));
+  // The warning alone (no blank fields) still asks once; it is part of the acknowledged signature.
+  const blankAcknowledgedNow = !needsOnePageConfirmation(blankFields, priceWarning, blankAcknowledged?.propertyId === property.id ? blankAcknowledged.signature : null);
   const runOutput = (output: 'pdf' | 'print') => { if (output === 'pdf') void fixedPdf.save(); else fixedPdf.guardPrint(print); };
   const requestOutput = (output: 'pdf' | 'print') => {
     setPendingOutput(output);
@@ -133,7 +134,7 @@ export default function DocumentPreview() {
       actionLabel={pendingOutput === 'pdf' ? 'PDF 저장' : '브라우저 인쇄'}
       onClose={() => setBlankDialogOpen(false)}
       onEnterValues={() => { setBlankDialogOpen(false); navigate(`/property/${encodeURIComponent(property.id)}/edit`); }}
-      onContinue={() => { setBlankAcknowledged({ propertyId: property.id, signature: blankFieldsSignature(blankFields) }); setBlankDialogOpen(false); runOutput(pendingOutput); }}
+      onContinue={() => { setBlankAcknowledged({ propertyId: property.id, signature: onePageConfirmationSignature(blankFields, priceWarning) }); setBlankDialogOpen(false); runOutput(pendingOutput); }}
     />
     <div className="paper-stage"><div ref={contentRef}><DaonOnePageMaster property={property} priceEstimate={current.priceEstimate} /></div></div>
   </div>;

@@ -20,7 +20,7 @@ export function ReportBlankFieldsDialog({ open, fields, actionLabel, priceWarnin
   const optional = fields.filter((field) => !field.required && !field.tooLong);
   const blankCount = required.length + optional.length;
   return <Dialog open={open} onClose={onClose} aria-labelledby="report-blank-fields-title" fullWidth maxWidth="sm">
-    <DialogTitle id="report-blank-fields-title">{blankCount ? `입력되지 않은 항목이 ${blankCount}개 있습니다` : `1P에서 잘리는 문구가 ${long.length}개 있습니다`}</DialogTitle>
+    <DialogTitle id="report-blank-fields-title">{blankCount ? `입력되지 않은 항목이 ${blankCount}개 있습니다` : long.length ? `1P에서 잘리는 문구가 ${long.length}개 있습니다` : '1P 가격 표시를 확인해 주세요'}</DialogTitle>
     <DialogContent>
       {priceWarning && <Alert severity="error" sx={{ mb: 1.5 }} data-testid="report-asking-price-misread"><b>{priceWarning}</b>{priceWarning === ONE_PAGE_MISSING_ASKING_PRICE_WARNING ? ' 「값 입력하러 가기」로 희망매매가를 입력하거나, 확인 후 그대로 계속할 수 있습니다.' : ' 확인 후 그대로 계속할 수 있습니다.'}</Alert>}
       {required.length > 0 && <>
@@ -43,8 +43,9 @@ export function ReportBlankFieldsDialog({ open, fields, actionLabel, priceWarnin
     {/* 휴대폰(좁은 화면): 버튼 3개가 한 줄에 끼어 '값 입력하러 가기'가 세 줄로 접히던 문제(2026-12-23 실측) → 세로로 꽉 차게, 저장 버튼이 맨 위 */}
     <DialogActions sx={{ '@media (max-width:600px)': { flexDirection: 'column-reverse', alignItems: 'stretch', gap: 1, '& > :not(style) ~ :not(style)': { ml: 0 } } }}>
       <Button onClick={onClose}>취소</Button>
-      <Button variant={required.length ? 'contained' : 'outlined'} onClick={onEnterValues}>값 입력하러 가기</Button>
-      <Button variant={required.length ? 'outlined' : 'contained'} color={required.length ? 'warning' : 'primary'} onClick={onContinue} data-testid="report-blank-fields-continue">{required.length ? '주의사항 확인, ' : ''}{blankCount ? '숨김 처리하고 ' : '그대로 '}{actionLabel}</Button>
+      {/* Warning-only case (e.g. lease with deposit/rent entered): entering values is no fix, so no input button. */}
+      {(blankCount > 0 || long.length > 0) && <Button variant={required.length ? 'contained' : 'outlined'} onClick={onEnterValues}>값 입력하러 가기</Button>}
+      <Button variant={required.length ? 'outlined' : 'contained'} color={required.length ? 'warning' : 'primary'} onClick={onContinue} data-testid="report-blank-fields-continue">{required.length || priceWarning ? '주의사항 확인, ' : ''}{blankCount ? '숨김 처리하고 ' : '그대로 '}{actionLabel}</Button>
     </DialogActions>
   </Dialog>;
 }
