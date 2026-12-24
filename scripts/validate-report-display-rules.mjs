@@ -229,3 +229,30 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   eq(select({ media: [m('foreign', 'q', 'aerial')] }, 'p', false, allowed), '', 'foreign aerial never used');
   console.log('PASS 1P hero: field photo > VWorld aerial > none, Property-scoped');
 }
+
+// Rehearsal 2026-12-24 B1: 7P numbered cards are numbered by what prints (empty '즉시 활용성' must not leave '02' first).
+{
+  const { numberVisible } = rules;
+  const pts = numberVisible([{ title: '즉시 활용성', copy: '' }, { title: '도로·접근 조건', copy: '광대세각' }]);
+  eq(pts.length, 1, 'empty card is dropped');
+  eq(pts[0].index, 1, 'first visible card is numbered 01');
+  eq(numberVisible([{ copy: 'a' }, { copy: '  ' }, { copy: 'c' }]).map((p) => p.index).join(','), '1,2', 'numbers stay consecutive');
+  const src = readFileSync('src/components/professionalReport/DaonDetail7PageMaster.tsx', 'utf8');
+  if (/<NumberedPoint[^>]*index=\{\d+\}/.test(src)) fail('7P NumberedPoint must not use a fixed index; number visible cards with numberVisible()');
+  if (!src.includes('p1SidePoints.map(') || !src.includes('p5RoadmapPoints.map(')) fail('7P page 1 side / page 5 roadmap must render numberVisible() cards');
+  console.log('PASS 7P numbered cards: visible cards only, 01 first');
+}
+
+// Rehearsal 2026-12-24 B3: page 2 footer cites '현장 확인' only when the Data Room records a field check.
+{
+  const { hasFieldCheckRecord, profileSourceLine } = rules;
+  eq(hasFieldCheckRecord(undefined), false, 'no spatial data → no field check');
+  eq(hasFieldCheckRecord({ floorPlans: [{ verificationStatus: 'source_provided' }], spaces: [{ verificationStatus: 'document_verified' }], media: [] }), false, 'document/source status is not a field check');
+  eq(hasFieldCheckRecord({ spaces: [{ verificationStatus: 'field_checked' }] }), true, 'field_checked space counts');
+  eq(profileSourceLine(false).includes('현장 확인'), false, 'no field check → footer must not claim 현장 확인');
+  eq(profileSourceLine(true), '자료기준: 건축물대장·현장 확인', 'field check → original footer');
+  const src = readFileSync('src/components/professionalReport/DaonDetail7PageMaster.tsx', 'utf8');
+  if (src.includes('source="자료기준: 건축물대장·현장 확인"')) fail('7P page 2 footer must not print a fixed 현장 확인');
+  if (!src.includes('source={profileSourceLine(hasFieldCheckRecord(model.spatial))}')) fail('7P page 2 footer must use profileSourceLine(hasFieldCheckRecord(model.spatial))');
+  console.log('PASS 7P page 2 footer: 현장 확인 only with a field_checked record');
+}

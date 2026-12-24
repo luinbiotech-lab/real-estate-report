@@ -147,3 +147,25 @@ export function scenarioEvidence(title: string, facts: ScenarioFacts): string[] 
   }
   return lines.slice(0, 3);
 }
+
+/*
+ * 3. Numbered cards (rehearsal B1, 2026-12-24): numbers follow the cards that actually print. A hidden empty card never
+ *    leaves a gap, so the list always starts at 01.
+ */
+export function numberVisible<T extends { copy: string }>(items: T[]): Array<T & { index: number }> {
+  return items.filter((item) => (item.copy ?? '').trim()).map((item, i) => ({ ...item, index: i + 1 }));
+}
+
+/*
+ * 4. Page source line (rehearsal B3, 2026-12-24): "현장 확인" is printed only when the Data Room records an on-site check
+ *    (spatial verificationStatus 'field_checked'). Otherwise the page cites the register alone, never an unperformed check.
+ */
+type FieldCheckRows = Array<{ verificationStatus?: string | null }> | undefined;
+export function hasFieldCheckRecord(spatial: { floorPlans?: FieldCheckRows; spaces?: FieldCheckRows; media?: FieldCheckRows } | null | undefined): boolean {
+  if (!spatial) return false;
+  return [spatial.floorPlans, spatial.spaces, spatial.media].some((rows) => (rows ?? []).some((row) => row?.verificationStatus === 'field_checked'));
+}
+
+export function profileSourceLine(fieldChecked: boolean): string {
+  return fieldChecked ? '자료기준: 건축물대장·현장 확인' : '자료기준: 건축물대장';
+}
