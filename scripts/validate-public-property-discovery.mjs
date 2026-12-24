@@ -604,7 +604,23 @@ console.log('PASS residential sale/jeonse/monthly complex comparison (Issue #37 
     // Candidates: one pending candidate per recap Property field (never parkingSpaces), deduped, skipped when equal.
     let n = 0;
     const cands = dp.recapVerificationCandidates('p1', merged, emptyProperty, [], 'T', () => `c${++n}`);
-    assert.deepStrictEqual(cands.map((c) => c.fieldKey).sort(), ['buildingAreaPyeong', 'buildingCoverageRate', 'floorAreaRatio', 'landAreaPyeong', 'landAreaSqm', 'parkingOfficial']);
+    assert.deepStrictEqual(cands.map((c) => c.fieldKey).sort(), ['buildingAreaPyeong', 'buildingCoverageRate', 'floorAreaRatio', 'landAreaSqm', 'parkingOfficial'], '대지면적은 ㎡ 후보 1건(평 후보 없음)');
+    // Approving the ㎡ candidate also sets 평 = ㎡ ÷ 3.305785 (calculations.sqmToPyeong), and the approval source covers both.
+    const registry = await importTs('src/domain/propertyDataRoom/verificationFieldRegistry.ts');
+    assert.deepStrictEqual(registry.approvedCandidatePatch('landAreaSqm', 812.3), { landAreaSqm: 812.3, landAreaPyeong: Math.round((812.3 / 3.305785) * 100) / 100 });
+    assert.deepStrictEqual(registry.approvedCandidatePatch('floorAreaRatio', 564.9), { floorAreaRatio: 564.9 }, '다른 칸은 그 칸만');
+    assert.deepStrictEqual(registry.approvedCandidatePatch('landAreaSqm', 0), { landAreaSqm: 0 }, '0㎡는 평을 만들지 않음');
+    const dataRoomSvc = read('src/services/propertyDataRoomService.ts');
+    if (!dataRoomSvc.includes('const approvedPatch = approvedCandidatePatch(candidate.fieldKey, candidate.candidateValue);') || !dataRoomSvc.includes('...approvedPatch, updatedAt: now') || !dataRoomSvc.includes('explicitFields: Object.keys(approvedPatch)')) throw new Error('후보 승인은 approvedCandidatePatch(㎡→평 포함)로 Property와 출처를 갱신해야 합니다');
+    // Official tab: recap-merged values carry the candidate mark; 표제부 values do not.
+    const summary = await importTs('src/domain/propertyDetail/discoverySummary.ts');
+    for (const [key, unit] of [['buildingAreaSqm', '㎡'], ['buildingCoverageRate', '%'], ['floorAreaRatio', '%'], ['parkingOfficial', '대'], ['landAreaSqm', '㎡']]) {
+      assert.ok(summary.registerValue(merged.building, key, unit).endsWith(' (총괄표제부·후보)'), `공적 탭 ${key}: 총괄표제부·후보 표시`);
+    }
+    assert.strictEqual(summary.registerValue(merged.building, 'totalFloorAreaSqm'), '4,588.7㎡', '표제부 값은 표시 없음');
+    assert.strictEqual(summary.registerValue(merged.building, 'elevatorCount', '대'), '미기재');
+    const panelSrc = read('src/components/PropertyPublicDiscoveryPanel.tsx');
+    for (const key of ['buildingAreaSqm', 'buildingCoverageRate', 'floorAreaRatio', 'parkingOfficial']) if (!panelSrc.includes(`registerValue(building, '${key}'`)) throw new Error(`공적 탭 ${key}는 registerValue로 표시해야 합니다`);
     for (const c of cands) {
       assert.strictEqual(c.decisionStatus, 'pending'); assert.strictEqual(c.sourceName, '국토교통부 건축HUB 건축물대장 총괄표제부');
       assert.strictEqual(c.sourceReference, '9-RECAP'); assert.strictEqual(c.propertyId, 'p1');

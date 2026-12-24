@@ -27,11 +27,18 @@ export const formatWonShort = (value: number) => {
 };
 export const perPyeongFromPerSqm = (perSqm: number) => (Number.isFinite(perSqm) && perSqm > 0 ? Math.round(perSqm * SQM_PER_PYEONG) : 0);
 
-/** Register value for display: positive numbers formatted, recorded-as-0 → 미기재, missing → 미확인. */
+export const RECAP_CANDIDATE_MARK = '(총괄표제부·후보)';
+/**
+ * Register value for display: positive numbers formatted, recorded-as-0 → 미기재, missing → 미확인. A value that
+ * 총괄표제부 filled (fieldSources) is marked as a candidate, never shown as the 표제부's own value.
+ */
 export function registerValue(building: DiscoveredBuilding | null | undefined, key: keyof DiscoveredBuilding, unit = '㎡') {
   if (!building) return '미확인';
   const value = building[key];
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return `${fmtNumber(value)}${unit}`;
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    const recap = building.fieldSources?.[String(key)] === '총괄표제부';
+    return `${fmtNumber(value)}${unit}${recap ? ` ${RECAP_CANDIDATE_MARK}` : ''}`;
+  }
   if (building.unrecordedFields?.includes(String(key)) || value === 0) return '미기재';
   return '미확인';
 }

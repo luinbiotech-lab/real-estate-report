@@ -59,7 +59,8 @@ export function recapVerificationCandidates(
   const record = (current || {}) as Record<string, unknown>;
   const same = (a: unknown, b: unknown) => Number(a) === Number(b);
   return recapPropertyFields(result)
-    .filter((fieldKey) => fieldKey !== 'parkingSpaces')
+    // One 대지면적 candidate (㎡); approving it also sets 평 (approvedCandidatePatch). parkingSpaces is the on-site count.
+    .filter((fieldKey) => fieldKey !== 'parkingSpaces' && fieldKey !== 'landAreaPyeong')
     .map((fieldKey) => ({ fieldKey, candidateValue: merged[fieldKey] }))
     .filter(({ fieldKey, candidateValue }) => Number(candidateValue) > 0
       && !same(record[fieldKey], candidateValue)
