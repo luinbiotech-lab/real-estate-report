@@ -60,6 +60,10 @@ await check('요청 형태(방배동 815-11은 요청 형태만, SAMPLE), 키는
   assert.ok(calls[0].init.signal, '타임아웃 신호');
   assert.doesNotMatch(JSON.stringify(result), /test-key-not-real/);
 });
+await check('빌드 비밀값 검사에 JUSO_CONFM_KEY 포함', () => {
+  assert.match(read('scripts/scan-build-secrets.mjs'), /process\.env\.JUSO_CONFM_KEY,/);
+  assert.doesNotMatch(codeOnly('src/domain/addressResolutionShadow/jusoShadow.ts'), /JUSO_CONFM_KEY/, '브라우저 코드에 키 이름 없음');
+});
 await check('모든 fixture는 SAMPLE 표기', () => {
   for (const name of readdirSync('tests/fixtures/juso')) assert.match(fixture(name)._label, /^SAMPLE/, name);
 });
@@ -83,12 +87,23 @@ await check('타임아웃 → 2회 재시도 후 TIMEOUT, 값 없음', async () 
   const keepAlive = setInterval(() => {}, 10); // AbortSignal.timeout timers are unref'd
   const result = await juso.searchJusoAddress('q', { env: KEY_ENV, fetchImpl: hang, timeoutMs: 20 }).finally(() => clearInterval(keepAlive));
   assert.equal(result.state, 'TIMEOUT'); assert.equal(calls, 3); assert.deepEqual(result.candidates, []);
+  const deaf = () => { calls += 1; return new Promise(() => {}); }; // ignores the abort signal entirely
+  calls = 0;
+  const started = Date.now();
+  const capped = await juso.searchJusoAddress('q', { env: KEY_ENV, fetchImpl: deaf, totalTimeoutMs: 150 });
+  assert.equal(capped.state, 'TIMEOUT'); assert.equal(capped.errorCode, 'TOTAL_TIMEOUT');
+  assert.ok(Date.now() - started < 1000, `전체 상한(재시도 포함) 초과: ${Date.now() - started}ms`);
+  assert.equal(juso.TOTAL_TIMEOUT_MS, 3000);
   const net = await juso.searchJusoAddress('q', { env: KEY_ENV, fetchImpl: async () => { throw new TypeError('fetch failed'); } });
   assert.equal(net.state, 'ERROR'); assert.equal(net.errorCode, 'NETWORK');
 });
-await check('NaN·형식 오류 후보는 버림(값을 만들지 않음)', async () => {
+await check('NaN·필드 누락 행이 있으면 CONTRACT_MISMATCH(NO_RESULT 아님), 값 없음', async () => {
   const { result } = await search(fixture('sample-nan.json'));
-  assert.equal(result.state, 'NO_RESULT'); assert.equal(result.dropped, 2); assert.deepEqual(result.candidates, []);
+  assert.equal(result.state, 'CONTRACT_MISMATCH'); assert.equal(result.dropped, 2); assert.deepEqual(result.candidates, []);
+  const partial = fixture('sample-multiple.json'); delete partial.results.juso[1].admCd;
+  const mixed = (await search(partial)).result;
+  assert.equal(mixed.state, 'CONTRACT_MISMATCH', '1건만 남아도 단건 일치로 보이면 안 됨'); assert.equal(mixed.dropped, 1); assert.deepEqual(mixed.candidates, []);
+  assert.deepEqual(jusoShadow.planJusoShadow('P', mixed, null, () => 'x').values, []);
   assert.equal(juso.normalizeJusoRow({ admCd: '9999999999', mtYn: '0', lnbrMnnm: '1.5', lnbrSlno: '0' }), null);
   assert.equal(juso.normalizeJusoRow({ admCd: '9999999999', mtYn: 'Y', lnbrMnnm: '1', lnbrSlno: '0' }), null);
 });
@@ -157,7 +172,7 @@ await check('쓰기: 플래그 꺼짐이면 0건, 켜도 덮어쓰기 없음(추
 const { default: handler } = await import('../api/property-discovery.mjs');
 const realFetch = globalThis.fetch;
 const KAKAO_DOC = { documents: [{ x: '127.0', y: '37.0', address: { address_name: KAKAO_MARKER, b_code: '1111111111', region_1depth_name: '카카오시', main_address_no: '1', sub_address_no: '0', mountain_yn: 'N' }, road_address: { address_name: KAKAO_MARKER } }] };
-const runHandler = async (env) => {
+const runHandler = async (env, { slowJuso = false } = {}) => {
   const saved = { ...process.env };
   for (const key of ['JUSO_SHADOW_ENABLED', 'JUSO_CONFM_KEY', 'DATA_GO_KR_SERVICE_KEY', 'VWORLD_API_KEY']) delete process.env[key];
   Object.assign(process.env, { KAKAO_REST_API_KEY: 'test-kakao' }, env);
@@ -165,16 +180,16 @@ const runHandler = async (env) => {
   globalThis.fetch = async (input) => {
     const url = String(input);
     calls.push(url);
-    if (url.includes('business.juso.go.kr')) return new Response(JSON.stringify(fixture('sample-single.json')), { status: 200 });
+    if (url.includes('business.juso.go.kr')) return slowJuso ? new Promise(() => {}) : new Response(JSON.stringify(fixture('sample-single.json')), { status: 200 });
     if (url.includes('/v2/local/search/address.json')) return new Response(JSON.stringify(KAKAO_DOC), { status: 200 });
     if (url.includes('/v2/local/search/category.json')) return new Response(JSON.stringify({ documents: [] }), { status: 200 });
     throw new Error(`예상하지 못한 요청: ${url}`);
   };
-  const headers = {}; let body = '';
+  const headers = {}; let body = ''; const startedAt = Date.now();
   const response = { statusCode: 0, setHeader: (k, v) => { headers[k] = v; }, end: (b) => { body = String(b ?? ''); } };
   try { await handler({ method: 'GET', url: '/api/property-discovery?query=샘플시%20샘플구%20샘플로%201', headers: {} }, response); }
   finally { globalThis.fetch = realFetch; process.env = saved; }
-  return { status: response.statusCode, body: JSON.parse(body), juso: calls.filter((u) => u.includes('juso')).length };
+  return { status: response.statusCode, body: JSON.parse(body), juso: calls.filter((u) => u.includes('juso')).length, ms: Date.now() - startedAt };
 };
 await check('핸들러: 플래그 꺼짐 → 응답 동일·juso 요청 0회(키가 있어도)', async () => {
   const plain = await runHandler({});
@@ -198,6 +213,14 @@ await check('핸들러: 플래그 켜짐·키 있음 → addressShadow는 juso �
   assert.equal(on.body.addressShadow.state, 'OK');
   assert.doesNotMatch(JSON.stringify(on.body.addressShadow), /KAKAO|카카오|1111111111|test-key-not-real/);
   assert.equal(on.body.address.lotAddress, KAKAO_MARKER, 'Property 쪽 address는 그대로(쓰기 없음)');
+});
+await check('핸들러: 응답 없는 juso도 discovery를 약 3초 넘게 늦추지 않음(TIMEOUT 첨부, 나머지 동일)', async () => {
+  const plain = await runHandler({});
+  const slow = await runHandler({ JUSO_SHADOW_ENABLED: '1', JUSO_CONFM_KEY: 'test-key-not-real' }, { slowJuso: true });
+  assert.equal(slow.status, 200);
+  assert.equal(slow.body.addressShadow.state, 'TIMEOUT');
+  assert.ok(slow.ms < juso.TOTAL_TIMEOUT_MS + 700, `discovery 지연 ${slow.ms}ms`);
+  const { addressShadow, ...rest } = slow.body; assert.deepEqual(rest, plain.body);
 });
 await check('새 쓰기 경로 코드에 Kakao 참조 없음', () => {
   for (const file of ['api/_lib/jusoAddress.mjs', 'src/domain/addressResolutionShadow/jusoShadow.ts']) {

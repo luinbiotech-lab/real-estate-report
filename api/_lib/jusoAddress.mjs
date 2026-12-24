@@ -13,7 +13,11 @@
  * Rules:
  *  - No key (JUSO_CONFM_KEY) → NOT_CONNECTED ("데이터 미연결") and no request at all.
  *  - juso error codes (HTTP 200 + errorCode ≠ "0") are reported as ERROR and not retried; no result is NO_RESULT.
- *  - Timeout / network / HTTP 5xx: retried twice, then TIMEOUT or ERROR. A failure never falls back to the 카카오 path.
+ *  - The whole lookup, retries included, is capped at TOTAL_TIMEOUT_MS (3 s): on expiry it returns TIMEOUT at once, so
+ *    the discovery response is never delayed beyond that.
+ *  - Rows that do not match the expected fields are dropped; if any row is dropped the whole result is CONTRACT_MISMATCH
+ *    (never OK or NO_RESULT), so a partly understood answer can never look like a single match.
+ *  - Timeout / network / HTTP 5xx: retried twice within the cap, then TIMEOUT or ERROR. A failure never falls back to the 카카오 path.
  *  - A candidate whose 법정동코드 or 지번 numbers do not parse is dropped (never NaN, never guessed).
  *  - The key is never logged or returned.
  */
@@ -21,7 +25,8 @@ export const JUSO_ADDR_LINK_URL = 'https://business.juso.go.kr/addrlink/addrLink
 export const JUSO_PROVIDER = 'juso-road-address';
 export const JUSO_SOURCE_LABEL = '행정안전부 도로명주소 검색API';
 export const NOT_CONNECTED_LABEL = '데이터 미연결';
-const DEFAULT_TIMEOUT_MS = 5000;
+const DEFAULT_TIMEOUT_MS = 3000;
+export const TOTAL_TIMEOUT_MS = 3000;
 const RETRIES = 2;
 
 /** Server flag. Off unless the environment says exactly "1". */
@@ -69,17 +74,27 @@ export function normalizeJusoRow(row) {
  * Search one keyword. fetchImpl and env are injectable for tests; production uses global fetch and process.env.
  * Returns { state, provider, label, ... } — never throws.
  */
-export async function searchJusoAddress(keyword, { env = process.env, fetchImpl = globalThis.fetch, timeoutMs = DEFAULT_TIMEOUT_MS, now = () => new Date().toISOString() } = {}) {
+export async function searchJusoAddress(keyword, { env = process.env, fetchImpl = globalThis.fetch, timeoutMs = DEFAULT_TIMEOUT_MS, totalTimeoutMs = TOTAL_TIMEOUT_MS, now = () => new Date().toISOString() } = {}) {
   const base = { provider: JUSO_PROVIDER, source: JUSO_SOURCE_LABEL, query: String(keyword ?? ''), retrievedAt: now() };
   const confmKey = jusoKey(env);
   if (!confmKey) return { ...base, state: 'NOT_CONNECTED', label: NOT_CONNECTED_LABEL, candidates: [] };
   if (!base.query.trim()) return { ...base, state: 'ERROR', errorCode: 'EMPTY_KEYWORD', candidates: [] };
   const url = `${JUSO_ADDR_LINK_URL}?${new URLSearchParams(jusoRequestParams(base.query, confmKey))}`;
+  const deadline = Date.now() + totalTimeoutMs;
+  const overall = AbortSignal.timeout(totalTimeoutMs);
+  let timer;
+  // Hard cap: resolves TIMEOUT at the deadline even if fetchImpl ignores the abort signal.
+  const expired = new Promise((resolve) => { timer = setTimeout(() => resolve({ ...base, state: 'TIMEOUT', errorCode: 'TOTAL_TIMEOUT', candidates: [] }), totalTimeoutMs); });
+  try { return await Promise.race([attempts(), expired]); } finally { clearTimeout(timer); }
+
+  async function attempts() {
   let last = { state: 'ERROR', errorCode: 'UNKNOWN' };
   for (let attempt = 0; attempt <= RETRIES; attempt++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return { ...base, state: 'TIMEOUT', errorCode: 'TOTAL_TIMEOUT', candidates: [] };
     let response;
     try {
-      response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
+      response = await fetchImpl(url, { signal: AbortSignal.any([AbortSignal.timeout(Math.min(timeoutMs, remaining)), overall]) });
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
       last = { state: timedOut ? 'TIMEOUT' : 'ERROR', errorCode: timedOut ? 'TIMEOUT' : 'NETWORK' };
@@ -94,10 +109,13 @@ export async function searchJusoAddress(keyword, { env = process.env, fetchImpl 
     if (errorCode !== '0') return { ...base, state: 'ERROR', errorCode: errorCode || 'MISSING_ERROR_CODE', errorMessage: text(common.errorMessage), candidates: [] };
     const rows = Array.isArray(data?.results?.juso) ? data.results.juso : [];
     const candidates = rows.map(normalizeJusoRow).filter(Boolean);
-    if (!candidates.length) return { ...base, state: 'NO_RESULT', totalCount: intOrUndefined(common.totalCount) ?? 0, dropped: rows.length, candidates: [] };
-    return { ...base, state: 'OK', totalCount: intOrUndefined(common.totalCount) ?? candidates.length, dropped: rows.length - candidates.length, candidates };
+    const dropped = rows.length - candidates.length;
+    if (dropped > 0) return { ...base, state: 'CONTRACT_MISMATCH', errorCode: 'FIELD_MISSING_OR_INVALID', totalCount: intOrUndefined(common.totalCount), dropped, candidates: [] };
+    if (!candidates.length) return { ...base, state: 'NO_RESULT', totalCount: intOrUndefined(common.totalCount) ?? 0, dropped: 0, candidates: [] };
+    return { ...base, state: 'OK', totalCount: intOrUndefined(common.totalCount) ?? candidates.length, dropped: 0, candidates };
   }
   return { ...base, ...last, candidates: [] };
+  }
 }
 
 /** Flagged entry point for the discovery handler: null when the flag is off (response unchanged). */

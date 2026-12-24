@@ -27,7 +27,7 @@ export interface JusoCandidate {
 }
 export interface JusoAddressShadow {
   provider: 'juso-road-address';
-  state: 'OK' | 'NOT_CONNECTED' | 'ERROR' | 'TIMEOUT' | 'NO_RESULT';
+  state: 'OK' | 'NOT_CONNECTED' | 'ERROR' | 'TIMEOUT' | 'NO_RESULT' | 'CONTRACT_MISMATCH';
   query: string;
   retrievedAt: string;
   candidates: JusoCandidate[];
