@@ -1,4 +1,5 @@
 import type { MapProvider, StaticMapImageProvider } from './types';
+import { MapServiceError } from './types';
 
 /**
  * B9 (카카오 대체 설계 v0.4 §1, 2026-12-24): which provider's image a static map request actually returned.
@@ -34,6 +35,17 @@ export function imageProviderFromHeader(value: string | null | undefined): Stati
 }
 export const imageProviderFromResponse = (response: { headers: { get(name: string): string | null } }) =>
   imageProviderFromHeader(response.headers.get(MAP_IMAGE_PROVIDER_HEADER));
+
+/**
+ * The VWorld attribution (and the aerial kind label) may only be drawn on an image the proxy says is VWorld. The
+ * container proxy (server/proxy.mjs) has no VWorld branch and answers provider=vworld with a NAVER image; stamping
+ * "© 국토교통부 브이월드" on it would misattribute it. Throws so the caller stores nothing and the map fallback chain
+ * moves on. (Owner decision pending: whether the container proxy gets a real VWorld branch.)
+ */
+export function assertVworldImage(response: { headers: { get(name: string): string | null } }): void {
+  const provider = imageProviderFromResponse(response);
+  if (provider !== 'vworld') throw new MapServiceError('request-failed', `VWorld 지도가 아닌 이미지(${provider})라 VWorld 출처를 표시하지 않습니다.`);
+}
 
 export function staticMapProvenance(requestedProvider: MapProvider['id'], imageProvider: StaticMapImageProvider): StaticMapProvenance {
   const label = requestedProvider === imageProvider

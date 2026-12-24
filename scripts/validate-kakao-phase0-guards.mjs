@@ -81,6 +81,58 @@ for (const [name, run] of [['Vercel api/_lib/providerProxy.mjs', vercelStatic], 
     }
   });
 }
+// Run the real vworldMapProvider against each proxy. Network = the proxies above; DOM/canvas = recording fakes, so a
+// stamp (VWorld attribution drawn) is observable. A non-VWorld image must be rejected before anything is drawn.
+const typesModule = await importTs('src/services/maps/types.ts');
+const provenanceModule = await importTs('src/services/maps/staticMapProvenance.ts');
+const loadVworldProvider = (proxyFetch) => {
+  const drawn = [];
+  const fakeCanvas = () => ({ width: 0, height: 0, getContext: () => new Proxy({ measureText: () => ({ width: 10 }), getImageData: () => ({ data: new Uint8ClampedArray(128 * 72 * 4).fill(255) }) }, {
+    get: (target, key) => key in target ? target[key] : (...args) => drawn.push([String(key), ...args.filter((arg) => typeof arg === 'string')]),
+    set: () => true,
+  }), toDataURL: () => 'data:image/png;base64,U1RBTVBFRA==' });
+  class FakeImage { set src(_) { this.naturalWidth = 800; this.naturalHeight = 450; queueMicrotask(() => this.onload?.()); } }
+  const compiled = ts.transpileModule(read('src/services/maps/vworldMapProvider.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const module = { exports: {} };
+  const imports = {
+    './types': typesModule,
+    './staticMapProvenance': provenanceModule,
+    './proxyClient': { proxyFetch, getProxyStatus: () => ({ vworldConfigured: true }) },
+  };
+  runInNewContext(`(function(require, module, exports) { ${compiled}\n})`, {
+    Image: FakeImage, URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} },
+    document: { createElement: () => fakeCanvas() }, queueMicrotask, Promise, Math, Error,
+  })((name) => { if (!Object.hasOwn(imports, name)) throw new Error(`Unexpected runtime import: ${name}`); return imports[name]; }, module, module.exports);
+  return { provider: module.exports, drawn };
+};
+const proxyFetchVia = (run) => async (_path, params) => {
+  const result = await run(params.provider);
+  return new Response(result.body, { status: result.status, headers: { 'content-type': 'image/png', ...(result.header ? { [MAP_IMAGE_PROVIDER_HEADER]: result.header } : {}) } });
+};
+const containerVworldFetch = async (path, params) => {
+  upstreamCalls = [];
+  const response = await realFetch(`http://127.0.0.1:${PROXY_PORT}${path}?${new URLSearchParams(params)}`, { headers: { origin: 'http://localhost:5174' } });
+  return response;
+};
+await check('B9: 컨테이너 provider=vworld(NAVER 이미지)는 VWorld 출처를 찍지 않고 거부(저장 0)', async () => {
+  const probe = await containerStatic('vworld');
+  assert.equal(probe.header, 'naver', '컨테이너 프록시에 VWorld 분기가 생겼다면 이 검사와 노트를 갱신할 것');
+  const { provider, drawn } = loadVworldProvider(containerVworldFetch);
+  const coords = { latitude: 37.48, longitude: 126.99 };
+  await assert.rejects(provider.vworldMapProvider.createStaticMap(coords), /VWorld 지도가 아닌 이미지\(naver\)/);
+  await assert.rejects(provider.createVworldAerialImage(coords), /VWorld 지도가 아닌 이미지/);
+  await assert.rejects(provider.createReportLocationMap(coords), /VWorld 지도가 아닌 이미지/);
+  assert.deepEqual(drawn, [], '거부 전에 아무것도 그리지 않음');
+  const noHeader = loadVworldProvider(async () => new Response(Buffer.from('x'), { status: 200, headers: { 'content-type': 'image/png' } }));
+  await assert.rejects(noHeader.provider.vworldMapProvider.createStaticMap(coords), /unknown/);
+  assert.deepEqual(noHeader.drawn, []);
+});
+await check('B9: 실제 VWorld 이미지(Vercel 프록시)는 지금처럼 VWorld 출처를 찍음', async () => {
+  const { provider, drawn } = loadVworldProvider(proxyFetchVia(vercelStatic));
+  const image = await provider.vworldMapProvider.createStaticMap({ latitude: 37.48, longitude: 126.99 });
+  assert.equal(image.imageProvider, 'vworld');
+  assert.ok(drawn.some(([op, text]) => op === 'fillText' && /브이월드/.test(text ?? '')), 'VWorld 출처 문구');
+});
 await check('B9: 라벨은 헤더로만 결정, 헤더 없음·이상값은 unknown', () => {
   assert.equal(imageProviderFromHeader(null), 'unknown');
   assert.equal(imageProviderFromHeader(''), 'unknown');
@@ -93,9 +145,11 @@ await check('B9: 라벨은 헤더로만 결정, 헤더 없음·이상값은 unkn
   assert.match(staticMapProvenance('kakao', 'unknown').label, /unknown/);
 });
 await check('B9: 클라이언트 3개 제공자가 헤더로 이미지 제공자를 기록', () => {
-  for (const file of ['src/services/maps/kakaoMapService.ts', 'src/services/maps/naverMapProvider.ts', 'src/services/maps/vworldMapProvider.ts']) {
+  for (const file of ['src/services/maps/kakaoMapService.ts', 'src/services/maps/naverMapProvider.ts']) {
     assert.match(read(file), /imageProvider: imageProviderFromResponse\(response\)/, file);
   }
+  // VWorld: every proxy call checks the header before drawing (3 call sites; runtime-tested above).
+  assert.equal((read('src/services/maps/vworldMapProvider.ts').match(/assertVworldImage\(response\)/g) || []).length, 3);
   assert.match(mapService, /provenance: staticMapProvenance\(provider\.id, image\.imageProvider\)/);
   assert.match(importJob, /row\.generatedMapImageSource = map\.provenance\.label/);
   assert.doesNotMatch(importJob, /mapService\.createStaticMap\(/, '라벨 없는 정적 지도 저장 경로');
