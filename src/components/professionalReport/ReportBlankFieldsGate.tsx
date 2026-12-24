@@ -1,12 +1,14 @@
 import { Alert, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
-import { REPORT_BLANK_HIDE_NOTICE, REPORT_REQUIRED_NOTICE, blankFieldsSummary, requiredBlankFields, type ReportBlankField } from '../../domain/professionalReport/reportBlankFields';
+import { ONE_PAGE_MISSING_ASKING_PRICE_WARNING, REPORT_BLANK_HIDE_NOTICE, REPORT_REQUIRED_NOTICE, blankFieldsSummary, requiredBlankFields, type ReportBlankField } from '../../domain/professionalReport/reportBlankFields';
 
 /*
  * Pre-publish check for blank report fields (owner decision 2026-10-30): ask whether the values will be entered first;
  * only an explicit "숨김 처리하고 계속" publishes with the blank fields hidden. Rendered outside the printable area.
  */
-export function ReportBlankFieldsDialog({ open, fields, actionLabel, onEnterValues, onContinue, onClose }: {
+export function ReportBlankFieldsDialog({ open, fields, actionLabel, priceMisreadRisk = false, onEnterValues, onContinue, onClose }: {
   open: boolean;
+  /** 1P only: no asking price while the calculated 공시지가 토지가액 leads the price band (rehearsal 2026-12-24). */
+  priceMisreadRisk?: boolean;
   fields: ReportBlankField[];
   actionLabel: string;
   onEnterValues: () => void;
@@ -20,6 +22,7 @@ export function ReportBlankFieldsDialog({ open, fields, actionLabel, onEnterValu
   return <Dialog open={open} onClose={onClose} aria-labelledby="report-blank-fields-title" fullWidth maxWidth="sm">
     <DialogTitle id="report-blank-fields-title">{blankCount ? `입력되지 않은 항목이 ${blankCount}개 있습니다` : `1P에서 잘리는 문구가 ${long.length}개 있습니다`}</DialogTitle>
     <DialogContent>
+      {priceMisreadRisk && <Alert severity="error" sx={{ mb: 1.5 }} data-testid="report-asking-price-misread"><b>{ONE_PAGE_MISSING_ASKING_PRICE_WARNING}</b> 「값 입력하러 가기」로 희망매매가를 입력하거나, 확인 후 그대로 계속할 수 있습니다.</Alert>}
       {required.length > 0 && <>
         <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="report-required-fields"><b>주의 — 필수 항목 {required.length}개 미입력.</b> {REPORT_REQUIRED_NOTICE}</Alert>
         <Stack direction="row" useFlexGap flexWrap="wrap" gap={0.75} sx={{ mb: 1.5 }}>
@@ -47,7 +50,14 @@ export function ReportBlankFieldsDialog({ open, fields, actionLabel, onEnterValu
 }
 
 /** Persistent notice next to the report (never inside the printable sheet). */
-export function ReportBlankFieldsNotice({ fields: allFields, acknowledged, className }: { fields: ReportBlankField[]; acknowledged: boolean; className?: string }) {
+export function ReportBlankFieldsNotice({ fields: allFields, acknowledged, className, priceMisreadRisk = false }: { fields: ReportBlankField[]; acknowledged: boolean; className?: string; priceMisreadRisk?: boolean }) {
+  const priceNotice = priceMisreadRisk && <Alert severity={acknowledged ? 'info' : 'error'} className={className} data-testid="report-asking-price-misread-notice">
+    {acknowledged ? '주의사항 확인됨 — ' : '주의 — '}{ONE_PAGE_MISSING_ASKING_PRICE_WARNING}
+  </Alert>;
+  return <>{priceNotice}<ReportBlankFieldsNoticeBody fields={allFields} acknowledged={acknowledged} className={className} /></>;
+}
+
+function ReportBlankFieldsNoticeBody({ fields: allFields, acknowledged, className }: { fields: ReportBlankField[]; acknowledged: boolean; className?: string }) {
   const fields = allFields.filter((field) => !field.tooLong);
   const long = allFields.filter((field) => field.tooLong);
   if (!fields.length && long.length) return <Alert severity={acknowledged ? 'info' : 'warning'} className={className} data-testid="report-long-fields-notice">

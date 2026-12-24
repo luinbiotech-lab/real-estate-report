@@ -13,9 +13,9 @@ import { createReportDraftOnce } from '../services/reportEngine/reportDraftSingl
 import type { ReportSnapshot } from '../domain/propertyDataRoom/types';
 import type { Property } from '../types';
 import { DaonOnePageMaster } from '../components/professionalReport/DaonOnePageMaster';
-import { findPriceEstimate, type AchievablePriceEstimate } from '../domain/professionalReport/priceLayerView';
+import { findPriceEstimate, priceLayerCells, type AchievablePriceEstimate } from '../domain/professionalReport/priceLayerView';
 import { ReportBlankFieldsDialog, ReportBlankFieldsNotice } from '../components/professionalReport/ReportBlankFieldsGate';
-import { blankFieldsSignature, needsBlankFieldConfirmation, onePageBlankFields, onePageLengthWarnings } from '../domain/professionalReport/reportBlankFields';
+import { blankFieldsSignature, needsBlankFieldConfirmation, onePageAskingPriceMisreadRisk, onePageBlankFields, onePageLengthWarnings } from '../domain/professionalReport/reportBlankFields';
 import '../daon-one-page-master.css';
 import '../assets/fonts/noto-sans-kr/index.css';
 import '../report-device-fit.css';
@@ -108,6 +108,8 @@ export default function DocumentPreview() {
   const property = current.property;
   const blankFields = [...onePageBlankFields(property), ...onePageLengthWarnings(property)];
   const blankAcknowledgedNow = !needsBlankFieldConfirmation(blankFields, blankAcknowledged);
+  // Same cells the 1P price band draws: no asking price + calculated 공시지가 토지가액 → warn before print/PDF (2026-12-24).
+  const priceMisreadRisk = onePageAskingPriceMisreadRisk(priceLayerCells(property, current.priceEstimate));
   const runOutput = (output: 'pdf' | 'print') => { if (output === 'pdf') void fixedPdf.save(); else fixedPdf.guardPrint(print); };
   const requestOutput = (output: 'pdf' | 'print') => {
     setPendingOutput(output);
@@ -122,10 +124,11 @@ export default function DocumentPreview() {
       <Button variant="contained" startIcon={<PictureAsPdfRounded />} disabled={fixedPdf.state.phase === 'working'} onClick={() => requestOutput('pdf')}>{fixedPdf.state.phase === 'working' ? 'PDF 만드는 중…' : 'PDF 저장'}</Button>
     </div>
     <FixedPdfStatus state={fixedPdf.state} onClose={fixedPdf.reset} onFallbackPrint={() => { fixedPdf.reset(); fixedPdf.guardPrint(print); }} className="preview-blank-notice" />
-    <ReportBlankFieldsNotice fields={blankFields} acknowledged={blankAcknowledgedNow} className="preview-blank-notice" />
+    <ReportBlankFieldsNotice fields={blankFields} acknowledged={blankAcknowledgedNow} priceMisreadRisk={priceMisreadRisk} className="preview-blank-notice" />
     <ReportBlankFieldsDialog
       open={blankDialogOpen}
       fields={blankFields}
+      priceMisreadRisk={priceMisreadRisk}
       actionLabel={pendingOutput === 'pdf' ? 'PDF 저장' : '브라우저 인쇄'}
       onClose={() => setBlankDialogOpen(false)}
       onEnterValues={() => { setBlankDialogOpen(false); navigate(`/property/${encodeURIComponent(property.id)}/edit`); }}

@@ -225,4 +225,24 @@ for (const file of ['src/components/professionalReport/DaonOnePageMaster.tsx', '
   if (/risks/.test(onePage)) fail('1P에 리스크가 표시되게 바뀌었습니다: 리스크 칸 안내 문구를 고치세요.');
 }
 
+// 2026-12-24 rehearsal (BYC 숭인동 1-4): no asking price → the 1P price band leads with the calculated 공시지가 토지가액
+// (약 164억원), which reads as the asking price. The 1P MASTER is unchanged; the app must warn before print/PDF and let the
+// user choose (enter the price, or continue). Never block, never change the PDF.
+{
+  const noAsk = pv.priceLayerCells({ landAreaPyeong: 300, estimatedOfficialLandValue: 16_400_000_000, officialLandPriceYear: '2026' }, null);
+  if (!blank.onePageAskingPriceMisreadRisk(noAsk)) fail('희망매매가 없이 공시지가 토지가액만 있으면 호가 오해 경고가 나와야 합니다.');
+  if (blank.onePageAskingPriceMisreadRisk(pv.priceLayerCells({ ...base8 }, est))) fail('희망매매가가 있으면 호가 오해 경고가 없어야 합니다.');
+  if (blank.onePageAskingPriceMisreadRisk(pv.priceLayerCells({ landAreaPyeong: 300 }, null))) fail('공시지가 토지가액이 없으면 호가 오해 경고가 없어야 합니다.');
+  if (blank.ONE_PAGE_MISSING_ASKING_PRICE_WARNING !== '희망매매가가 비어 있습니다. 이대로 만들면 공시지가 토지가액(계산값)이 가장 큰 숫자로 보여 호가로 오해될 수 있습니다.') fail('호가 오해 경고 문구가 바뀌었습니다.');
+  // The warning rides on the existing pre-publish gate: salePrice blank is already a required blank field, so the dialog opens.
+  if (!blank.onePageBlankFields({ ...full, salePrice: 0 }).some((f) => f.key === 'salePrice' && f.required)) fail('희망매매가 공란은 필수 공란으로 발행 전 팝업을 열어야 합니다.');
+  const previewSrc = readFileSync('src/pages/DocumentPreview.tsx', 'utf8');
+  for (const marker of ['onePageAskingPriceMisreadRisk(priceLayerCells(property, current.priceEstimate))', 'priceMisreadRisk={priceMisreadRisk}']) if (!previewSrc.includes(marker)) fail(`1P 호가 오해 경고 연결 누락: ${marker}`);
+  if ((previewSrc.match(/priceMisreadRisk=\{priceMisreadRisk\}/g) ?? []).length !== 2) fail('1P 호가 오해 경고는 상시 안내와 발행 전 팝업 둘 다에 전달해야 합니다.');
+  const gateSrc = readFileSync('src/components/professionalReport/ReportBlankFieldsGate.tsx', 'utf8');
+  for (const marker of ['data-testid="report-asking-price-misread"', 'data-testid="report-asking-price-misread-notice"', 'ONE_PAGE_MISSING_ASKING_PRICE_WARNING']) if (!gateSrc.includes(marker)) fail(`호가 오해 경고 표시 누락: ${marker}`);
+  if (/disabled=\{[^}]*priceMisreadRisk/.test(gateSrc)) fail('호가 오해 경고는 발행을 막으면 안 됩니다(사용자 선택).');
+  for (const file of ['src/components/professionalReport/DaonOnePageMaster.tsx', 'src/components/professionalReport/DaonDetail7PageMaster.tsx']) if (/MisreadRisk|MISSING_ASKING_PRICE/.test(readFileSync(file, 'utf8'))) fail(`${file}: 호가 오해 경고는 앱 화면에만 두고 MASTER(PDF)를 바꾸지 않습니다.`);
+}
+
 console.log(`Report blank-field policy validation passed (1P blank fields for empty property: ${fields.length}, 7P: ${detailAll.length}).`);

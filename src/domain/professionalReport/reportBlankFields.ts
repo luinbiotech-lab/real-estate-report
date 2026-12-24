@@ -45,6 +45,18 @@ export const REPORT_REQUIRED_NOTICE = '필수 항목이 비어 있습니다. 이
 /** Placeholder phrases that must never be printed in a published MASTER (they read as data but carry none). */
 export const REPORT_PLACEHOLDER_PATTERN = /확인 필요|검토 필요|분석 필요/;
 
+/*
+ * 1P price-band misread risk (rehearsal 2026-12-24, BYC 숭인동 1-4): with no asking price the 1P price band leads with the
+ * calculated 공시지가 기준 토지가액 (e.g. 약 164억원) as its biggest figure, which a reader can take for the asking price.
+ * The 1P MASTER stays as it is; the app warns before print/PDF and the user chooses (enter the price, or continue).
+ */
+export const ONE_PAGE_MISSING_ASKING_PRICE_WARNING = '희망매매가가 비어 있습니다. 이대로 만들면 공시지가 토지가액(계산값)이 가장 큰 숫자로 보여 호가로 오해될 수 있습니다.';
+
+/** True when the 1P price band has no asking-price cell but shows the calculated 공시지가 토지가액. */
+export function onePageAskingPriceMisreadRisk(cells: ReadonlyArray<{ key: string }>) {
+  return !cells.some((cell) => cell.key === 'asking') && cells.some((cell) => cell.key === 'official');
+}
+
 export const REPORT_BLANK_HIDE_NOTICE = '입력되지 않은 항목은 리포트에서 숨김 처리되어 발행됩니다.';
 
 export function isBlankText(value: string | null | undefined) {
