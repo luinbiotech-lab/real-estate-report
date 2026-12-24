@@ -169,3 +169,11 @@ export function hasFieldCheckRecord(spatial: { floorPlans?: FieldCheckRows; spac
 export function profileSourceLine(fieldChecked: boolean): string {
   return fieldChecked ? '자료기준: 건축물대장·현장 확인' : '자료기준: 건축물대장';
 }
+
+export function profileSubtitle(fieldChecked: boolean): string {
+  return fieldChecked ? '공적자료와 현장 이용을 함께 보는 자산 구성' : '공적자료로 보는 자산 구성';
+}
+
+export function locationSourceLine(fieldChecked: boolean): string {
+  return fieldChecked ? '입지표현: 공개 지도·현장 확인 기준' : '입지표현: 공개 지도 기준';
+}

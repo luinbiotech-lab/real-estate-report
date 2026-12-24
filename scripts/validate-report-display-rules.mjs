@@ -253,6 +253,14 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   eq(profileSourceLine(true), '자료기준: 건축물대장·현장 확인', 'field check → original footer');
   const src = readFileSync('src/components/professionalReport/DaonDetail7PageMaster.tsx', 'utf8');
   if (src.includes('source="자료기준: 건축물대장·현장 확인"')) fail('7P page 2 footer must not print a fixed 현장 확인');
-  if (!src.includes('source={profileSourceLine(hasFieldCheckRecord(model.spatial))}')) fail('7P page 2 footer must use profileSourceLine(hasFieldCheckRecord(model.spatial))');
-  console.log('PASS 7P page 2 footer: 현장 확인 only with a field_checked record');
+  if (!src.includes('const fieldChecked = hasFieldCheckRecord(model.spatial);') || !src.includes('source={profileSourceLine(fieldChecked)}')) fail('7P page 2 footer must use profileSourceLine(hasFieldCheckRecord(model.spatial))');
+  const { profileSubtitle, locationSourceLine } = rules;
+  eq(profileSubtitle(false).includes('현장'), false, 'no field check → page 2 subtitle must not mention 현장');
+  eq(locationSourceLine(false).includes('현장'), false, 'no field check → page 3 source must not cite 현장 확인');
+  eq(locationSourceLine(true), '입지표현: 공개 지도·현장 확인 기준', 'field check → original page 3 source');
+  for (const text of [profileSourceLine(false), profileSubtitle(false), locationSourceLine(false)]) if (/확인 필요/.test(text)) fail(`fallback must not use 확인 필요: ${text}`);
+  if (src.includes('subtitle="공적자료와 현장 이용을 함께 보는 자산 구성"')) fail('7P page 2 subtitle must not print a fixed 현장 이용');
+  if (src.includes('source="입지표현: 공개 지도·현장 확인 기준"')) fail('7P page 3 source must not print a fixed 현장 확인');
+  if (!src.includes('subtitle={profileSubtitle(fieldChecked)}') || !src.includes('source={locationSourceLine(fieldChecked)}')) fail('7P page 2 subtitle / page 3 source must use the field-check rule');
+  console.log('PASS 7P page 2 footer/subtitle + page 3 source: 현장 확인 only with a field_checked record');
 }
