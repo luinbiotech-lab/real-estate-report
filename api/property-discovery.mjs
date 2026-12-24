@@ -1,6 +1,7 @@
 import { allowedOrigin, fail, securityHeaders, sendJson } from './_lib/providerProxy.mjs';
 import { estimateAchievablePrice, sameLegalDong } from './_lib/priceLayers.mjs';
 import { RESIDENTIAL_APIS, residentialMarket } from './_lib/residentialTrades.mjs';
+import { resolveAddressShadow } from './_lib/jusoAddress.mjs';
 
 const KAKAO_ADDRESS = 'https://dapi.kakao.com/v2/local/search/address.json';
 const KAKAO_CATEGORY = 'https://dapi.kakao.com/v2/local/search/category.json';
@@ -605,9 +606,13 @@ export default async function handler(request,response){
   if(request.method!=='GET') return fail(response,405,'METHOD_NOT_ALLOWED','GET 요청만 지원합니다.',origin);
   const query=new URL(request.url||'/', 'https://vercel.invalid').searchParams.get('query')?.trim();
   if(!query) return fail(response,400,'INVALID_REQUEST','주소 또는 지번을 입력해 주세요.',origin);
+  // P1 (카카오 대체 설계 v0.4): juso runs in parallel only when JUSO_SHADOW_ENABLED=1, and is only attached as
+  // addressShadow for the client shadow store. Flag off → null → every response below is unchanged.
+  const shadowPromise=resolveAddressShadow(query);
+  const withShadow=async(body)=>{ const shadow=await shadowPromise; return shadow ? {...body,addressShadow:shadow} : body; };
   try{
     const address=await kakaoResolve(query);
-    if(!address) return sendJson(response,200,{status:'not_found',query,publicDataConfigured:Boolean(process.env.DATA_GO_KR_SERVICE_KEY)},origin);
+    if(!address) return sendJson(response,200,await withShadow({status:'not_found',query,publicDataConfigured:Boolean(process.env.DATA_GO_KR_SERVICE_KEY)}),origin);
     const [kakaoEvidence,stationResult]=await Promise.all([kakaoPoiEvidence(address),safeProvider('nearestStation',()=>nearestStation(address))]);
     const station=stationResult.ok ? stationResult.value : null;
     const key=normalizedServiceKey(process.env.DATA_GO_KR_SERVICE_KEY||'');
@@ -616,7 +621,7 @@ export default async function handler(request,response){
       ? await safeProvider('vworldLandProfile',()=>vworldLandProfile(address,vworldKey))
       : {label:'vworldLandProfile',ok:false,value:null,error:'VWORLD_API_KEY 미설정'};
     const landProfile=vworldResult.ok ? vworldResult.value : null;
-    if(!key) return sendJson(response,200,{
+    if(!key) return sendJson(response,200,await withShadow({
       status:'partial',publicDataConfigured:false,vworldConfigured:Boolean(vworldKey),address,building:null,floors:[],
       landProfile,
       providerStatus:{vworldLandProfile:{ok:vworldResult.ok,error:vworldResult.error},nearestStation:{ok:stationResult.ok,error:stationResult.error}},
@@ -626,7 +631,7 @@ export default async function handler(request,response){
       kakaoPoiEvidence:kakaoEvidence,
       nearestStation:station,
       sources:{address:'Kakao Local Address API',kakaoPoi:'Kakao Local Category Search',landProfile:'국토교통부 VWorld NED 토지정보'}
-    },origin);
+    }),origin);
 
     const months=monthsBack(6);
     const titlePromise=safeProvider('buildingTitle',()=>building('getBrTitleInfo',address,key));
@@ -679,7 +684,7 @@ export default async function handler(request,response){
     const residential=residentialType
       ? await residentialMarket({propertyType:residentialType,resolved:address,key,months,target:{complexName:buildingTitle?.buildingName||''},xmlItems,fetcher:(url)=>fetchWithTimeout(url)}).catch((error)=>({propertyType:residentialType,error:error instanceof Error?error.message:String(error),apiStatus:{}}))
       : null;
-    return sendJson(response,200,{
+    return sendJson(response,200,await withShadow({
       priceEstimate,
       status:Object.values(providerStatus).every((item)=>item.ok) ? 'ok' : 'partial',publicDataConfigured:true,vworldConfigured:Boolean(vworldKey),address,building:buildingTitle,providerStatus,landProfile,
       propertyType,
@@ -703,7 +708,7 @@ export default async function handler(request,response){
         landProfile:'국토교통부 VWorld NED 토지정보'
       },
       collectedAt:new Date().toISOString()
-    },origin);
+    }),origin);
   }catch(error){
     return fail(response,502,'DISCOVERY_FAILED',error instanceof Error?error.message:'부동산 공공데이터 조회에 실패했습니다.',origin);
   }

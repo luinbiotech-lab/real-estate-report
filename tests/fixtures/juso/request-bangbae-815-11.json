@@ -1,0 +1,11 @@
+{
+  "_label": "SAMPLE 요청 형태만 — 응답 없음, 실제 값 없음. 키는 자리표시자. 파라미터명은 ASSUMPTION.",
+  "url": "https://business.juso.go.kr/addrlink/addrLinkApi.do",
+  "params": {
+    "confmKey": "<JUSO_CONFM_KEY>",
+    "currentPage": "1",
+    "countPerPage": "10",
+    "keyword": "서울특별시 서초구 방배동 815-11",
+    "resultType": "json"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "_label": "SAMPLE — 합성 데이터. 실제 juso 응답이 아니며 응답 필드명은 ASSUMPTION(공식 개발자 가이드 미확인). 값은 모두 가짜(샘플시·9999… 코드).",
+  "results": {
+    "common": {
+      "errorCode": "0",
+      "errorMessage": "정상",
+      "totalCount": "1",
+      "currentPage": "1",
+      "countPerPage": "10"
+    },
+    "juso": [
+      {
+        "roadAddr": "샘플시 샘플구 샘플산길 5 (샘플동)",
+        "roadAddrPart1": "샘플시 샘플구 샘플산길 5",
+        "jibunAddr": "샘플시 샘플구 샘플동 산 7",
+        "admCd": "9999999998",
+        "mtYn": "1",
+        "lnbrMnnm": "7",
+        "lnbrSlno": "0",
+        "siNm": "샘플시",
+        "sggNm": "샘플구",
+        "emdNm": "샘플동",
+        "rn": "샘플로",
+        "bdMgtSn": "SAMPLE-BDMGTSN",
+        "relJibun": ""
+      }
+    ]
+  }
+}

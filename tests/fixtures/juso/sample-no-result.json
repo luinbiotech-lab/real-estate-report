@@ -1,0 +1,13 @@
+{
+  "_label": "SAMPLE — 합성 데이터. 실제 juso 응답이 아니며 응답 필드명은 ASSUMPTION(공식 개발자 가이드 미확인). 값은 모두 가짜(샘플시·9999… 코드).",
+  "results": {
+    "common": {
+      "errorCode": "0",
+      "errorMessage": "정상",
+      "totalCount": "0",
+      "currentPage": "1",
+      "countPerPage": "10"
+    },
+    "juso": []
+  }
+}
