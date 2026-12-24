@@ -1,4 +1,5 @@
 import type { Property } from '../../types';
+import { sqmToPyeong } from '../professionalReport/calculations';
 
 export const VERIFICATION_FIELD_REGISTRY = {
   propertyNumber: '물건번호',
@@ -52,6 +53,19 @@ export type VerificationFieldKey = keyof typeof VERIFICATION_FIELD_REGISTRY;
 
 export function isVerificationFieldKey(value: string): value is VerificationFieldKey {
   return Object.prototype.hasOwnProperty.call(VERIFICATION_FIELD_REGISTRY, value);
+}
+
+/**
+ * Property fields an approved candidate sets. 대지면적 ㎡ carries its 평 (㎡ ÷ 3.305785) so the pair never splits and
+ * no separate 평 candidate is needed (2026-12-24 review).
+ */
+export function approvedCandidatePatch(fieldKey: string, candidateValue: unknown): Record<string, unknown> {
+  const patch: Record<string, unknown> = { [fieldKey]: candidateValue };
+  if (fieldKey === 'landAreaSqm') {
+    const pyeong = sqmToPyeong(Number(candidateValue));
+    if (pyeong != null) patch.landAreaPyeong = Math.round(pyeong * 100) / 100;
+  }
+  return patch;
 }
 
 export function verificationFieldLabel(value: string): string {

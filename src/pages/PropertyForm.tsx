@@ -97,7 +97,7 @@ export default function PropertyForm({ settings }: { settings: Settings }) {
     try {
       const data = buildPropertyToSave(property, id, loadState, new Date().toISOString(), () => crypto.randomUUID());
       await (id ? propertyRepository.update(data) : propertyRepository.create(data));
-      if (discoveryResult) await publicPropertyDiscoveryService.persist(data.id, discoveryResult);
+      if (discoveryResult) await publicPropertyDiscoveryService.persist(data.id, discoveryResult, data);
       await marketPresenceService.persist(data);
       await streetViewProvenanceService.ensure(data);
       // Address → registration → Data Room: land on the saved property hub, new or edited.

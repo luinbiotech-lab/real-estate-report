@@ -177,6 +177,94 @@ function normalizeTitle(row={}) {
 }
 
 /*
+ * 2026-12-24 (G1, BYC 숭인동 빌딩 1982): old single-building 표제부 rows leave 대지면적·건축면적·건폐율·용적률·주차 as 0.
+ * The same service's 총괄표제부 (getBrRecapTitleInfo; fields platArea/archArea/bcRat/vlRat/totPkngCnt per the
+ * data.go.kr swagger) may hold them. A recap value is used only for a field the 표제부 left 미기재, only when it is a
+ * positive number (a recap 0 is 미기재 too), and is tagged fieldSources[key]='총괄표제부'. Nothing is computed.
+ * Review fix (same day): a 총괄표제부 describes a whole 대지/단지, so it is used only when it provably describes this one
+ * building on this one lot (see recapEligibility); otherwise nothing is filled. The filled values are still
+ * unverified register values: the client saves them as an 'unverified' Data Room source for human verification.
+ */
+export const RECAP_FILLABLE_FIELDS=['landAreaSqm','buildingAreaSqm','buildingCoverageRate','floorAreaRatio','parkingOfficial'];
+const RECAP_SOURCE_FIELD={landAreaSqm:'platArea',buildingAreaSqm:'archArea',buildingCoverageRate:'bcRat',floorAreaRatio:'vlRat',parkingOfficial:'totPkngCnt'};
+const TITLE_ONLY_KEYS={landAreaSqm:['landAreaSqm','landAreaPyeong'],buildingAreaSqm:['buildingAreaSqm','buildingAreaPyeong'],buildingCoverageRate:['buildingCoverageRate'],floorAreaRatio:['floorAreaRatio'],parkingOfficial:['parkingOfficial']};
+export function needsRecapTitle(title){
+  return Boolean(title && RECAP_FILLABLE_FIELDS.some((key)=>(title.unrecordedFields||[]).includes(key)));
+}
+// A count the register left blank (or not a whole number) is unknown (null), never 0.
+const registerCount=(value)=>{
+  const text=String(value??'').trim();
+  if(text==='') return null;
+  const n=Number(text);
+  return Number.isInteger(n)&&n>=0 ? n : null;
+};
+const lotNo=(value)=>{ const text=String(value??'').trim(); return text==='' ? '' : text.padStart(4,'0'); };
+const plainAddress=(value)=>String(value??'').replace(/\s+/g,'').trim();
+/** The recap row must name the queried lot: bun/ji (and 시군구/법정동 when given) or, without bun/ji, the same 대지위치. */
+export function recapLotMatches(recap={}, lot={}, title={}){
+  const rb=lotNo(recap.bun), rj=lotNo(recap.ji);
+  const recapPlat=plainAddress(recap.platPlc), titlePlat=plainAddress(title?.lotAddress);
+  if(recapPlat && titlePlat && recapPlat!==titlePlat) return false;
+  if(rb || rj){
+    if(!rb || !rj || !lot?.bun || rb!==lotNo(lot.bun) || rj!==lotNo(lot.ji||'0')) return false;
+    for(const key of ['sigunguCd','bjdongCd']){
+      const given=String(recap[key]??'').trim();
+      if(given && String(lot?.[key]??'').trim()!==given) return false;
+    }
+    return true;
+  }
+  return Boolean(recapPlat && titlePlat);
+}
+/**
+ * Which fields a 총괄표제부 row may fill. All recap-fillable fields only when the lot has one 표제부, exactly one recap row
+ * for this lot, and the recap's own counts say 주건축물 1 · 부속건축물 0. 대지면적 additionally needs 외필지수 0 (else the
+ * recap 대지 spans several 필지). A lot with several 표제부 may take only that 대지면적. Unknown counts → nothing.
+ */
+export function recapEligibility(title, recapRows=[], {titleCount=1, lot}={}){
+  const rows=asArray(recapRows);
+  if(!title || !rows.length) return {allowed:[],reason:'no_recap_row'};
+  if(rows.length!==1) return {allowed:[],reason:'multiple_recap_rows'};
+  const recap=rows[0];
+  if(!recapLotMatches(recap,lot,title)) return {allowed:[],reason:'recap_lot_mismatch_or_unknown'};
+  const main=registerCount(recap.mainBldCnt), attached=registerCount(recap.atchBldCnt), otherLots=registerCount(recap.bylotCnt);
+  const landOk=otherLots===0;
+  if(titleCount<=1){
+    if(main!==1 || attached!==0) return {allowed:[],reason:'recap_building_counts_not_single_or_unknown'};
+    return {allowed:RECAP_FILLABLE_FIELDS.filter((key)=>key!=='landAreaSqm' || landOk),reason:landOk?'':'recap_other_lot_count_unknown'};
+  }
+  return landOk ? {allowed:['landAreaSqm'],reason:'multiple_titles_land_area_only'} : {allowed:[],reason:'recap_other_lot_count_unknown'};
+}
+export function applyRecapTitle(title, recapRows=[], options={}){
+  if(!title) return title;
+  const {allowed}=recapEligibility(title,recapRows,options);
+  if(!allowed.length) return title;
+  const recap=asArray(recapRows)[0];
+  const filled=[];
+  const out={...title};
+  for(const key of allowed){
+    if(!(title.unrecordedFields||[]).includes(key)) continue;
+    const value=num(recap[RECAP_SOURCE_FIELD[key]]);
+    if(!(value>0)) continue;
+    out[key]=value;
+    if(key==='landAreaSqm') out.landAreaPyeong=pyeong(value);
+    if(key==='buildingAreaSqm') out.buildingAreaPyeong=pyeong(value);
+    filled.push(key);
+  }
+  if(!filled.length) return title;
+  // The 표제부's own (pre-merge) values, so its Data Room source never records a 총괄표제부 value as its own.
+  const titleOnly={unrecordedFields:[...(title.unrecordedFields||[])]};
+  for(const key of filled) for(const field of TITLE_ONLY_KEYS[key]) titleOnly[field]=title[field]??null;
+  out.unrecordedFields=(title.unrecordedFields||[]).filter((key)=>!filled.includes(key));
+  out.fieldSources={...(title.fieldSources||{}),...Object.fromEntries(filled.map((key)=>[key,'총괄표제부']))};
+  out.recapTitle={
+    rawPk:recap.mgmBldrgstPk||'',filledFields:filled,titleOnly,
+    counts:{mainBldCnt:registerCount(recap.mainBldCnt),atchBldCnt:registerCount(recap.atchBldCnt),bylotCnt:registerCount(recap.bylotCnt)},
+    source:'국토교통부 건축HUB 건축물대장 총괄표제부(getBrRecapTitleInfo)'
+  };
+  return out;
+}
+
+/*
  * Property type from public records (Issue #37). Never guesses a unit (호실): several register titles on one lot are reported
  * as multipleBuildings so the UI can ask the user to choose. basis lists the evidence actually used; when the building
  * register has no title the result is 'unconfirmed' (not "no building").
@@ -541,8 +629,15 @@ export default async function handler(request,response){
     },origin);
 
     const months=monthsBack(6);
-    const [titleResult,floorResult,zoneResult,commercialResult,landResult,electricityResult,gasResult,businessResult]=await Promise.all([
-      safeProvider('buildingTitle',()=>building('getBrTitleInfo',address,key)),
+    const titlePromise=safeProvider('buildingTitle',()=>building('getBrTitleInfo',address,key));
+    // 총괄표제부 is asked only when the 표제부 left a recap-fillable field 미기재 (see applyRecapTitle); it is chained onto
+    // the 표제부 inside this batch so its latency is not added after the batch. A failure only marks it in providerStatus.
+    const recapPromise=titlePromise.then((result)=>{
+      const first=result.ok && result.value[0] ? normalizeTitle(result.value[0]) : null;
+      return needsRecapTitle(first) ? safeProvider('buildingRecapTitle',()=>building('getBrRecapTitleInfo',address,key)) : null;
+    });
+    const [titleResult,recapResult,floorResult,zoneResult,commercialResult,landResult,electricityResult,gasResult,businessResult]=await Promise.all([
+      titlePromise,recapPromise,
       safeProvider('buildingFloors',()=>building('getBrFlrOulnInfo',address,key)),
       safeProvider('landUseZones',()=>building('getBrJijiguInfo',address,key)),
       safeProvider('commercialTrades',()=>tradeRows(NRG_BASE,'getRTMSDataSvcNrgTrade',address.sigunguCd,key,months)),
@@ -560,7 +655,13 @@ export default async function handler(request,response){
     const providerStatus=Object.fromEntries([
       titleResult,floorResult,zoneResult,commercialResult,landResult,electricityResult,gasResult,businessResult,vworldResult,stationResult
     ].map(result=>[result.label,{ok:result.ok,error:result.error}]));
-    const buildingTitle=titles[0] ? normalizeTitle(titles[0]) : null;
+    const titleOnly=titles[0] ? normalizeTitle(titles[0]) : null;
+    const recapOptions={titleCount:titles.length,lot:address};
+    const buildingTitle=recapResult?.ok ? applyRecapTitle(titleOnly,recapResult.value,recapOptions) : titleOnly;
+    if(recapResult){
+      const skipped=recapResult.ok && !buildingTitle?.recapTitle ? recapEligibility(titleOnly,recapResult.value,recapOptions).reason : '';
+      providerStatus[recapResult.label]={ok:recapResult.ok,error:recapResult.error,...(skipped?{note:skipped}:{})};
+    }
     // Rows of another dong are dropped; rows with a blank dong (or a lookup without a dong) are kept but never counted as same dong.
     const subjectDong=String(address.region3||'').trim();
     const inDongOrUnknown=r=>!subjectDong || !r.legalDong || sameLegalDong(r.legalDong,subjectDong);
@@ -570,7 +671,7 @@ export default async function handler(request,response){
     const landUseZones=zones.map(normalizeZone).filter(zone=>zone.name);
     const usageEvidence=normalizeEnergy(electricityRaw,gasRaw,months);
     // Owner request 2026-11-01: achievable-price estimate from ALL comparable rows (the lists below are truncated to 40).
-    const subjectLandAreaSqm=(landProfile?.landAreaSqm>0 ? landProfile.landAreaSqm : buildingTitle?.landAreaSqm>0 ? buildingTitle.landAreaSqm : undefined);
+    const subjectLandAreaSqm=(landProfile?.landAreaSqm>0 ? landProfile.landAreaSqm : titleOnly?.landAreaSqm>0 ? titleOnly.landAreaSqm : undefined); // 총괄표제부 대지면적 is an unverified candidate, not an estimate input
     const priceEstimate=estimateAchievablePrice({landAreaSqm:subjectLandAreaSqm,rows:marketRows,subjectDong});
     const propertyType=titleResult.ok ? classifyPropertyType({titles:titles.map(normalizeTitle),landProfile}) : {type:'unconfirmed',label:PROPERTY_TYPE_LABELS.unconfirmed,confidence:'none',basis:['건축물대장 조회 실패 — 유형 미확인'],multipleBuildings:false};
     // Issue #37 phase 2: residential sale/jeonse/monthly APIs are called only for a residential type (each needs its own approval).
@@ -592,6 +693,7 @@ export default async function handler(request,response){
       sources:{
         address:'Kakao Local Address API',
         building:'국토교통부 건축HUB 건축물대장정보',
+        buildingRecap:buildingTitle?.recapTitle ? '국토교통부 건축HUB 건축물대장 총괄표제부' : '',
         commercial:'국토교통부 상업업무용 부동산 매매 실거래가',
         land:'국토교통부 토지 매매 실거래가',
         residential:residentialType ? RESIDENTIAL_APIS[residentialType].map((api)=>api.label).join(' · ') : '',
