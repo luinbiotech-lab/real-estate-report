@@ -289,7 +289,7 @@ console.log('Interior/Spatial workspace validation passed.');
   if (unit.tag !== '계산값' || unit.value !== `${Math.round(4_150_000_000 / 50.85 / 10_000).toLocaleString('ko-KR')}만/평`) fail(`평당가 계산값 오류: ${unit.value}`);
   if (stats.filter((s) => s.tag === '입력값').length !== 4) fail('입력값 표시 오류');
   const empty = screen.mastheadStats({ salePrice: 0, landAreaPyeong: 0 });
-  if (empty.some((s) => s.tag !== '미입력') || empty.find((s) => s.label === '대지 평당가').value !== '계산 불가') fail('빈 값은 미입력/계산 불가로 표시해야 합니다(0원 금지).');
+  if (empty.some((s) => s.tag !== '미입력') || empty.find((s) => s.label === '대지 평당가').value !== '미입력') fail('빈 값은 미입력으로 표시해야 합니다(0원·부정 표현 금지).');
   const noRoom = screen.trustRows(full, undefined);
   if (noRoom.at(-1).value !== '확인 불가') fail('Data Room 실패 시 0이 아니라 확인 불가로 표시해야 합니다.');
   const rows = screen.trustRows(full, { officiallyVerified: 2, unverified: 1, verificationPending: 3, requiredSourcePresent: 4, requiredOfficiallyVerified: 0, requiredDocumentTotal: 4, reports: 0, reportReady: false });
