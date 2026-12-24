@@ -21,7 +21,10 @@ async function withMapFallback<T>(operation: (provider: MapProvider) => Promise<
 }
 // Same fallback order as before; also returns which provider answered so the stored label names the real image source (B9).
 async function createStaticMapWithProvenance(coordinates: Coordinates): Promise<{ dataUrl: string; provenance: StaticMapProvenance }> {
-  return withMapFallback(async (provider) => ({ dataUrl: await provider.createStaticMap(coordinates), provenance: staticMapProvenance(provider.id) }), activeStaticMapProviders);
+  return withMapFallback(async (provider) => {
+    const image = await provider.createStaticMap(coordinates);
+    return { dataUrl: image.dataUrl, provenance: staticMapProvenance(provider.id, image.imageProvider) };
+  }, activeStaticMapProviders);
 }
 async function geocodeWithFallback(address: string): Promise<AddressCandidate[]> {
   const providers = activeMapProviders();
@@ -49,7 +52,7 @@ export const mapService = {
     { id: 'vworld-map', label: vworldMapProvider.label, configured: vworldMapProvider.isConfigured(), role: '보고서 정적 지도(출처 표기)' },
     { id: 'naver-map', label: naverMapProvider.label, configured: naverMapProvider.isConfigured(), role: '주소 · 정적 지도 fallback' },
     { id: 'kakao-poi', label: kakaoPoiProvider.label, configured: kakaoPoiProvider.isConfigured(), role: '주변 POI' },
-    { id: 'kakao-fallback', label: kakaoMapProvider.label, configured: kakaoMapProvider.isConfigured(), role: '주소 fallback · 정적 지도 이미지는 NAVER' },
+    { id: 'kakao-fallback', label: kakaoMapProvider.label, configured: kakaoMapProvider.isConfigured(), role: '지도 fallback' },
     { id: 'google-future', label: 'Google Maps', configured: false, role: '향후 해외용 Provider' },
   ],
 };

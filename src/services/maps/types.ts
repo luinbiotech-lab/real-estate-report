@@ -6,11 +6,15 @@ export interface PoiCandidate extends Coordinates { id: string; name: string; ka
 export type MapServiceErrorCode = 'missing-key' | 'no-results' | 'request-failed' | 'proxy-unavailable' | 'auth-failed';
 export class MapServiceError extends Error { constructor(public code: MapServiceErrorCode, message: string) { super(message); } }
 
+export type StaticMapImageProvider = 'vworld' | 'naver' | 'kakao' | 'unknown';
+export interface StaticMapImage { dataUrl: string; imageProvider: StaticMapImageProvider }
+
 export interface MapProvider {
   readonly id: 'naver' | 'kakao' | 'google' | 'vworld'; readonly label: string;
   isConfigured(): boolean;
   geocode(address: string): Promise<AddressCandidate[]>;
-  createStaticMap(coordinates: Coordinates): Promise<string>;
+  /** dataUrl is the image as before; imageProvider comes from the proxy's x-map-image-provider header (B9). */
+  createStaticMap(coordinates: Coordinates): Promise<StaticMapImage>;
 }
 export interface PoiProvider {
   readonly id: 'kakao' | 'google'; readonly label: string;

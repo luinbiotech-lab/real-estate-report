@@ -155,6 +155,13 @@ const VWORLD_LAYER_URLS = {
   cadastral: (lat, lon) => vworldCadastralUrl(lat, lon),
 };
 
+/*
+ * B9 (2026-12-24): every static-map image response names the provider whose image it really is, so the client never
+ * guesses from the requested provider. Exposed for cross-origin clients. Must match server/proxy.mjs.
+ */
+export const MAP_IMAGE_PROVIDER_HEADER = 'x-map-image-provider';
+export const mapImageProviderHeaders = (provider) => ({ [MAP_IMAGE_PROVIDER_HEADER]: provider, 'access-control-expose-headers': MAP_IMAGE_PROVIDER_HEADER });
+
 async function vworldStaticMap(latitude, longitude, response, origin, layer = 'map') {
   if (!vworldConfigured()) return fail(response, 503, 'API_NOT_CONFIGURED', 'VWorld API 설정이 없습니다.', origin);
   const upstream = await fetch((VWORLD_LAYER_URLS[layer] || VWORLD_LAYER_URLS.map)(latitude, longitude));
@@ -163,7 +170,7 @@ async function vworldStaticMap(latitude, longitude, response, origin, layer = 'm
   if (!upstream.ok || !type.startsWith('image/')) return fail(response, 502, 'UPSTREAM_ERROR', 'VWorld 지도 이미지를 받지 못했습니다.', origin);
   response.statusCode = 200;
   response.setHeader('content-type', type);
-  for (const [key, value] of Object.entries(securityHeaders(origin))) response.setHeader(key, value);
+  for (const [key, value] of Object.entries({ ...securityHeaders(origin), ...mapImageProviderHeaders('vworld') })) response.setHeader(key, value);
   response.end(Buffer.from(await upstream.arrayBuffer()));
 }
 
@@ -184,7 +191,7 @@ export async function staticMap(searchParams, response, origin) {
   if (!upstream.ok) return relayJson(upstream, response, 'NAVER Static Map', origin);
   response.statusCode = 200;
   response.setHeader('content-type', upstream.headers.get('content-type') || 'image/png');
-  for (const [key, value] of Object.entries(securityHeaders(origin))) response.setHeader(key, value);
+  for (const [key, value] of Object.entries({ ...securityHeaders(origin), ...mapImageProviderHeaders('naver') })) response.setHeader(key, value);
   response.end(Buffer.from(await upstream.arrayBuffer()));
 }
 

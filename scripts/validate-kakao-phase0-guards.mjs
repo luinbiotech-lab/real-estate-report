@@ -22,35 +22,81 @@ const walk = (dir) => readdirSync(dir).flatMap((name) => {
 });
 const CODE_FILES = ['src', 'api', 'server'].flatMap(walk).sort();
 
-// ---------------------------------------------------------------- 1. B9 label
-const { staticMapProvenance } = await importTs('src/services/maps/staticMapProvenance.ts');
-const proxy = read('api/_lib/providerProxy.mjs');
-const staticMapFn = proxy.slice(proxy.indexOf('export async function staticMap('), proxy.indexOf('export async function poiSearch('));
-const kakaoService = read('src/services/maps/kakaoMapService.ts');
+// ---------------------------------------------------------------- 1. B9 label (header contract)
+// Both proxies are run for real with a stubbed upstream fetch (no network, fake keys): every static-map image response
+// must carry x-map-image-provider = the provider whose upstream was called, and pass the upstream bytes through unchanged.
+const { staticMapProvenance, imageProviderFromHeader, MAP_IMAGE_PROVIDER_HEADER } = await importTs('src/services/maps/staticMapProvenance.ts');
 const mapService = read('src/services/maps/mapService.ts');
 const importJob = read('src/services/importAutomation/importJobService.ts');
 const mapPanel = read('src/components/MapAutomationPanel.tsx');
+const kakaoService = read('src/services/maps/kakaoMapService.ts');
 
-await check('B9: 운영 프록시 staticMap에 Kakao 분기 없음(provider=kakao → NAVER Static)', () => {
-  assert.ok(staticMapFn.length > 0, 'staticMap 함수를 찾지 못함');
-  assert.doesNotMatch(staticMapFn, /kakao/i, 'staticMap에 Kakao 분기가 생겼다면 staticMapProvenance 표를 다시 확인할 것');
-  assert.match(staticMapFn, /fetch\(`\$\{NAVER_STATIC\}/);
+const UPSTREAM_BYTES = { naver: Buffer.from('NAVER-PNG-BYTES'), kakao: Buffer.from('KAKAO-PNG-BYTES'), vworld: Buffer.from('VWORLD-PNG-BYTES') };
+const upstreamOf = (url) => /ntruss\.com\/map-static/.test(url) ? 'naver' : /dapi\.kakao\.com\/v2\/maps\/staticmap/.test(url) ? 'kakao' : /api\.vworld\.kr\/req\/image/.test(url) ? 'vworld' : null;
+const realFetch = globalThis.fetch;
+let upstreamCalls = [];
+globalThis.fetch = async (input, init) => {
+  const url = String(input instanceof Request ? input.url : input);
+  if (/^http:\/\/127\.0\.0\.1:/.test(url)) return realFetch(input, init);
+  const provider = upstreamOf(url);
+  if (!provider) throw new Error(`테스트 중 예상하지 못한 외부 요청: ${url}`);
+  upstreamCalls.push(provider);
+  return new Response(UPSTREAM_BYTES[provider], { status: 200, headers: { 'content-type': 'image/png' } });
+};
+Object.assign(process.env, { NAVER_MAP_CLIENT_ID: 'test-id', NAVER_MAP_CLIENT_SECRET: 'test-secret', KAKAO_REST_API_KEY: 'test-kakao', VWORLD_API_KEY: 'test-vworld' });
+
+const { staticMap } = await import('../api/_lib/providerProxy.mjs');
+const vercelStatic = async (provider) => {
+  upstreamCalls = [];
+  const headers = {}; const chunks = [];
+  const response = { statusCode: 0, setHeader: (key, value) => { headers[key.toLowerCase()] = value; }, end: (body) => chunks.push(Buffer.from(body ?? '')) };
+  await staticMap(new URLSearchParams({ provider, latitude: '37.48', longitude: '126.99' }), response, 'http://localhost:5174');
+  return { status: response.statusCode, header: headers[MAP_IMAGE_PROVIDER_HEADER], expose: headers['access-control-expose-headers'], body: Buffer.concat(chunks), upstream: upstreamCalls };
+};
+
+const PROXY_PORT = 20000 + Math.floor(Math.random() * 20000);
+process.env.MAP_PROXY_PORT = String(PROXY_PORT);
+process.env.MAP_PROXY_HOST = '127.0.0.1';
+process.env.MAP_PROXY_ALLOWED_ORIGINS = 'http://localhost:5174';
+await import('../server/proxy.mjs');
+const containerStatic = async (provider) => {
+  upstreamCalls = [];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await realFetch(`http://127.0.0.1:${PROXY_PORT}/api/maps/static?${new URLSearchParams({ provider, latitude: '37.48', longitude: '126.99' })}`, { headers: { origin: 'http://localhost:5174' } });
+      return { status: response.status, header: response.headers.get(MAP_IMAGE_PROVIDER_HEADER), expose: response.headers.get('access-control-expose-headers'), body: Buffer.from(await response.arrayBuffer()), upstream: upstreamCalls };
+    } catch (error) { if (attempt > 20) throw error; await new Promise((resolve) => setTimeout(resolve, 100)); }
+  }
+};
+
+for (const [name, run] of [['Vercel api/_lib/providerProxy.mjs', vercelStatic], ['컨테이너 server/proxy.mjs', containerStatic]]) {
+  await check(`B9 헤더 계약: ${name} — 헤더 = 실제 호출한 upstream, 바이트 그대로`, async () => {
+    for (const provider of ['kakao', 'naver', 'vworld']) {
+      const result = await run(provider);
+      assert.equal(result.status, 200, `${provider} 요청 상태`);
+      assert.equal(result.upstream.length, 1, `${provider}: upstream 1회`);
+      assert.equal(result.header, result.upstream[0], `${provider} 요청: 헤더가 실제 upstream(${result.upstream[0]})과 다름`);
+      assert.match(String(result.expose), new RegExp(MAP_IMAGE_PROVIDER_HEADER), '교차 origin에서도 헤더를 읽을 수 있어야 함');
+      assert.ok(result.body.equals(UPSTREAM_BYTES[result.upstream[0]]), `${provider}: 이미지 바이트가 upstream과 다름`);
+    }
+  });
+}
+await check('B9: 라벨은 헤더로만 결정, 헤더 없음·이상값은 unknown', () => {
+  assert.equal(imageProviderFromHeader(null), 'unknown');
+  assert.equal(imageProviderFromHeader(''), 'unknown');
+  assert.equal(imageProviderFromHeader('google'), 'unknown');
+  assert.equal(imageProviderFromHeader(' NAVER '), 'naver');
+  assert.match(staticMapProvenance('kakao', 'naver').label, /^NAVER Static Map \(kakao 요청\)$/);
+  assert.match(staticMapProvenance('kakao', 'kakao').label, /^Kakao/);
+  assert.equal(staticMapProvenance('naver', 'naver').label, 'NAVER Static Map');
+  assert.equal(staticMapProvenance('kakao', 'unknown').imageProvider, 'unknown');
+  assert.match(staticMapProvenance('kakao', 'unknown').label, /unknown/);
 });
-await check('B9: Kakao fallback 라벨은 실제 제공자 NAVER', () => {
-  const kakao = staticMapProvenance('kakao');
-  assert.equal(kakao.imageProvider, 'naver');
-  assert.match(kakao.label, /^NAVER Static Map/);
-  assert.equal(staticMapProvenance('naver').label, 'NAVER Static Map');
-  assert.equal(staticMapProvenance('vworld').imageProvider, 'vworld');
-  assert.throws(() => staticMapProvenance('google'));
-});
-await check('B9: 요청·이미지는 그대로(provider=kakao 요청, blob → data URL)', () => {
-  assert.match(kakaoService, /proxyFetch\('\/api\/maps\/static', \{ provider: 'kakao', latitude: String\(latitude\), longitude: String\(longitude\) \}\);\n  return blobToDataUrl\(await response\.blob\(\)\);/);
-  assert.match(mapService, /const staticMapProviders: MapProvider\[\] = \[vworldMapProvider, naverMapProvider, kakaoMapProvider\];/);
-  assert.match(mapService, /createStaticMap: \(coordinates: Coordinates\): Promise<string> => createStaticMapWithProvenance\(coordinates\)\.then\(\(result\) => result\.dataUrl\)/);
-});
-await check('B9: 저장 경로가 실제 제공자 라벨을 기록', () => {
-  assert.match(mapService, /provenance: staticMapProvenance\(provider\.id\)/);
+await check('B9: 클라이언트 3개 제공자가 헤더로 이미지 제공자를 기록', () => {
+  for (const file of ['src/services/maps/kakaoMapService.ts', 'src/services/maps/naverMapProvider.ts', 'src/services/maps/vworldMapProvider.ts']) {
+    assert.match(read(file), /imageProvider: imageProviderFromResponse\(response\)/, file);
+  }
+  assert.match(mapService, /provenance: staticMapProvenance\(provider\.id, image\.imageProvider\)/);
   assert.match(importJob, /row\.generatedMapImageSource = map\.provenance\.label/);
   assert.doesNotMatch(importJob, /mapService\.createStaticMap\(/, '라벨 없는 정적 지도 저장 경로');
   assert.match(mapPanel, /change\('mapImage', map\.dataUrl\); setStatus\(`지도 생성 완료 · \$\{map\.provenance\.label\}`\)/);
@@ -184,58 +230,59 @@ await check(`설계 §1 Kakao 쓰기 경로 ${DESIGN_WRITE_PATHS.length}곳 앵�
   for (const [file, anchor, label] of DESIGN_WRITE_PATHS) assert.match(read(file), anchor, `${label} (${file})`);
 });
 
-// Every line that mentions Kakao or calls a discovery/map write helper, per file. kind: write = 설계 쓰기 경로,
+// Every match (not line) that mentions Kakao or calls a discovery/map write helper, per file. kind: write = 설계 쓰기 경로,
 // write+ = 설계에 없던 쓰기 경로(phase0 노트), source = 공급자·프록시, read = 표시·타입·문서 문자열·가드.
-const SINK = /kakao|mapService\.(geocode|createStaticMap\w*|searchNearby|keywordSearch)\b|\b(discoveryPatchFrom|discoveryFillEmpty|fillEmpty|patchFrom|refreshExisting|mergePoiIntoBriefing)\b/i;
+const SINK = /kakao|mapService\.(geocode|createStaticMap\w*|searchNearby|keywordSearch)\b|\b(discoveryPatchFrom|discoveryFillEmpty|fillEmpty|patchFrom|refreshExisting|mergePoiIntoBriefing)\b/gi; // every match counts, so a second sink on an already-counted line is caught
 const INVENTORY = {
-  'api/_lib/providerProxy.mjs': [12, 'source'],
-  'api/property-discovery.mjs': [25, 'source'],
-  'api/status.mjs': [2, 'read'],
-  'server/env.mjs': [1, 'read'],
-  'server/proxy.mjs': [17, 'source'],
-  'src/components/BrandMapEditor.tsx': [1, 'read'],
-  'src/components/BrandMapRenderer.tsx': [5, 'read'],
-  'src/components/ExteriorVerificationPanel.tsx': [5, 'write+'], // 로드뷰 확인 → Property.streetViewVerification
-  'src/components/MapAutomationPanel.tsx': [9, 'write'],
-  'src/components/PortfolioMapPanel.tsx': [10, 'read'],
-  'src/components/PropertyPublicDiscoveryPanel.tsx': [11, 'write'],
-  'src/components/propertyScreen/LocationPanel.tsx': [13, 'read'],
+  'api/_lib/providerProxy.mjs': [18, 'source'],
+  'api/property-discovery.mjs': [36, 'source'],
+  'api/status.mjs': [3, 'read'],
+  'server/env.mjs': [2, 'read'],
+  'server/proxy.mjs': [33, 'source'],
+  'src/components/BrandMapEditor.tsx': [2, 'read'],
+  'src/components/BrandMapRenderer.tsx': [8, 'read'],
+  'src/components/ExteriorVerificationPanel.tsx': [6, 'write+'], // 로드뷰 확인 → Property.streetViewVerification
+  'src/components/MapAutomationPanel.tsx': [11, 'write'],
+  'src/components/PortfolioMapPanel.tsx': [13, 'read'],
+  'src/components/PropertyPublicDiscoveryPanel.tsx': [12, 'write'],
+  'src/components/propertyScreen/LocationPanel.tsx': [15, 'read'],
   'src/domain/addressResolutionShadow/shadowStore.ts': [4, 'read'],
   'src/domain/platform/publicListingSnapshot.ts': [1, 'read'],
-  'src/domain/propertyDetail/locationSummary.ts': [6, 'read'],
+  'src/domain/propertyDetail/locationSummary.ts': [8, 'read'],
   'src/domain/propertyDiscovery/discoveryPatch.ts': [3, 'write'],
-  'src/pages/ExcelImport.tsx': [2, 'read'],
-  'src/pages/PropertyDiscoveryPage.tsx': [8, 'write'],
+  'src/pages/ExcelImport.tsx': [4, 'read'],
+  'src/pages/PropertyDiscoveryPage.tsx': [9, 'write'],
   'src/pages/PropertyForm.tsx': [2, 'write'],
-  'src/pages/SettingsPage.tsx': [2, 'read'],
-  'src/services/importAutomation/importJobService.ts': [10, 'write'],
+  'src/pages/SettingsPage.tsx': [3, 'read'],
+  'src/services/importAutomation/importJobService.ts': [16, 'write'],
   'src/services/importAutomation/types.ts': [4, 'read'],
   'src/services/locationIntelligence/types.ts': [1, 'read'],
-  'src/services/maps/kakaoMapService.ts': [23, 'source'],
-  'src/services/maps/kakaoPoiProvider.ts': [6, 'source'],
-  'src/services/maps/mapService.ts': [12, 'source'],
-  'src/services/maps/poiService.ts': [2, 'write'],
-  'src/services/maps/proxyClient.ts': [7, 'read'],
+  'src/services/maps/kakaoMapService.ts': [29, 'source'],
+  'src/services/maps/kakaoPoiProvider.ts': [12, 'source'],
+  'src/services/maps/mapService.ts': [18, 'source'],
+  'src/services/maps/poiService.ts': [3, 'write'],
+  'src/services/maps/proxyClient.ts': [10, 'read'],
   'src/services/maps/staticMapProvenance.ts': [5, 'read'],
-  'src/services/maps/types.ts': [3, 'read'],
+  'src/services/maps/types.ts': [4, 'read'],
   'src/services/maps/vworldMapProvider.ts': [1, 'read'],
   'src/services/propertyQuickCreateService.ts': [1, 'write+'], // patchFrom → 새 Property (설계 목록에 없음)
-  'src/services/publicPropertyDiscoveryService.ts': [22, 'write'],
+  'src/services/publicPropertyDiscoveryService.ts': [27, 'write'],
   'src/services/remoteMigrationHandoffService.ts': [2, 'read'],
   'src/services/reportEngine/reportSnapshotService.ts': [1, 'write'],
-  'src/services/streetView/sdkLoader.ts': [2, 'read'],
-  'src/services/streetView/streetViewService.ts': [18, 'source'],
+  'src/services/streetView/sdkLoader.ts': [4, 'read'],
+  'src/services/streetView/streetViewService.ts': [24, 'source'],
   'src/services/streetView/types.ts': [2, 'read'],
-  'src/services/streetViewProvenanceService.ts': [1, 'write+'], // Kakao Roadview 출처 기록
+  'src/services/streetViewProvenanceService.ts': [2, 'write+'], // Kakao Roadview 출처 기록
   'src/types.ts': [2, 'read'],
   'src/vite-env.d.ts': [1, 'read'],
 };
 await check(`Kakao 경로 인벤토리 ${Object.keys(INVENTORY).length}개 파일과 일치(새 경로는 실패)`, () => {
-  const actual = Object.fromEntries(CODE_FILES.map((file) => [file, read(file).split('\n').filter((line) => SINK.test(line)).length]).filter(([, count]) => count > 0));
+  const actual = Object.fromEntries(CODE_FILES.map((file) => [file, (read(file).match(SINK) || []).length]).filter(([, count]) => count > 0));
   const unlisted = Object.keys(actual).filter((file) => !INVENTORY[file]);
   assert.deepEqual(unlisted, [], '새 Kakao/쓰기 경로 파일: 분류 후 INVENTORY와 설계 노트에 추가');
   const changed = Object.entries(INVENTORY).filter(([file, [count]]) => actual[file] !== count).map(([file, [count]]) => `${file}: 기록 ${count}, 실제 ${actual[file] ?? 0}`);
-  assert.deepEqual(changed, [], '매칭 줄 수가 바뀜: 새 쓰기 경로인지 확인 후 숫자 갱신');
+  assert.deepEqual(changed, [], '매칭 수가 바뀜: 새 쓰기 경로인지 확인 후 숫자 갱신');
 });
 
 console.log(`PASS validate-kakao-phase0-guards ${passed}/${passed}`);
+process.exit(0); // the container proxy started above keeps listening

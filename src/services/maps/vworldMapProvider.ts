@@ -1,4 +1,5 @@
-import type { AddressCandidate, Coordinates, MapProvider } from './types';
+import type { AddressCandidate, Coordinates, MapProvider, StaticMapImage } from './types';
+import { imageProviderFromResponse } from './staticMapProvenance';
 import { MapServiceError } from './types';
 import { getProxyStatus, proxyFetch } from './proxyClient';
 
@@ -55,10 +56,10 @@ export const vworldMapProvider: MapProvider = {
   async geocode(): Promise<AddressCandidate[]> {
     throw new MapServiceError('request-failed', 'VWorld는 지도 이미지 전용입니다.');
   },
-  async createStaticMap({ latitude, longitude }: Coordinates): Promise<string> {
+  async createStaticMap({ latitude, longitude }: Coordinates): Promise<StaticMapImage> {
     if (!configured()) throw new MapServiceError('missing-key', 'VWorld API 설정이 없습니다.');
     const response = await proxyFetch('/api/maps/static', { provider: 'vworld', latitude: String(latitude), longitude: String(longitude) });
-    return stampVworldMap(await response.blob());
+    return { dataUrl: await stampVworldMap(await response.blob()), imageProvider: imageProviderFromResponse(response) };
   },
 };
 
