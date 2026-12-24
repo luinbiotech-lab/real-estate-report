@@ -81,7 +81,7 @@ export function marketPosition(property: Partial<Property>, sources: PropertyDat
 
   let headline: string;
   if (!points.length) headline = '비교거래 미연결 — 시세 위치를 계산하지 않습니다.';
-  else if (subjectUnitPrice === null) headline = `비교거래 ${points.length}건 · 매매가 또는 대지면적 미입력으로 대상 위치 계산 불가`;
+  else if (subjectUnitPrice === null) headline = `비교거래 ${points.length}건 · 대상 평당가 미입력 (매매가 또는 대지면적 미입력)`;
   else {
     const sign = deltaPct! > 0 ? '+' : '';
     const bandText = band === 'within' ? '비교거래 범위 안' : band === 'above' ? '비교거래 최고가보다 높음' : '비교거래 최저가보다 낮음';

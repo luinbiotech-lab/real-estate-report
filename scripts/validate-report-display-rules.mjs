@@ -229,3 +229,21 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   eq(select({ media: [m('foreign', 'q', 'aerial')] }, 'p', false, allowed), '', 'foreign aerial never used');
   console.log('PASS 1P hero: field photo > VWorld aerial > none, Property-scoped');
 }
+
+// 루치오 2026-11-27 (WhicNagi): '계산불가'·'계산 불가' 같은 부정어 금지, 시도하지 않은 값은 '미입력'. src·api 어디에도 남기지 않는다.
+{
+  const { readdirSync, statSync } = await import('node:fs');
+  const banned = /계산\s*불가/;
+  const hits = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const path = `${dir}/${name}`;
+      if (statSync(path).isDirectory()) { if (name !== 'node_modules') walk(path); continue; }
+      if (!/\.(ts|tsx|js|jsx|mjs|cjs|json|html|css)$/.test(name)) continue;
+      readFileSync(path, 'utf8').split('\n').forEach((line, i) => { if (banned.test(line)) hits.push(`${path}:${i + 1}`); });
+    }
+  };
+  for (const root of ['src', 'api']) walk(root);
+  if (hits.length) fail(`'계산 불가'/'계산불가' 금지 (미입력 사용): ${hits.join(', ')}`);
+  console.log('PASS no 계산 불가/계산불가 in src·api');
+}

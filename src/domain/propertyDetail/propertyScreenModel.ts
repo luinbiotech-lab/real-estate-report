@@ -20,7 +20,7 @@ export function mastheadStats(property: Partial<Property>): MastheadStat[] {
   };
   const unit: MastheadStat = positive(property.salePrice) && positive(property.landAreaPyeong)
     ? { label: '대지 평당가', value: formatUnitPricePerPyeong(property.salePrice! / property.landAreaPyeong!), tag: '계산값' }
-    : { label: '대지 평당가', value: '계산 불가', tag: '미입력' };
+    : { label: '대지 평당가', value: '미입력', tag: '미입력' };
   return [fact('매매가'), unit, fact('대지면적'), fact('연면적'), fact('용도지역')];
 }
 
