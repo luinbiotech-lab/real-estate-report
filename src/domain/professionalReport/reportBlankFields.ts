@@ -45,6 +45,38 @@ export const REPORT_REQUIRED_NOTICE = '필수 항목이 비어 있습니다. 이
 /** Placeholder phrases that must never be printed in a published MASTER (they read as data but carry none). */
 export const REPORT_PLACEHOLDER_PATTERN = /확인 필요|검토 필요|분석 필요/;
 
+/*
+ * 1P price-band misread risk (rehearsal 2026-12-24, BYC 숭인동 1-4): with no asking cell the 1P price band leads with the
+ * calculated 공시지가 기준 토지가액 (e.g. 약 164억원), which a reader can take for the asking price.
+ * The 1P MASTER stays as it is; the app warns before print/PDF and the user chooses.
+ * One condition for every trade type (re-review on 5429354): the price band has no 'asking' cell and shows 'official'.
+ * 매매 → ask for 희망매매가. 전세/월세 → the 1P never prints 보증금·월세, so entering them is no fix: tell the user to
+ * tell the lease terms separately when handing the report over. Shown even after deposit/rent are entered.
+ */
+export const ONE_PAGE_MISSING_ASKING_PRICE_WARNING = '희망매매가가 비어 있습니다. 이대로 만들면 공시지가 토지가액(계산값)이 맨 앞 금액으로 보여 호가로 오해될 수 있습니다.';
+export const ONE_PAGE_LEASE_PRICE_WARNING = '이 1P는 보증금·월세를 싣지 않아 공시지가 토지가액(계산값)이 맨 앞 금액으로 보입니다. 호가로 오해될 수 있으니 임대 조건은 전달할 때 따로 알려 주세요.';
+
+type AskingPriceInput = Pick<Partial<Property>, 'tradeType' | 'salePrice' | 'deposit' | 'monthlyRent'>;
+const isLease = (p: AskingPriceInput) => p.tradeType === '전세' || p.tradeType === '월세';
+/** 월세 무보증(deposit 0) is an entered value; only a missing/invalid deposit is blank. */
+const missingAmount = (value: number | null | undefined) => typeof value !== 'number' || !Number.isFinite(value) || value < 0;
+
+/** The asking-price blank field for this trade type, or null when the asking price is entered. */
+export function askingPriceBlankField(p: AskingPriceInput): ReportBlankField | null {
+  if (p.tradeType === '전세') return blankNumber(p.deposit) ? { key: 'leasePrice', label: '희망 보증금', group: '가격', required: true } : null;
+  if (p.tradeType === '월세') return missingAmount(p.deposit) || blankNumber(p.monthlyRent) ? { key: 'leasePrice', label: '희망 보증금·월세', group: '가격', required: true } : null;
+  return blankNumber(p.salePrice) ? { key: 'salePrice', label: '희망매매가', group: '가격', required: true } : null;
+}
+
+/**
+ * Warning text when the 1P price band (cells = priceLayerCells, the same cells the 1P draws) has no asking cell and
+ * leads with the calculated 공시지가 토지가액; '' when there is no such risk.
+ */
+export function onePageAskingPriceWarning(p: AskingPriceInput, cells: ReadonlyArray<{ key: string }>) {
+  if (cells.some((cell) => cell.key === 'asking') || !cells.some((cell) => cell.key === 'official')) return '';
+  return isLease(p) ? ONE_PAGE_LEASE_PRICE_WARNING : ONE_PAGE_MISSING_ASKING_PRICE_WARNING;
+}
+
 export const REPORT_BLANK_HIDE_NOTICE = '입력되지 않은 항목은 리포트에서 숨김 처리되어 발행됩니다.';
 
 export function isBlankText(value: string | null | undefined) {
@@ -76,7 +108,6 @@ export function onePageLengthWarnings(p: Property): ReportBlankField[] {
 /** Fields the 1P MASTER would hide for this property. Order follows the sheet top → bottom. */
 export function onePageBlankFields(p: Property): ReportBlankField[] {
   const checks: Array<[boolean, ReportBlankField]> = [
-    [blankNumber(p.salePrice), { key: 'salePrice', label: '희망매매가', group: '가격' }],
     [blankNumber(p.landAreaPyeong) && blankNumber(p.landAreaSqm), { key: 'landArea', label: '토지면적', group: '공적자료' }],
     [blankNumber(p.totalFloorAreaPyeong) && blankNumber(p.totalFloorAreaSqm), { key: 'totalFloorArea', label: '연면적', group: '공적자료' }],
     [isBlankText(p.address), { key: 'address', label: '주소', group: '공적자료' }],
@@ -97,7 +128,8 @@ export function onePageBlankFields(p: Property): ReportBlankField[] {
     [blankLines(p.recommendedUse), { key: 'recommendedUse', label: '활용 제안', group: '투자 검토' }],
     [blankLines(p.developmentPlan), { key: 'developmentPlan', label: '개발·인허가 계획', group: '투자 검토' }],
   ];
-  return checks.filter(([blank]) => blank).map(([, field]) => markRequired(field));
+  const asking = askingPriceBlankField(p);
+  return [...(asking ? [asking] : []), ...checks.filter(([blank]) => blank).map(([, field]) => markRequired(field))];
 }
 
 const blankValue = (item: ReportValue<unknown> | undefined) => !item || item.value === null || item.value === undefined || item.value === ''
@@ -144,6 +176,19 @@ export function blankFieldsSignature(fields: ReportBlankField[]) {
 
 export function needsBlankFieldConfirmation(fields: ReportBlankField[], acknowledgedSignature: string | null) {
   return fields.length > 0 && acknowledgedSignature !== blankFieldsSignature(fields);
+}
+
+/**
+ * 1P pre-publish decision including the price-band misread warning (review 3 on 4d81c2c): the warning alone (no blank
+ * fields, e.g. a lease with deposit/rent entered) still requires one explicit acknowledgement, and the warning is part of
+ * the signature so a changed warning asks again.
+ */
+export function onePageConfirmationSignature(fields: ReportBlankField[], priceWarning: string) {
+  return [blankFieldsSignature(fields), priceWarning ? `price-warning:${priceWarning}` : ''].join('#');
+}
+
+export function needsOnePageConfirmation(fields: ReportBlankField[], priceWarning: string, acknowledgedSignature: string | null) {
+  return (Boolean(priceWarning) || fields.length > 0) && acknowledgedSignature !== onePageConfirmationSignature(fields, priceWarning);
 }
 
 export function blankFieldsSummary(fields: ReportBlankField[]) {
