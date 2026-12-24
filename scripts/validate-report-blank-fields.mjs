@@ -78,7 +78,7 @@ if (!onePage.includes("label=\"지목\" value={p.landCategory || ''}")) fail('1P
 
 // 5. Publish points ask first (1P print, 7P confirm + print) and show the hide notice.
 const preview = readFileSync('src/pages/DocumentPreview.tsx', 'utf8');
-for (const marker of ['onePageBlankFields(property)', "onClick={() => requestOutput('pdf')}", "onClick={() => requestOutput('print')}", 'if (!blankAcknowledgedNow) { setBlankDialogOpen(true); return; }', '<ReportBlankFieldsNotice', 'setBlankAcknowledged(blankFieldsSignature(blankFields))']) {
+for (const marker of ['onePageBlankFields(property)', "onClick={() => requestOutput('pdf')}", "onClick={() => requestOutput('print')}", 'if (!blankAcknowledgedNow) { setBlankDialogOpen(true); return; }', '<ReportBlankFieldsNotice', 'setBlankAcknowledged({ propertyId: property.id, signature: blankFieldsSignature(blankFields) })', 'blankAcknowledged?.propertyId === property.id ? blankAcknowledged.signature : null']) {
   if (!preview.includes(marker)) fail(`1P 발행 전 공란 확인 누락: ${marker}`);
 }
 if (/onClick=\{\(\) => print\(\)\}/.test(preview)) fail('1P 인쇄 버튼이 공란 확인을 우회합니다.');
@@ -227,22 +227,42 @@ for (const file of ['src/components/professionalReport/DaonOnePageMaster.tsx', '
 
 // 2026-12-24 rehearsal (BYC 숭인동 1-4): no asking price → the 1P price band leads with the calculated 공시지가 토지가액
 // (약 164억원), which reads as the asking price. The 1P MASTER is unchanged; the app must warn before print/PDF and let the
-// user choose (enter the price, or continue). Never block, never change the PDF.
+// user choose (enter the price, or continue). Never block, never change the PDF. Asking price follows tradeType
+// (review on 57ab75a): 매매 → 희망매매가; 전세 → 보증금; 월세 → 보증금·월세. A lease is never asked for a sale price.
 {
-  const noAsk = pv.priceLayerCells({ landAreaPyeong: 300, estimatedOfficialLandValue: 16_400_000_000, officialLandPriceYear: '2026' }, null);
-  if (!blank.onePageAskingPriceMisreadRisk(noAsk)) fail('희망매매가 없이 공시지가 토지가액만 있으면 호가 오해 경고가 나와야 합니다.');
-  if (blank.onePageAskingPriceMisreadRisk(pv.priceLayerCells({ ...base8 }, est))) fail('희망매매가가 있으면 호가 오해 경고가 없어야 합니다.');
-  if (blank.onePageAskingPriceMisreadRisk(pv.priceLayerCells({ landAreaPyeong: 300 }, null))) fail('공시지가 토지가액이 없으면 호가 오해 경고가 없어야 합니다.');
-  if (blank.ONE_PAGE_MISSING_ASKING_PRICE_WARNING !== '희망매매가가 비어 있습니다. 이대로 만들면 공시지가 토지가액(계산값)이 가장 큰 숫자로 보여 호가로 오해될 수 있습니다.') fail('호가 오해 경고 문구가 바뀌었습니다.');
-  // The warning rides on the existing pre-publish gate: salePrice blank is already a required blank field, so the dialog opens.
+  const TAIL = ' 이대로 만들면 공시지가 토지가액(계산값)이 맨 앞 금액으로 보여 호가로 오해될 수 있습니다.';
+  const officialOnly = { landAreaPyeong: 300, estimatedOfficialLandValue: 16_400_000_000, officialLandPriceYear: '2026' };
+  const warn = (p, estimate = null) => blank.onePageAskingPriceWarning(p, pv.priceLayerCells(p, estimate));
+  // 매매
+  if (warn({ ...officialOnly, tradeType: '매매' }) !== `희망매매가가 비어 있습니다.${TAIL}`) fail('매매: 희망매매가 없이 공시지가 토지가액만 있으면 호가 오해 경고가 나와야 합니다.');
+  if (warn({ ...officialOnly }) !== `희망매매가가 비어 있습니다.${TAIL}`) fail('거래유형 미지정은 매매로 보고 경고해야 합니다.');
+  if (warn({ ...base8, tradeType: '매매' }, est)) fail('매매: 희망매매가가 있으면 호가 오해 경고가 없어야 합니다.');
+  if (warn({ landAreaPyeong: 300, tradeType: '매매' })) fail('공시지가 토지가액이 없으면 호가 오해 경고가 없어야 합니다.');
+  // 전세
+  const jeonse = warn({ ...officialOnly, tradeType: '전세' });
+  if (jeonse !== `희망 보증금이 비어 있습니다.${TAIL}` || jeonse.includes('매매')) fail(`전세: 보증금 문구로 경고해야 합니다(매매가 요구 금지): ${jeonse}`);
+  if (warn({ ...officialOnly, tradeType: '전세', deposit: 1_000_000_000 })) fail('전세: 보증금이 있으면 경고가 없어야 합니다.');
+  // 월세
+  const monthly = warn({ ...officialOnly, tradeType: '월세', deposit: 100_000_000 });
+  if (monthly !== `희망 보증금·월세가 비어 있습니다.${TAIL}` || monthly.includes('매매')) fail(`월세: 보증금·월세 문구로 경고해야 합니다: ${monthly}`);
+  if (warn({ ...officialOnly, tradeType: '월세', deposit: 100_000_000, monthlyRent: 5_000_000 })) fail('월세: 보증금·월세가 모두 있으면 경고가 없어야 합니다.');
+  // Blank-field list: lease properties are never asked for 희망매매가; the lease price is the required price field instead.
+  for (const tradeType of ['전세', '월세']) {
+    const leaseFields = blank.onePageBlankFields({ ...full, tradeType, salePrice: 0, deposit: 0, monthlyRent: 0 });
+    if (leaseFields.some((f) => f.key === 'salePrice' || f.label.includes('매매'))) fail(`${tradeType}: 희망매매가를 요구하면 안 됩니다.`);
+    if (!leaseFields.some((f) => f.key === 'leasePrice' && f.required)) fail(`${tradeType}: 희망 보증금(·월세) 공란은 필수 공란이어야 합니다.`);
+  }
+  if (blank.onePageBlankFields({ ...full, tradeType: '전세', salePrice: 0, deposit: 1_000_000_000 }).length) fail('전세: 보증금이 있으면 매매가 공란은 없어야 합니다.');
+  // The warning rides on the existing pre-publish gate: the asking price blank is a required blank field, so the dialog opens.
   if (!blank.onePageBlankFields({ ...full, salePrice: 0 }).some((f) => f.key === 'salePrice' && f.required)) fail('희망매매가 공란은 필수 공란으로 발행 전 팝업을 열어야 합니다.');
+  for (const text of [blank.ONE_PAGE_MISSING_ASKING_PRICE_WARNING, blank.ONE_PAGE_MISSING_JEONSE_PRICE_WARNING, blank.ONE_PAGE_MISSING_MONTHLY_PRICE_WARNING]) if (text.includes('가장 큰 숫자') || !text.includes('맨 앞 금액')) fail('경고 문구는 "맨 앞 금액"이어야 합니다(거래가능가격이 더 클 수 있음).');
   const previewSrc = readFileSync('src/pages/DocumentPreview.tsx', 'utf8');
-  for (const marker of ['onePageAskingPriceMisreadRisk(priceLayerCells(property, current.priceEstimate))', 'priceMisreadRisk={priceMisreadRisk}']) if (!previewSrc.includes(marker)) fail(`1P 호가 오해 경고 연결 누락: ${marker}`);
-  if ((previewSrc.match(/priceMisreadRisk=\{priceMisreadRisk\}/g) ?? []).length !== 2) fail('1P 호가 오해 경고는 상시 안내와 발행 전 팝업 둘 다에 전달해야 합니다.');
+  for (const marker of ['onePageAskingPriceWarning(property, priceLayerCells(property, current.priceEstimate))', 'priceWarning={priceWarning}']) if (!previewSrc.includes(marker)) fail(`1P 호가 오해 경고 연결 누락: ${marker}`);
+  if ((previewSrc.match(/priceWarning=\{priceWarning\}/g) ?? []).length !== 2) fail('1P 호가 오해 경고는 상시 안내와 발행 전 팝업 둘 다에 전달해야 합니다.');
   const gateSrc = readFileSync('src/components/professionalReport/ReportBlankFieldsGate.tsx', 'utf8');
-  for (const marker of ['data-testid="report-asking-price-misread"', 'data-testid="report-asking-price-misread-notice"', 'ONE_PAGE_MISSING_ASKING_PRICE_WARNING']) if (!gateSrc.includes(marker)) fail(`호가 오해 경고 표시 누락: ${marker}`);
-  if (/disabled=\{[^}]*priceMisreadRisk/.test(gateSrc)) fail('호가 오해 경고는 발행을 막으면 안 됩니다(사용자 선택).');
-  for (const file of ['src/components/professionalReport/DaonOnePageMaster.tsx', 'src/components/professionalReport/DaonDetail7PageMaster.tsx']) if (/MisreadRisk|MISSING_ASKING_PRICE/.test(readFileSync(file, 'utf8'))) fail(`${file}: 호가 오해 경고는 앱 화면에만 두고 MASTER(PDF)를 바꾸지 않습니다.`);
+  for (const marker of ['data-testid="report-asking-price-misread"', 'data-testid="report-asking-price-misread-notice"', '<b>{priceWarning}</b>']) if (!gateSrc.includes(marker)) fail(`호가 오해 경고 표시 누락: ${marker}`);
+  if (/disabled=\{[^}]*priceWarning/.test(gateSrc)) fail('호가 오해 경고는 발행을 막으면 안 됩니다(사용자 선택).');
+  for (const file of ['src/components/professionalReport/DaonOnePageMaster.tsx', 'src/components/professionalReport/DaonDetail7PageMaster.tsx']) if (/AskingPriceWarning|MISSING_.*_WARNING/.test(readFileSync(file, 'utf8'))) fail(`${file}: 호가 오해 경고는 앱 화면에만 두고 MASTER(PDF)를 바꾸지 않습니다.`);
 }
 
 console.log(`Report blank-field policy validation passed (1P blank fields for empty property: ${fields.length}, 7P: ${detailAll.length}).`);

@@ -15,7 +15,7 @@ import type { Property } from '../types';
 import { DaonOnePageMaster } from '../components/professionalReport/DaonOnePageMaster';
 import { findPriceEstimate, priceLayerCells, type AchievablePriceEstimate } from '../domain/professionalReport/priceLayerView';
 import { ReportBlankFieldsDialog, ReportBlankFieldsNotice } from '../components/professionalReport/ReportBlankFieldsGate';
-import { blankFieldsSignature, needsBlankFieldConfirmation, onePageAskingPriceMisreadRisk, onePageBlankFields, onePageLengthWarnings } from '../domain/professionalReport/reportBlankFields';
+import { blankFieldsSignature, needsBlankFieldConfirmation, onePageAskingPriceWarning, onePageBlankFields, onePageLengthWarnings } from '../domain/professionalReport/reportBlankFields';
 import '../daon-one-page-master.css';
 import '../assets/fonts/noto-sans-kr/index.css';
 import '../report-device-fit.css';
@@ -39,8 +39,9 @@ export default function DocumentPreview() {
   const navigate = useNavigate();
   const [view, setView] = useState<PreviewState>({ routeKey: '', phase: 'loading' });
   const contentRef = useRef<HTMLDivElement>(null);
-  // Blank-field pre-publish check: signature of the blank set the user agreed to publish hidden (null = not yet asked).
-  const [blankAcknowledged, setBlankAcknowledged] = useState<string | null>(null);
+  // Blank-field pre-publish check: the property and blank-set signature the user agreed to publish hidden (null = not yet
+  // asked). Bound to the property ID, so a reused page for another property asks again (review on 57ab75a).
+  const [blankAcknowledged, setBlankAcknowledged] = useState<{ propertyId: string; signature: string } | null>(null);
   const [blankDialogOpen, setBlankDialogOpen] = useState(false);
   // Per-component scope prevents StrictMode effect replay from persisting two
   // Draft Snapshots; never share pending creations across auth sessions.
@@ -107,9 +108,9 @@ export default function DocumentPreview() {
 
   const property = current.property;
   const blankFields = [...onePageBlankFields(property), ...onePageLengthWarnings(property)];
-  const blankAcknowledgedNow = !needsBlankFieldConfirmation(blankFields, blankAcknowledged);
-  // Same cells the 1P price band draws: no asking price + calculated 공시지가 토지가액 → warn before print/PDF (2026-12-24).
-  const priceMisreadRisk = onePageAskingPriceMisreadRisk(priceLayerCells(property, current.priceEstimate));
+  const blankAcknowledgedNow = !needsBlankFieldConfirmation(blankFields, blankAcknowledged?.propertyId === property.id ? blankAcknowledged.signature : null);
+  // Same cells the 1P price band draws: asking price (매매/전세/월세) blank + calculated 공시지가 토지가액 → warn before print/PDF (2026-12-24).
+  const priceWarning = onePageAskingPriceWarning(property, priceLayerCells(property, current.priceEstimate));
   const runOutput = (output: 'pdf' | 'print') => { if (output === 'pdf') void fixedPdf.save(); else fixedPdf.guardPrint(print); };
   const requestOutput = (output: 'pdf' | 'print') => {
     setPendingOutput(output);
@@ -124,15 +125,15 @@ export default function DocumentPreview() {
       <Button variant="contained" startIcon={<PictureAsPdfRounded />} disabled={fixedPdf.state.phase === 'working'} onClick={() => requestOutput('pdf')}>{fixedPdf.state.phase === 'working' ? 'PDF 만드는 중…' : 'PDF 저장'}</Button>
     </div>
     <FixedPdfStatus state={fixedPdf.state} onClose={fixedPdf.reset} onFallbackPrint={() => { fixedPdf.reset(); fixedPdf.guardPrint(print); }} className="preview-blank-notice" />
-    <ReportBlankFieldsNotice fields={blankFields} acknowledged={blankAcknowledgedNow} priceMisreadRisk={priceMisreadRisk} className="preview-blank-notice" />
+    <ReportBlankFieldsNotice fields={blankFields} acknowledged={blankAcknowledgedNow} priceWarning={priceWarning} className="preview-blank-notice" />
     <ReportBlankFieldsDialog
       open={blankDialogOpen}
       fields={blankFields}
-      priceMisreadRisk={priceMisreadRisk}
+      priceWarning={priceWarning}
       actionLabel={pendingOutput === 'pdf' ? 'PDF 저장' : '브라우저 인쇄'}
       onClose={() => setBlankDialogOpen(false)}
       onEnterValues={() => { setBlankDialogOpen(false); navigate(`/property/${encodeURIComponent(property.id)}/edit`); }}
-      onContinue={() => { setBlankAcknowledged(blankFieldsSignature(blankFields)); setBlankDialogOpen(false); runOutput(pendingOutput); }}
+      onContinue={() => { setBlankAcknowledged({ propertyId: property.id, signature: blankFieldsSignature(blankFields) }); setBlankDialogOpen(false); runOutput(pendingOutput); }}
     />
     <div className="paper-stage"><div ref={contentRef}><DaonOnePageMaster property={property} priceEstimate={current.priceEstimate} /></div></div>
   </div>;
