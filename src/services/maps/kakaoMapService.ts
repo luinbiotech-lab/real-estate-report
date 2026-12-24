@@ -16,7 +16,7 @@ export const kakaoIsConfigured = () => getProxyStatus().kakaoConfigured;
 export async function kakaoSearchAddress(address: string): Promise<AddressCandidate[]> {
   const response = await request('/v2/local/search/address.json', { query: address, size: '10' });
   const data = await response.json() as { documents: Array<{ address_name: string; x: string; y: string; address?: { address_name?: string }; road_address?: { address_name?: string } }> };
-  return data.documents.map((item, index) => ({ id: `${item.x}-${item.y}-${index}`, officialAddress: item.address_name, roadAddress: item.road_address?.address_name || '', lotAddress: item.address?.address_name || '', latitude: Number(item.y), longitude: Number(item.x) }));
+  return data.documents.map((item, index) => ({ id: `${item.x}-${item.y}-${index}`, officialAddress: item.address_name, roadAddress: item.road_address?.address_name || '', lotAddress: item.address?.address_name || '', latitude: Number(item.y), longitude: Number(item.x), provider: 'Kakao' }));
 }
 export async function kakaoCreateStaticMap({ latitude, longitude }: Coordinates): Promise<string> {
   if (!getProxyStatus().kakaoConfigured) throw new MapServiceError('missing-key', 'Kakao REST API 설정이 없습니다.');
@@ -52,6 +52,8 @@ export async function kakaoSearchNearby({ latitude, longitude }: Coordinates, ra
 }
 
 // 기존 Kakao geocode/static map 구현은 NAVER 장애 또는 미설정 시 사용하는 fallback이다.
+// 정적 지도: 운영 프록시(providerProxy.mjs staticMap)는 provider=kakao를 NAVER Static Map으로 처리한다. 저장 라벨은
+// staticMapProvenance('kakao') → NAVER (B9, 2026-12-24). 요청과 이미지는 바꾸지 않았다.
 export const kakaoMapProvider = {
   id: 'kakao' as const, label: 'Kakao Maps fallback', isConfigured: kakaoIsConfigured,
   geocode: kakaoSearchAddress, createStaticMap: kakaoCreateStaticMap,

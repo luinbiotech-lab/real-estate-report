@@ -5,6 +5,7 @@ import { vworldMapProvider } from './vworldMapProvider';
 import type { AddressCandidate, Coordinates, MapProvider, PoiCandidate, ProviderStatus } from './types';
 import { MapServiceError } from './types';
 import { getProxyStatus, refreshProxyStatus } from './proxyClient';
+import { staticMapProvenance, type StaticMapProvenance } from './staticMapProvenance';
 
 const mapProviders: MapProvider[] = [naverMapProvider, kakaoMapProvider];
 const activeMapProviders = () => mapProviders.filter((provider) => provider.isConfigured());
@@ -17,6 +18,10 @@ async function withMapFallback<T>(operation: (provider: MapProvider) => Promise<
   let lastError: unknown;
   for (const provider of providers) { try { return await operation(provider); } catch (error) { lastError = error; } }
   throw lastError instanceof Error ? lastError : new MapServiceError('request-failed', '지도 공급자 요청에 실패했습니다.');
+}
+// Same fallback order as before; also returns which provider answered so the stored label names the real image source (B9).
+async function createStaticMapWithProvenance(coordinates: Coordinates): Promise<{ dataUrl: string; provenance: StaticMapProvenance }> {
+  return withMapFallback(async (provider) => ({ dataUrl: await provider.createStaticMap(coordinates), provenance: staticMapProvenance(provider.id) }), activeStaticMapProviders);
 }
 async function geocodeWithFallback(address: string): Promise<AddressCandidate[]> {
   const providers = activeMapProviders();
@@ -36,14 +41,15 @@ export const mapService = {
   isMapConfigured: () => activeMapProviders().length > 0,
   isPoiConfigured: () => kakaoPoiProvider.isConfigured(),
   geocode: geocodeWithFallback,
-  createStaticMap: (coordinates: Coordinates): Promise<string> => withMapFallback((provider) => provider.createStaticMap(coordinates), activeStaticMapProviders),
+  createStaticMap: (coordinates: Coordinates): Promise<string> => createStaticMapWithProvenance(coordinates).then((result) => result.dataUrl),
+  createStaticMapWithProvenance,
   searchNearby: (coordinates: Coordinates, radiusMeters: number): Promise<PoiCandidate[]> => kakaoPoiProvider.searchNearby(coordinates, radiusMeters),
   keywordSearch: (keyword: string, coordinates: Coordinates, radiusMeters: number): Promise<PoiCandidate[]> => kakaoPoiProvider.keywordSearch(keyword, coordinates, radiusMeters),
   getProviderStatus: (): ProviderStatus[] => [
     { id: 'vworld-map', label: vworldMapProvider.label, configured: vworldMapProvider.isConfigured(), role: '보고서 정적 지도(출처 표기)' },
     { id: 'naver-map', label: naverMapProvider.label, configured: naverMapProvider.isConfigured(), role: '주소 · 정적 지도 fallback' },
     { id: 'kakao-poi', label: kakaoPoiProvider.label, configured: kakaoPoiProvider.isConfigured(), role: '주변 POI' },
-    { id: 'kakao-fallback', label: kakaoMapProvider.label, configured: kakaoMapProvider.isConfigured(), role: '지도 fallback' },
+    { id: 'kakao-fallback', label: kakaoMapProvider.label, configured: kakaoMapProvider.isConfigured(), role: '주소 fallback · 정적 지도 이미지는 NAVER' },
     { id: 'google-future', label: 'Google Maps', configured: false, role: '향후 해외용 Provider' },
   ],
 };
