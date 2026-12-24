@@ -2,7 +2,7 @@ import { detailPagePlan, equalColumns, type DetailPageId } from '../../domain/pr
 import { askingPosition, estimateScopeLabel, formatEok, officialMultipleLine, priceLayerCells, PRICE_ESTIMATE_METHOD_NOTE } from '../../domain/professionalReport/priceLayerView';
 import type { ReactNode } from 'react';
 import { DaonLogoImage } from '../brand/DaonLogoImage';
-import { buildingAgeDisplay, comparableUnitDisplay, coverageDisplay, floorAreaRatioDisplay, hasFieldCheckRecord, koreaDateLabel, locationSourceLine, numberVisible, profileSourceLine, profileSubtitle, scenarioEvidence, shortOrFirstLine } from '../../domain/professionalReport/reportDisplayRules';
+import { buildingAgeDisplay, comparableUnitDisplay, coverageDisplay, floorAreaRatioDisplay, hasFieldCheckRecord, hasLocationFieldCheckRecord, koreaDateLabel, locationSourceLine, numberVisible, profileSourceLine, scenarioEvidence, shortOrFirstLine } from '../../domain/professionalReport/reportDisplayRules';
 import { reportWording } from '../../domain/professionalReport/reportPurpose';
 import { formatManwon } from '../../domain/lease/leaseRoll';
 import type { ReportSnapshot } from '../../domain/propertyDataRoom/types';
@@ -285,7 +285,7 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
       <Insight icon="building" title="매입의 핵심은 “건물” 하나가 아니라 선택지입니다." copy={display(model.investment.overallOpinion, '현재 활용, 리포지셔닝, 장기 보유가치를 함께 검토할 수 있도록 자료를 확정합니다.')} field="종합의견" />
     </Page>
 
-    <Page page={2} number={pageNumber(2)} eyebrow="PROPERTY PROFILE" title="물건 개요 및 층별 구성" en="PROPERTY PROFILE" source={profileSourceLine(fieldChecked)} subtitle={profileSubtitle(fieldChecked)} snapshot={snapshot} model={model}>
+    <Page page={2} number={pageNumber(2)} eyebrow="PROPERTY PROFILE" title="물건 개요 및 층별 구성" en="PROPERTY PROFILE" source={profileSourceLine(fieldChecked)} subtitle="공적자료와 현장 이용을 함께 보는 자산 구성" snapshot={snapshot} model={model}>
       <SectionBar>자산 개요</SectionBar>
       <div className={`dd-profile-grid${hero ? '' : ' no-photo'}`}><ImageSlot src={hero} caption="본건 외관" /><div className="dd-info-table">{visibleFacts.map(([label, value]) => <InfoRow key={label} label={label} value={value} />)}</div></div>
       {leaseRows.length > 0 && <>
@@ -311,7 +311,7 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
       <Insight compact icon="building" title="현재 활용을 존중하면서 다음 용도를 설계할 수 있습니다." copy={display(model.investment.recommendedUse, '사옥, 주거, 업무, 복합공간 등 활용 방향은 인허가 및 현장검토 후 확정합니다.')} field="추천용도" />
     </Page>
 
-    {shows(3) && <Page page={3} number={pageNumber(3)} eyebrow="LOCATION LEVERAGE" title="입지 분석" en="LOCATION LEVERAGE" source={locationSourceLine(fieldChecked)} subtitle="입지와 생활권 수요를 매입 가치로 연결하는 방법" snapshot={snapshot} model={model}>
+    {shows(3) && <Page page={3} number={pageNumber(3)} eyebrow="LOCATION LEVERAGE" title="입지 분석" en="LOCATION LEVERAGE" source={locationSourceLine(hasLocationFieldCheckRecord(model.spatial))} subtitle="입지와 생활권 수요를 매입 가치로 연결하는 방법" snapshot={snapshot} model={model}>
       <SectionBar right="LOCATION MAP">입지의 핵심 구조</SectionBar>
       {/* 2026-12-16 루치오: "지도를 표시하는 공간이 너무 작다" → the map spans the full page width, the cards sit in one row below. */}
       <div className={`dd-location-grid${map ? ' map-wide' : ' no-map'}`}><div className="dd-map-wrap"><ImageSlot src={map} caption="입지 지도" className={autoMap ? 'map auto-map' : 'map'} /></div><div className="dd-location-cards" style={map ? { gridTemplateColumns: equalColumns(p3CardCount) } : { gridTemplateRows: equalColumns(p3CardCount) }}><GoldCard icon="pin" title={'도로 접근성'} copy={display(model.land.roadCondition)} field="도로조건" /><GoldCard icon="people" title="생활권 안의 목적형 자산" copy={display(model.location.locationAnalysis)} field="입지분석" /><GoldCard icon="chart" title="실사용 매수자에게 맞는 규모" copy={joinPresent(' ', display(model.land.landAreaPyeong), '토지 규모와 기존 건물 활용성을 함께 검토합니다.')} /></div></div>

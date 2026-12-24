@@ -170,8 +170,13 @@ export function profileSourceLine(fieldChecked: boolean): string {
   return fieldChecked ? '자료기준: 건축물대장·현장 확인' : '자료기준: 건축물대장';
 }
 
-export function profileSubtitle(fieldChecked: boolean): string {
-  return fieldChecked ? '공적자료와 현장 이용을 함께 보는 자산 구성' : '공적자료로 보는 자산 구성';
+/*
+ * Page 3 location source: only a field check of the surroundings counts, i.e. a field_checked spatial media item whose
+ * type is location evidence (roadview / map / drone). Floor plans, spaces and plain photos (which may be interior) do not.
+ */
+const LOCATION_MEDIA_TYPES = new Set(['roadview_capture', 'map_capture', 'drone_image']);
+export function hasLocationFieldCheckRecord(spatial: { media?: Array<{ mediaType?: string | null; verificationStatus?: string | null }> } | null | undefined): boolean {
+  return (spatial?.media ?? []).some((row) => row?.verificationStatus === 'field_checked' && LOCATION_MEDIA_TYPES.has(String(row?.mediaType ?? '')));
 }
 
 export function locationSourceLine(fieldChecked: boolean): string {
