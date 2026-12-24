@@ -449,3 +449,91 @@ console.log('PASS residential sale/jeonse/monthly complex comparison (Issue #37 
   }
   console.log('PASS register/area zero is not printed (공부상 주차 0대, 건축면적 0평)');
 }
+{
+  // 2026-12-24 G1 (BYC 숭인동 빌딩, 1982): the 표제부 left 대지면적·건축면적·건폐율·용적률·주차 0. 총괄표제부 may fill them, only
+  // with a positive official value, tagged '총괄표제부'; a recap 0 or an absent field stays 미기재. Field names are from the
+  // data.go.kr swagger (platArea/archArea/bcRat/vlRat/totPkngCnt); the live API response is NOT verified here.
+  const discovery = await import(new URL('../api/property-discovery.mjs', import.meta.url).href);
+  const { applyRecapTitle, needsRecapTitle } = discovery;
+  const bycTitleRow = { bldNm: 'BYC 숭인동 빌딩', platArea: '0', archArea: '0', totArea: '4588.7', bcRat: '0', vlRat: '0', indrMechUtcnt: '0', oudrMechUtcnt: '0', indrAutoUtcnt: '0', oudrAutoUtcnt: '0', rideUseElvtCnt: '0', emgenUseElvtCnt: '0', useAprDay: '19820302', mgmBldrgstPk: '100214246', grndFlrCnt: '6', ugrndFlrCnt: '2' };
+  const recapRow = { mgmBldrgstPk: '9-RECAP', platArea: '812.3', archArea: '540.1', bcRat: '66.49', vlRat: '564.9', totPkngCnt: '12' };
+  const RECAP_URL = 'getBrRecapTitleInfo';
+  const run = async (recapMode, extra = {}) => {
+    const calls = [];
+    const prevFetch = globalThis.fetch;
+    const env = { ...process.env };
+    process.env.KAKAO_REST_API_KEY = 'TEST'; process.env.DATA_GO_KR_SERVICE_KEY = 'TEST'; delete process.env.VWORLD_API_KEY;
+    const json = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
+    const items = (rows) => json({ response: { body: { items: rows.length ? { item: rows } : '' } } });
+    globalThis.fetch = async (url) => {
+      const u = String(url); calls.push(u);
+      if (u.includes('dapi.kakao.com/v2/local/search/address')) return json({ documents: [{ x: '127.01', y: '37.57', address: { address_name: '서울 종로구 숭인동 1433', b_code: '1111017400', region_1depth_name: '서울', region_2depth_name: '종로구', region_3depth_name: '숭인동', main_address_no: '1433', sub_address_no: '', mountain_yn: 'N' }, road_address: { address_name: '서울 종로구 난계로 233' } }] });
+      if (u.includes('dapi.kakao.com')) return json({ documents: [] });
+      if (u.includes('getBrTitleInfo')) return items(extra.titles || [bycTitleRow]);
+      if (u.includes(RECAP_URL)) {
+        if (recapMode === 'error') return { ok: false, status: 500, json: async () => ({}), text: async () => '' };
+        if (recapMode === 'absent') return u.includes('_type=json') ? items([]) : { ok: true, status: 200, text: async () => '<response><body><items></items></body></response>' };
+        if (recapMode === 'zeros') return items([{ mgmBldrgstPk: 'Z', platArea: '0', archArea: '0', bcRat: '0', vlRat: '0', totPkngCnt: '0' }]);
+        if (recapMode === 'two') return items([recapRow, { ...recapRow, mgmBldrgstPk: 'other' }]);
+        return items([recapRow]);
+      }
+      return { ok: false, status: 503, json: async () => ({}), text: async () => '' };
+    };
+    try {
+      let body = '';
+      const res = { statusCode: 0, setHeader() {}, end(text) { body = text; } };
+      await discovery.default({ method: 'GET', url: '/api/property-discovery?query=' + encodeURIComponent('서울 종로구 난계로 233'), headers: {} }, res);
+      return { result: JSON.parse(body), recapCalls: calls.filter((u) => u.includes(RECAP_URL)).length };
+    } finally { globalThis.fetch = prevFetch; process.env = env; }
+  };
+
+  const present = await run('present');
+  const b = present.result.building;
+  assert.strictEqual(present.recapCalls >= 1, true, '표제부 미기재가 있으면 총괄표제부를 조회');
+  assert.strictEqual(b.landAreaSqm, 812.3); assert.strictEqual(b.buildingAreaSqm, 540.1);
+  assert.strictEqual(b.buildingCoverageRate, 66.49); assert.strictEqual(b.floorAreaRatio, 564.9); assert.strictEqual(b.parkingOfficial, 12);
+  assert.strictEqual(b.landAreaPyeong, Math.round((812.3 / 3.3058) * 100) / 100, '평은 같은 공식 면적의 단위 환산');
+  assert.deepStrictEqual(b.fieldSources, { landAreaSqm: '총괄표제부', buildingAreaSqm: '총괄표제부', buildingCoverageRate: '총괄표제부', floorAreaRatio: '총괄표제부', parkingOfficial: '총괄표제부' });
+  assert.deepStrictEqual(b.unrecordedFields, ['elevatorCount'], '총괄표제부에 없는 승강기는 계속 미기재');
+  assert.strictEqual(b.totalFloorAreaSqm, 4588.7, '표제부에 있는 값은 그대로');
+  assert.strictEqual(b.recapTitle.rawPk, '9-RECAP');
+  assert.strictEqual(present.result.providerStatus.buildingRecapTitle.ok, true);
+  assert.strictEqual(present.result.sources.buildingRecap, '국토교통부 건축HUB 건축물대장 총괄표제부');
+
+  for (const mode of ['absent', 'zeros', 'error']) {
+    const { result } = await run(mode);
+    const t = result.building;
+    assert.deepStrictEqual(t.unrecordedFields, ['landAreaSqm', 'buildingAreaSqm', 'buildingCoverageRate', 'floorAreaRatio', 'parkingOfficial', 'elevatorCount'], `${mode}: 미기재 유지`);
+    assert.strictEqual(t.fieldSources, undefined, `${mode}: 출처 태그 없음`);
+    assert.strictEqual(t.landAreaSqm, 0); assert.strictEqual(t.buildingCoverageRate, 0); assert.strictEqual(t.parkingOfficial, null);
+    assert.strictEqual(result.providerStatus.buildingRecapTitle.ok, mode !== 'error', `${mode}: 공급원 상태 기록`);
+  }
+
+  // Lot with two 표제부 (or two 총괄표제부): only the lot-level 대지면적, never another building's 건축면적·비율·주차.
+  const multi = (await run('present', { titles: [bycTitleRow, { ...bycTitleRow, bldNm: '부속동', mgmBldrgstPk: '2' }] })).result.building;
+  assert.deepStrictEqual(Object.keys(multi.fieldSources), ['landAreaSqm']);
+  assert.strictEqual(multi.buildingAreaSqm, 0); assert.strictEqual(multi.parkingOfficial, null);
+  const twoRecaps = (await run('two')).result.building;
+  assert.deepStrictEqual(Object.keys(twoRecaps.fieldSources), ['landAreaSqm']);
+
+  // A complete 표제부 does not call 총괄표제부 and is never overwritten.
+  const fullRow = { ...bycTitleRow, platArea: '700', archArea: '400', bcRat: '57.1', vlRat: '300', indrAutoUtcnt: '5', rideUseElvtCnt: '1' };
+  const complete = await run('present', { titles: [fullRow] });
+  assert.strictEqual(complete.recapCalls, 0, '미기재가 없으면 총괄표제부를 부르지 않음');
+  assert.strictEqual(complete.result.building.landAreaSqm, 700);
+  assert.strictEqual(complete.result.providerStatus.buildingRecapTitle, undefined);
+
+  // Unit checks: a recorded 표제부 field is never replaced; a field missing from the recap row gives no patch.
+  const partialTitle = { landAreaSqm: 500, buildingAreaSqm: 0, unrecordedFields: ['buildingAreaSqm', 'buildingCoverageRate'] };
+  const merged = applyRecapTitle(partialTitle, [{ platArea: '999', bcRat: '' }]);
+  assert.strictEqual(merged, partialTitle, '빈 총괄표제부 값은 패치 없음');
+  assert.strictEqual(applyRecapTitle(partialTitle, [{ platArea: '999', archArea: '321' }]).landAreaSqm, 500, '기재된 표제부 값은 유지');
+  assert.strictEqual(needsRecapTitle({ unrecordedFields: ['elevatorCount', 'totalFloorAreaSqm'] }), false, '총괄표제부로 채울 수 없는 칸만 비면 조회 안 함');
+  if (/bcRat[^\n]*archArea\s*\/|archArea[^\n]*\/\s*[^\n]*platArea/.test(api)) throw new Error('건폐율을 면적으로 계산하지 않습니다');
+
+  // Service: the recap values carry their own Data Room source, and 토지대장 면적 (VWorld) keeps precedence for 대지면적.
+  if (!service.includes("id: `building-register-recap:${propertyId}`") || !service.includes("resourceType: 'building_register_recap_title'")) throw new Error('총괄표제부 값은 별도 출처(building-register-recap)로 저장해야 합니다');
+  if (!service.includes('explicitFields: fieldList.filter((key) => !recapFields.includes(key))')) throw new Error('총괄표제부가 채운 칸은 표제부 출처에서 빼야 합니다');
+  if (!/building\.fieldSources\?\.landAreaSqm === '총괄표제부' && recapLandAreaYields\(result\)/.test(service)) throw new Error('VWorld 토지대장 면적이 총괄표제부 대지면적보다 우선');
+  console.log('PASS 총괄표제부 fills 표제부 미기재 only with positive official values (present/absent/zeros/error/multi)');
+}

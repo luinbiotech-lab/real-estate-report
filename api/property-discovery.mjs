@@ -177,6 +177,44 @@ function normalizeTitle(row={}) {
 }
 
 /*
+ * 2026-12-24 (G1, BYC 숭인동 빌딩 1982): old single-building 표제부 rows leave 대지면적·건축면적·건폐율·용적률·주차 as 0.
+ * The same service's 총괄표제부 (getBrRecapTitleInfo; fields platArea/archArea/bcRat/vlRat/totPkngCnt per the
+ * data.go.kr swagger) may hold them. A recap value is used only for a field the 표제부 left 미기재, only when it is a
+ * positive number (a recap 0 is 미기재 too), and is tagged fieldSources[key]='총괄표제부'. Nothing is computed.
+ * A lot with several 표제부 (or several 총괄표제부) only takes the lot-level 대지면적: 건축면적·건폐율·용적률·주차 of a
+ * recap then cover every building and are not this building's value.
+ */
+export const RECAP_FILLABLE_FIELDS=['landAreaSqm','buildingAreaSqm','buildingCoverageRate','floorAreaRatio','parkingOfficial'];
+const RECAP_SOURCE_FIELD={landAreaSqm:'platArea',buildingAreaSqm:'archArea',buildingCoverageRate:'bcRat',floorAreaRatio:'vlRat',parkingOfficial:'totPkngCnt'};
+export function needsRecapTitle(title){
+  return Boolean(title && RECAP_FILLABLE_FIELDS.some((key)=>(title.unrecordedFields||[]).includes(key)));
+}
+export function applyRecapTitle(title, recapRows=[], {titleCount=1}={}){
+  if(!title) return title;
+  const rows=asArray(recapRows);
+  if(!rows.length) return title;
+  const singleBuilding=titleCount<=1 && rows.length===1;
+  const recap=rows[0];
+  const allowed=singleBuilding ? RECAP_FILLABLE_FIELDS : ['landAreaSqm'];
+  const filled=[];
+  const out={...title};
+  for(const key of allowed){
+    if(!(title.unrecordedFields||[]).includes(key)) continue;
+    const value=num(recap[RECAP_SOURCE_FIELD[key]]);
+    if(!(value>0)) continue;
+    out[key]=value;
+    if(key==='landAreaSqm') out.landAreaPyeong=pyeong(value);
+    if(key==='buildingAreaSqm') out.buildingAreaPyeong=pyeong(value);
+    filled.push(key);
+  }
+  if(!filled.length) return title;
+  out.unrecordedFields=(title.unrecordedFields||[]).filter((key)=>!filled.includes(key));
+  out.fieldSources={...(title.fieldSources||{}),...Object.fromEntries(filled.map((key)=>[key,'총괄표제부']))};
+  out.recapTitle={rawPk:recap.mgmBldrgstPk||'',filledFields:filled,source:'국토교통부 건축HUB 건축물대장 총괄표제부(getBrRecapTitleInfo)'};
+  return out;
+}
+
+/*
  * Property type from public records (Issue #37). Never guesses a unit (호실): several register titles on one lot are reported
  * as multipleBuildings so the UI can ask the user to choose. basis lists the evidence actually used; when the building
  * register has no title the result is 'unconfirmed' (not "no building").
@@ -560,7 +598,11 @@ export default async function handler(request,response){
     const providerStatus=Object.fromEntries([
       titleResult,floorResult,zoneResult,commercialResult,landResult,electricityResult,gasResult,businessResult,vworldResult,stationResult
     ].map(result=>[result.label,{ok:result.ok,error:result.error}]));
-    const buildingTitle=titles[0] ? normalizeTitle(titles[0]) : null;
+    const titleOnly=titles[0] ? normalizeTitle(titles[0]) : null;
+    // 총괄표제부 is asked only when the 표제부 left a recap-fillable field 미기재 (see applyRecapTitle).
+    const recapResult=needsRecapTitle(titleOnly) ? await safeProvider('buildingRecapTitle',()=>building('getBrRecapTitleInfo',address,key)) : null;
+    if(recapResult) providerStatus[recapResult.label]={ok:recapResult.ok,error:recapResult.error};
+    const buildingTitle=recapResult?.ok ? applyRecapTitle(titleOnly,recapResult.value,{titleCount:titles.length}) : titleOnly;
     // Rows of another dong are dropped; rows with a blank dong (or a lookup without a dong) are kept but never counted as same dong.
     const subjectDong=String(address.region3||'').trim();
     const inDongOrUnknown=r=>!subjectDong || !r.legalDong || sameLegalDong(r.legalDong,subjectDong);
@@ -592,6 +634,7 @@ export default async function handler(request,response){
       sources:{
         address:'Kakao Local Address API',
         building:'국토교통부 건축HUB 건축물대장정보',
+        buildingRecap:buildingTitle?.recapTitle ? '국토교통부 건축HUB 건축물대장 총괄표제부' : '',
         commercial:'국토교통부 상업업무용 부동산 매매 실거래가',
         land:'국토교통부 토지 매매 실거래가',
         residential:residentialType ? RESIDENTIAL_APIS[residentialType].map((api)=>api.label).join(' · ') : '',

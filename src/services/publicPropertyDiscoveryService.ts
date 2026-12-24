@@ -17,6 +17,10 @@ export interface DiscoveredBuilding {
   registerKind?: string; detailUse?: string; dongName?: string;
   /** Register fields recorded as 0/blank — shown as 미기재, never as a measured 0. */
   unrecordedFields?: string[];
+  /** Per-field source when a value did not come from the 표제부 itself (e.g. '총괄표제부'). */
+  fieldSources?: Record<string, string>;
+  /** Present when 총괄표제부 filled a field the 표제부 left 미기재. */
+  recapTitle?: { rawPk: string | number; filledFields: string[]; source: string };
 }
 export type DiscoveredPropertyType = 'land' | 'apartment' | 'row_house' | 'officetel' | 'detached' | 'commercial_office' | 'factory_warehouse' | 'mixed' | 'unconfirmed';
 export interface PropertyTypeClassification {
@@ -140,6 +144,20 @@ const fieldList = [
   'officialLandPricePerSqm','estimatedOfficialLandValue','officialLandPriceYear','landCategory','landUseSituation','zoning'
 ];
 
+/** Property keys whose value came from 총괄표제부 (api applyRecapTitle), for per-source provenance. */
+const RECAP_PROPERTY_KEYS: Record<string, string[]> = {
+  landAreaSqm: ['landAreaSqm', 'landAreaPyeong'], buildingAreaSqm: ['buildingAreaPyeong'],
+  buildingCoverageRate: ['buildingCoverageRate'], floorAreaRatio: ['floorAreaRatio'], parkingOfficial: ['parkingOfficial', 'parkingSpaces'],
+};
+// 토지대장 면적 (VWorld) stays ahead of a 총괄표제부 대지면적, as it was before 총괄표제부 was read.
+const recapLandAreaYields = (result: PropertyDiscoveryResult) => Number(result.landProfile?.landAreaSqm) > 0;
+export function recapPropertyFields(result: PropertyDiscoveryResult): string[] {
+  const sources = result.building?.fieldSources || {};
+  return Object.entries(sources)
+    .filter(([key, source]) => source === '총괄표제부' && !(key === 'landAreaSqm' && recapLandAreaYields(result)))
+    .flatMap(([key]) => RECAP_PROPERTY_KEYS[key] || []);
+}
+
 export const publicPropertyDiscoveryService = {
   async discover(query: string): Promise<PropertyDiscoveryResult> {
     const response = await fetch(`/api/property-discovery?${new URLSearchParams({ query })}`, { cache: 'no-store' });
@@ -163,7 +181,7 @@ export const publicPropertyDiscoveryService = {
 
     if (building) {
       if (building.buildingName?.trim()) patch.buildingName = building.buildingName.trim();
-      if (building.landAreaSqm) {
+      if (building.landAreaSqm && !(building.fieldSources?.landAreaSqm === '총괄표제부' && recapLandAreaYields(result))) {
         patch.landAreaSqm = building.landAreaSqm;
         patch.landAreaPyeong = Math.round((building.landAreaSqm / 3.3058) * 100) / 100;
       }
@@ -362,13 +380,25 @@ export const publicPropertyDiscoveryService = {
       });
     }
     if (result.building) {
+      // Fields that 총괄표제부 filled are attributed to their own source, not to the 표제부 (2026-12-24, G1).
+      const recapFields = recapPropertyFields(result);
       await propertyDataRoomRepository.saveDataSource({
         id: `building-register:${propertyId}`, propertyId, resourceType: 'building_register_title',
         sourceType: 'public_api', sourceName: result.sources?.building || '국토교통부 건축HUB 건축물대장정보',
         sourceReference: result.building.rawPk || result.address.lotAddress, collectedAt: now,
         verificationStatus: 'confirmed',
-        metadata: { building: result.building, floors: result.floors || [], landUseZones: result.landUseZones || [], explicitFields: fieldList }, createdAt: now,
+        metadata: { building: result.building, floors: result.floors || [], landUseZones: result.landUseZones || [], explicitFields: fieldList.filter((key) => !recapFields.includes(key)) }, createdAt: now,
       });
+      if (result.building.recapTitle && recapFields.length) {
+        await propertyDataRoomRepository.saveDataSource({
+          id: `building-register-recap:${propertyId}`, propertyId, resourceType: 'building_register_recap_title',
+          sourceType: 'public_api', sourceName: result.sources?.buildingRecap || '국토교통부 건축HUB 건축물대장 총괄표제부',
+          sourceReference: String(result.building.recapTitle.rawPk || result.address.lotAddress), collectedAt: now,
+          verificationStatus: 'confirmed',
+          metadata: { recapTitle: result.building.recapTitle, fieldSources: result.building.fieldSources || {}, explicitFields: recapFields, semantics: 'register_recap_value_not_calculated' },
+          createdAt: now,
+        });
+      }
     }
     if ((result.market?.commercial.length || 0) + (result.market?.land.length || 0) > 0) {
       await propertyDataRoomRepository.saveDataSource({
