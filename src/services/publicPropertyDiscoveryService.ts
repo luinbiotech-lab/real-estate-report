@@ -20,7 +20,12 @@ export interface DiscoveredBuilding {
   /** Per-field source when a value did not come from the 표제부 itself (e.g. '총괄표제부'). */
   fieldSources?: Record<string, string>;
   /** Present when 총괄표제부 filled a field the 표제부 left 미기재. */
-  recapTitle?: { rawPk: string | number; filledFields: string[]; source: string };
+  recapTitle?: {
+    rawPk: string | number; filledFields: string[]; source: string;
+    /** The 표제부's own pre-merge values for the filled fields (0/blank = 미기재). */
+    titleOnly?: Record<string, unknown> & { unrecordedFields?: string[] };
+    counts?: { mainBldCnt: number | null; atchBldCnt: number | null; bylotCnt: number | null };
+  };
 }
 export type DiscoveredPropertyType = 'land' | 'apartment' | 'row_house' | 'officetel' | 'detached' | 'commercial_office' | 'factory_warehouse' | 'mixed' | 'unconfirmed';
 export interface PropertyTypeClassification {
@@ -125,7 +130,7 @@ export interface PropertyDiscoveryResult {
   kakaoPoiEvidence?: KakaoPoiEvidence;
   /** Nearest subway station from Kakao Local (straight-line distance from the parcel point). */
   nearestStation?: { name: string; distanceMeters?: number; basis: string } | null;
-  providerStatus?: Record<string, { ok: boolean; error?: string }>;
+  providerStatus?: Record<string, { ok: boolean; error?: string; note?: string }>;
   sources?: Record<string,string>; collectedAt?: string;
 }
 
@@ -156,6 +161,17 @@ export function recapPropertyFields(result: PropertyDiscoveryResult): string[] {
   return Object.entries(sources)
     .filter(([key, source]) => source === '총괄표제부' && !(key === 'landAreaSqm' && recapLandAreaYields(result)))
     .flatMap(([key]) => RECAP_PROPERTY_KEYS[key] || []);
+}
+
+/** The 표제부 as the register itself returned it: 총괄표제부 fill-ins undone (review fix 2026-12-24). */
+export function titleOnlyBuilding(building: DiscoveredBuilding): DiscoveredBuilding {
+  const recap = building.recapTitle;
+  if (!recap?.titleOnly) return building;
+  const restored = { ...building, ...recap.titleOnly } as DiscoveredBuilding;
+  delete restored.recapTitle;
+  delete restored.fieldSources;
+  const otherSources = Object.fromEntries(Object.entries(building.fieldSources || {}).filter(([, source]) => source !== '총괄표제부'));
+  return Object.keys(otherSources).length ? { ...restored, fieldSources: otherSources } : restored;
 }
 
 export const publicPropertyDiscoveryService = {
@@ -387,15 +403,16 @@ export const publicPropertyDiscoveryService = {
         sourceType: 'public_api', sourceName: result.sources?.building || '국토교통부 건축HUB 건축물대장정보',
         sourceReference: result.building.rawPk || result.address.lotAddress, collectedAt: now,
         verificationStatus: 'confirmed',
-        metadata: { building: result.building, floors: result.floors || [], landUseZones: result.landUseZones || [], explicitFields: fieldList.filter((key) => !recapFields.includes(key)) }, createdAt: now,
+        metadata: { building: titleOnlyBuilding(result.building), floors: result.floors || [], landUseZones: result.landUseZones || [], explicitFields: fieldList.filter((key) => !recapFields.includes(key)) }, createdAt: now,
       });
       if (result.building.recapTitle && recapFields.length) {
         await propertyDataRoomRepository.saveDataSource({
           id: `building-register-recap:${propertyId}`, propertyId, resourceType: 'building_register_recap_title',
           sourceType: 'public_api', sourceName: result.sources?.buildingRecap || '국토교통부 건축HUB 건축물대장 총괄표제부',
           sourceReference: String(result.building.recapTitle.rawPk || result.address.lotAddress), collectedAt: now,
-          verificationStatus: 'confirmed',
-          metadata: { recapTitle: result.building.recapTitle, fieldSources: result.building.fieldSources || {}, explicitFields: recapFields, semantics: 'register_recap_value_not_calculated' },
+          // A 총괄표제부 value is a register value pending human verification, never printed as a verified fact.
+          verificationStatus: 'unverified',
+          metadata: { recapTitle: result.building.recapTitle, needsHumanVerification: true, recapValues: Object.fromEntries(result.building.recapTitle.filledFields.map((key) => [key, (result.building as unknown as Record<string, unknown>)[key] ?? null])), fieldSources: result.building.fieldSources || {}, explicitFields: recapFields, semantics: 'register_recap_value_not_calculated' },
           createdAt: now,
         });
       }
