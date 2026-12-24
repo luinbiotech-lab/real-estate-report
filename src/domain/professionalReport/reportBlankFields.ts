@@ -46,35 +46,35 @@ export const REPORT_REQUIRED_NOTICE = '필수 항목이 비어 있습니다. 이
 export const REPORT_PLACEHOLDER_PATTERN = /확인 필요|검토 필요|분석 필요/;
 
 /*
- * 1P price-band misread risk (rehearsal 2026-12-24, BYC 숭인동 1-4): with no asking price the 1P price band leads with the
+ * 1P price-band misread risk (rehearsal 2026-12-24, BYC 숭인동 1-4): with no asking cell the 1P price band leads with the
  * calculated 공시지가 기준 토지가액 (e.g. 약 164억원), which a reader can take for the asking price.
- * The 1P MASTER stays as it is; the app warns before print/PDF and the user chooses (enter the price, or continue).
- * The asking price depends on tradeType (review on 57ab75a): 매매 → salePrice (희망매매가); 전세 → deposit (보증금);
- * 월세 → deposit + monthlyRent (보증금·월세). A lease property is never asked for a sale price.
+ * The 1P MASTER stays as it is; the app warns before print/PDF and the user chooses.
+ * One condition for every trade type (re-review on 5429354): the price band has no 'asking' cell and shows 'official'.
+ * 매매 → ask for 희망매매가. 전세/월세 → the 1P never prints 보증금·월세, so entering them is no fix: tell the user to
+ * state the lease terms in the description or when handing the report over. Shown even after deposit/rent are entered.
  */
-const MISREAD_TAIL = ' 이대로 만들면 공시지가 토지가액(계산값)이 맨 앞 금액으로 보여 호가로 오해될 수 있습니다.';
-export const ONE_PAGE_MISSING_ASKING_PRICE_WARNING = `희망매매가가 비어 있습니다.${MISREAD_TAIL}`;
-export const ONE_PAGE_MISSING_JEONSE_PRICE_WARNING = `희망 보증금이 비어 있습니다.${MISREAD_TAIL}`;
-export const ONE_PAGE_MISSING_MONTHLY_PRICE_WARNING = `희망 보증금·월세가 비어 있습니다.${MISREAD_TAIL}`;
+export const ONE_PAGE_MISSING_ASKING_PRICE_WARNING = '희망매매가가 비어 있습니다. 이대로 만들면 공시지가 토지가액(계산값)이 맨 앞 금액으로 보여 호가로 오해될 수 있습니다.';
+export const ONE_PAGE_LEASE_PRICE_WARNING = '이 1P는 보증금·월세를 싣지 않아 공시지가 토지가액(계산값)이 맨 앞 금액으로 보입니다. 호가로 오해될 수 있으니 임대 조건은 설명란에 적거나 전달할 때 따로 알려 주세요.';
 
 type AskingPriceInput = Pick<Partial<Property>, 'tradeType' | 'salePrice' | 'deposit' | 'monthlyRent'>;
+const isLease = (p: AskingPriceInput) => p.tradeType === '전세' || p.tradeType === '월세';
+/** 월세 무보증(deposit 0) is an entered value; only a missing/invalid deposit is blank. */
+const missingAmount = (value: number | null | undefined) => typeof value !== 'number' || !Number.isFinite(value) || value < 0;
 
 /** The asking-price blank field for this trade type, or null when the asking price is entered. */
 export function askingPriceBlankField(p: AskingPriceInput): ReportBlankField | null {
   if (p.tradeType === '전세') return blankNumber(p.deposit) ? { key: 'leasePrice', label: '희망 보증금', group: '가격', required: true } : null;
-  if (p.tradeType === '월세') return blankNumber(p.deposit) || blankNumber(p.monthlyRent) ? { key: 'leasePrice', label: '희망 보증금·월세', group: '가격', required: true } : null;
+  if (p.tradeType === '월세') return missingAmount(p.deposit) || blankNumber(p.monthlyRent) ? { key: 'leasePrice', label: '희망 보증금·월세', group: '가격', required: true } : null;
   return blankNumber(p.salePrice) ? { key: 'salePrice', label: '희망매매가', group: '가격', required: true } : null;
 }
 
 /**
- * Warning text when the asking price for this trade type is blank while the 1P price band shows the calculated
- * 공시지가 토지가액 (cells = priceLayerCells, the same cells the 1P draws); '' when there is no such risk.
+ * Warning text when the 1P price band (cells = priceLayerCells, the same cells the 1P draws) has no asking cell and
+ * leads with the calculated 공시지가 토지가액; '' when there is no such risk.
  */
 export function onePageAskingPriceWarning(p: AskingPriceInput, cells: ReadonlyArray<{ key: string }>) {
-  if (!askingPriceBlankField(p) || !cells.some((cell) => cell.key === 'official')) return '';
-  if (p.tradeType === '전세') return ONE_PAGE_MISSING_JEONSE_PRICE_WARNING;
-  if (p.tradeType === '월세') return ONE_PAGE_MISSING_MONTHLY_PRICE_WARNING;
-  return cells.some((cell) => cell.key === 'asking') ? '' : ONE_PAGE_MISSING_ASKING_PRICE_WARNING;
+  if (cells.some((cell) => cell.key === 'asking') || !cells.some((cell) => cell.key === 'official')) return '';
+  return isLease(p) ? ONE_PAGE_LEASE_PRICE_WARNING : ONE_PAGE_MISSING_ASKING_PRICE_WARNING;
 }
 
 export const REPORT_BLANK_HIDE_NOTICE = '입력되지 않은 항목은 리포트에서 숨김 처리되어 발행됩니다.';

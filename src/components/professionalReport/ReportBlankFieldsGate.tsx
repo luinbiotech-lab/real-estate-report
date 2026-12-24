@@ -1,5 +1,5 @@
 import { Alert, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from '@mui/material';
-import { REPORT_BLANK_HIDE_NOTICE, REPORT_REQUIRED_NOTICE, blankFieldsSummary, requiredBlankFields, type ReportBlankField } from '../../domain/professionalReport/reportBlankFields';
+import { ONE_PAGE_MISSING_ASKING_PRICE_WARNING, REPORT_BLANK_HIDE_NOTICE, REPORT_REQUIRED_NOTICE, blankFieldsSummary, requiredBlankFields, type ReportBlankField } from '../../domain/professionalReport/reportBlankFields';
 
 /*
  * Pre-publish check for blank report fields (owner decision 2026-10-30): ask whether the values will be entered first;
@@ -22,7 +22,7 @@ export function ReportBlankFieldsDialog({ open, fields, actionLabel, priceWarnin
   return <Dialog open={open} onClose={onClose} aria-labelledby="report-blank-fields-title" fullWidth maxWidth="sm">
     <DialogTitle id="report-blank-fields-title">{blankCount ? `입력되지 않은 항목이 ${blankCount}개 있습니다` : `1P에서 잘리는 문구가 ${long.length}개 있습니다`}</DialogTitle>
     <DialogContent>
-      {priceWarning && <Alert severity="error" sx={{ mb: 1.5 }} data-testid="report-asking-price-misread"><b>{priceWarning}</b> 「값 입력하러 가기」로 희망 가격을 입력하거나, 확인 후 그대로 계속할 수 있습니다.</Alert>}
+      {priceWarning && <Alert severity="error" sx={{ mb: 1.5 }} data-testid="report-asking-price-misread"><b>{priceWarning}</b>{priceWarning === ONE_PAGE_MISSING_ASKING_PRICE_WARNING ? ' 「값 입력하러 가기」로 희망매매가를 입력하거나, 확인 후 그대로 계속할 수 있습니다.' : ' 확인 후 그대로 계속할 수 있습니다.'}</Alert>}
       {required.length > 0 && <>
         <Alert severity="warning" sx={{ mb: 1.5 }} data-testid="report-required-fields"><b>주의 — 필수 항목 {required.length}개 미입력.</b> {REPORT_REQUIRED_NOTICE}</Alert>
         <Stack direction="row" useFlexGap flexWrap="wrap" gap={0.75} sx={{ mb: 1.5 }}>
