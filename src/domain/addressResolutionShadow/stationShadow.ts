@@ -11,6 +11,13 @@
  *
  * Values: nearestStation = "역사명 (노선명)" (state 'actual', as listed in the dataset); stationDistanceMeters = straight-line
  * metres (state 'calculated', 도보거리 아님). Both keep the dataset 기준연도 and 데이터기준일자 in basisYear / sourceRef.
+ *
+ * Fail-closed: only state 'OK' with zero dropped rows and no warnings is planned. OK_WITH_DROPPED_ROWS (the file had rows
+ * dropped as out of bounds or invalid, so a dropped row could have been the nearest station) plans nothing.
+ *
+ * PROVENANCE LIMIT: result.origin.provider is a label the server copied from its caller; it is not proof of origin. No
+ * juso-coordinate adapter exists yet, so nothing can produce an allowed origin and this writer is inert. Proof of origin
+ * must be added on the server before any caller is wired (see api/_lib/stationDataset.mjs header).
  */
 import type { AddressResolutionShadowStore, ShadowValue, ShadowWriteResult } from './shadowStore';
 
@@ -25,10 +32,12 @@ export interface StationShadowStation {
 }
 export interface StationShadowResult {
   provider: 'metro-station-info';
-  state: 'OK' | 'DISABLED' | 'NOT_CONNECTED' | 'REJECTED' | 'ERROR' | 'CONTRACT_MISMATCH' | 'COORDINATE_SYSTEM_SUSPECT' | 'NO_RESULT';
+  state: 'OK' | 'OK_WITH_DROPPED_ROWS' | 'DISABLED' | 'NOT_CONNECTED' | 'REJECTED' | 'ERROR' | 'CONTRACT_MISMATCH' | 'COORDINATE_SYSTEM_SUSPECT' | 'NO_RESULT';
   reason?: string;
   retrievedAt: string;
   origin?: { provider: string; latitude: number; longitude: number };
+  warnings?: string[];
+  counts?: { rows: number; kept: number; droppedOutOfBounds: number; droppedInvalid: number };
   stations: StationShadowStation[];
 }
 export interface StationShadowPlan { values: ShadowValue[]; skipped?: string }
@@ -41,6 +50,9 @@ const validStation = (item: StationShadowStation) => typeof item?.name === 'stri
 export function planStationShadow(propertyId: string, result: StationShadowResult | null | undefined): StationShadowPlan {
   if (!result || result.provider !== 'metro-station-info') return { values: [], skipped: 'no_result' };
   if (result.state !== 'OK') return { values: [], skipped: result.state };
+  if ((result.warnings?.length ?? 0) > 0 || (result.counts?.droppedOutOfBounds ?? 0) > 0 || (result.counts?.droppedInvalid ?? 0) > 0) {
+    return { values: [], skipped: 'dropped_rows' };
+  }
   const originProvider = String(result.origin?.provider ?? '').trim();
   if (!STATION_ORIGIN_ALLOWED.includes(originProvider)) return { values: [], skipped: 'origin_not_allowed' };
   const stations = result.stations ?? [];

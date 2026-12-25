@@ -38,7 +38,7 @@ const shadowStore = await importTs('src/domain/addressResolutionShadow/shadowSto
 const stationShadow = await importTs(CLIENT);
 
 const ORIGIN = Object.freeze({ latitude: 35.0, longitude: 128.0, provider: 'juso-coordinate' });
-const ON = (path = `${FIX}/sample-stations.csv`) => ({ STATION_SHADOW_ENABLED: '1', STATION_DATASET_PATH: path });
+const ON = (path = `${FIX}/sample-stations-clean.csv`) => ({ STATION_SHADOW_ENABLED: '1', STATION_DATASET_PATH: path });
 const spyFs = () => {
   const reads = [];
   return { reads, readFileImpl: async (path) => { reads.push(path); return readFileSync(path); }, statImpl: async (path) => { reads.push(`stat:${path}`); return statSync(path); } };
@@ -101,10 +101,11 @@ await check('모든 fixture는 SAMPLE: 가짜 역명·README 표기', () => {
     for (const row of rows) assert.match(String(row['역사명']), /^SAMPLE-가상역-/, `${name}: 실제처럼 보이는 역명`);
   }
 });
-await check('CSV 적재: 범위 밖(위도 33–39·경도 124–132) 행은 버리고 개수 기록, 빈 좌표도 버림', async () => {
-  const { result, reads } = await resolve(ON(), ORIGIN, 10);
-  assert.equal(result.state, 'OK');
+await check('CSV 적재: 범위 밖(위도 33–39·경도 124–132) 행은 버리고 개수 기록, 빈 좌표도 버림 → OK_WITH_DROPPED_ROWS(경고)', async () => {
+  const { result, reads } = await resolve(ON(`${FIX}/sample-stations.csv`), ORIGIN, 10);
+  assert.equal(result.state, 'OK_WITH_DROPPED_ROWS', '버린 행이 있으면 깨끗한 OK로 보이면 안 됨');
   assert.deepEqual(result.counts, { rows: 8, kept: 5, droppedOutOfBounds: 2, droppedInvalid: 1 });
+  assert.deepEqual(result.warnings, ['DROPPED_OUT_OF_BOUNDS:2', 'DROPPED_INVALID:1']);
   assert.ok(reads.length >= 1);
   assert.ok(result.stations.every((item) => !/범위밖|빈좌표/.test(item.name)));
   assert.equal(result.stations.length, 5);
@@ -140,7 +141,58 @@ await check('정규화: 날짜 형식 오류·NaN 행은 버림(추정하지 않
   const out = station.normalizeStationRows([base, { ...base, 데이터기준일자: '미상' }, { ...base, 역위도: 'abc' }, { ...base, 노선명: '' }]);
   assert.equal(out.state, 'COORDINATE_SYSTEM_SUSPECT', '절반 미만만 남으면 파일 전체 거부');
   assert.deepEqual(out.counts, { rows: 4, kept: 1, droppedOutOfBounds: 0, droppedInvalid: 3 });
-  assert.equal(station.normalizeStationRows([]).state, 'CONTRACT_MISMATCH');
+});
+await check('빈 파일 → NO_RESULT(헤더 계약 검사보다 먼저)', async () => {
+  assert.equal(station.normalizeStationRows([]).state, 'NO_RESULT');
+  assert.equal(station.normalizeStationRows(null).state, 'NO_RESULT');
+  assert.deepEqual(station.normalizeStationRows([]).counts, { rows: 0, kept: 0, droppedOutOfBounds: 0, droppedInvalid: 0 });
+  const dir = mkdtempSync(join(tmpdir(), 'daon-station-empty-'));
+  try {
+    for (const [name, body] of [['sample-empty.csv', ''], ['sample-bom-only.csv', '\uFEFF'], ['sample-header-only.csv', '역사명,노선명,역위도,역경도,데이터기준일자\n']]) {
+      const path = join(dir, name); writeFileSync(path, body);
+      const { result } = await resolve(ON(path));
+      assert.equal(result.state, 'NO_RESULT', name); assert.deepEqual(result.stations, [], name);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+await check('깨끗한 파일(버린 행 0) → OK, warnings 빈 배열', async () => {
+  const { result } = await resolve(ON(), ORIGIN, 10);
+  assert.equal(result.state, 'OK'); assert.deepEqual(result.warnings, []);
+  assert.deepEqual(result.counts, { rows: 5, kept: 5, droppedOutOfBounds: 0, droppedInvalid: 0 });
+  const one = station.normalizeStationRows([
+    { 역사명: 'SAMPLE-가상역-Z', 노선명: 'SAMPLE-가상선-Z', 역위도: '35.0', 역경도: '128.0', 데이터기준일자: '2099-01-01' },
+    { 역사명: 'SAMPLE-가상역-Z2', 노선명: 'SAMPLE-가상선-Z', 역위도: '35.0', 역경도: '128.0', 데이터기준일자: '2099-01-01' },
+    { 역사명: 'SAMPLE-가상역-범위밖', 노선명: 'SAMPLE-가상선-Z', 역위도: '10', 역경도: '128.0', 데이터기준일자: '2099-01-01' },
+  ]);
+  assert.equal(one.state, 'OK_WITH_DROPPED_ROWS', '범위 밖 1행만 버려도 경고 상태');
+  assert.deepEqual(one.warnings, ['DROPPED_OUT_OF_BOUNDS:1']); assert.equal(one.counts.droppedOutOfBounds, 1);
+});
+await check('데이터기준일자: YYYYMMDD·YYYY-MM-DD만, 달력에 없는 날짜·자릿수 부족은 null(Date.UTC 왕복)', async () => {
+  const of = station.basisDateOf;
+  assert.equal(of('20261225'), '2026-12-25'); assert.equal(of(20261225), '2026-12-25'); assert.equal(of('2026-12-25'), '2026-12-25');
+  assert.equal(of('2028-02-29'), '2028-02-29', '윤년');
+  for (const bad of ['2026-02-31', '20260231', '2027-02-29', '2026-13-01', '2026-00-10', '2026-04-31', '202612', '2026-1-5', '2026.12.25', '2026/12/25', '261225', '2026-12-25T00:00', '', '미상', null, 1e8]) {
+    assert.equal(of(bad), null, String(bad));
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'daon-station-date-'));
+  try {
+    const rows = ['역사명,노선명,역위도,역경도,데이터기준일자', 'SAMPLE-가상역-P,SAMPLE-가상선-P,35.0,128.0,2026-02-31', 'SAMPLE-가상역-Q,SAMPLE-가상선-P,35.0,128.0,202612',
+      'SAMPLE-가상역-R,SAMPLE-가상선-P,35.0,128.0,20261225', 'SAMPLE-가상역-S,SAMPLE-가상선-P,35.0,128.0,2026-12-25', 'SAMPLE-가상역-T,SAMPLE-가상선-P,35.0,128.0,2026-12-24'];
+    const path = join(dir, 'sample-dates.csv'); writeFileSync(path, rows.join('\n'));
+    const { result } = await resolve(ON(path), ORIGIN, 10);
+    assert.equal(result.state, 'OK_WITH_DROPPED_ROWS', 'CSV 날짜 자동 변환(2026-02-31→03-03)으로 통과하면 안 됨');
+    assert.equal(result.counts.droppedInvalid, 2);
+    assert.deepEqual(result.stations.map((item) => item.basisDate).sort(), ['2026-12-24', '2026-12-25', '2026-12-25']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+await check('가까운 역: 같은 역사명+노선명 중복 행은 1건(가까운 쪽)', () => {
+  const row = (name, line, latitude) => ({ name, line, latitude, longitude: 128, basisDate: '2099-01-01', basisYear: 2099 });
+  const out = station.nearestStations([row('SAMPLE-가상역-A', 'L1', 35.01), row('SAMPLE-가상역-A', 'L1', 35.002), row('SAMPLE-가상역-A', 'L2', 35.003), row('SAMPLE-가상역-B', 'L1', 35.02)], ORIGIN, 3);
+  assert.deepEqual(out.map((item) => [item.name, item.line, item.distanceMeters]), [
+    ['SAMPLE-가상역-A', 'L1', Math.round(station.haversineMeters(35, 128, 35.002, 128))],
+    ['SAMPLE-가상역-A', 'L2', Math.round(station.haversineMeters(35, 128, 35.003, 128))],
+    ['SAMPLE-가상역-B', 'L1', Math.round(station.haversineMeters(35, 128, 35.02, 128))],
+  ], '환승역(다른 노선)은 유지, 같은 노선 중복만 제거');
 });
 await check('데이터기준일자 Date 셀은 UTC로 읽음(UTC 자정 경계, 서버 TZ 무관)', () => {
   const base = { 역사명: 'SAMPLE-가상역-Z', 노선명: 'SAMPLE-가상선-Z', 역위도: '35.0', 역경도: '128.0' };
@@ -216,11 +268,29 @@ await check('shadow 계획: OK라도 origin이 VWorld·상용·미상이면 값 
   for (const provider of ['vworld-geocoder', 'kakao-local', '', 'manual']) {
     assert.deepEqual(stationShadow.planStationShadow('P', { ...ok, origin: { ...ok.origin, provider } }).values, [], provider);
   }
-  for (const state of ['DISABLED', 'NOT_CONNECTED', 'REJECTED', 'ERROR', 'CONTRACT_MISMATCH', 'COORDINATE_SYSTEM_SUSPECT', 'NO_RESULT']) {
+  for (const state of ['OK_WITH_DROPPED_ROWS', 'DISABLED', 'NOT_CONNECTED', 'REJECTED', 'ERROR', 'CONTRACT_MISMATCH', 'COORDINATE_SYSTEM_SUSPECT', 'NO_RESULT']) {
     assert.deepEqual(stationShadow.planStationShadow('P', { ...ok, state }).values, [], state);
   }
   assert.deepEqual(stationShadow.planStationShadow('P', { ...ok, stations: [{ ...ok.stations[0], distanceMeters: Number.NaN }] }).values, [], 'NaN 거리');
   assert.deepEqual(stationShadow.planStationShadow('P', null).values, []);
+});
+await check('shadow 계획: 버린 행이 있던 결과는 값 0건(상태·warnings·counts 어느 쪽이든)', async () => {
+  const dropped = (await resolve(ON(`${FIX}/sample-stations.csv`), ORIGIN, 2)).result;
+  assert.equal(dropped.state, 'OK_WITH_DROPPED_ROWS'); assert.ok(dropped.stations.length > 0, '검사용으로는 역 목록 유지');
+  assert.deepEqual(stationShadow.planStationShadow('P', dropped), { values: [], skipped: 'OK_WITH_DROPPED_ROWS' });
+  const ok = await okResult();
+  assert.deepEqual(stationShadow.planStationShadow('P', { ...ok, warnings: ['DROPPED_OUT_OF_BOUNDS:1'] }), { values: [], skipped: 'dropped_rows' });
+  assert.deepEqual(stationShadow.planStationShadow('P', { ...ok, counts: { ...ok.counts, droppedOutOfBounds: 1 } }), { values: [], skipped: 'dropped_rows' });
+  assert.deepEqual(stationShadow.planStationShadow('P', { ...ok, counts: { ...ok.counts, droppedInvalid: 1 } }), { values: [], skipped: 'dropped_rows' });
+});
+await check('출처 한계 문서화: 호출자 provider 라벨 신뢰·juso 좌표 어댑터 없음·연결 전 출처 증명 필요', () => {
+  for (const file of [SERVER, CLIENT]) {
+    const body = read(file);
+    assert.match(body, /PROVENANCE LIMIT/, file); assert.match(body, /proof of origin/i, file);
+  }
+  assert.match(read(SERVER), /No juso-coordinate adapter exists yet/);
+  const callers = walk('src').concat(walk('api'), walk('server')).filter((file) => file !== SERVER && file !== CLIENT && /resolveNearestStations|stationDataset|planStationShadow|writeStationShadow/.test(codeOnly(file)));
+  assert.deepEqual(callers, [], '출처 증명 없이 호출자가 연결됨');
 });
 await check('shadow 저장소: VWorld·상용 파생 거리, 출처 없는 거리는 켜져 있어도 거부', () => {
   const store = shadowStore.createAddressResolutionShadowStore(true);
