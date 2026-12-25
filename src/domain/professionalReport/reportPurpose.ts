@@ -21,9 +21,9 @@ const WORDING: Record<ReportPurpose, ReportPurposeWording> = {
     titlePrefix: '분석 보고서', heroTag: 'ANALYSIS REPORT', pageTag: 'ANALYSIS REPORT', contactCta: '문의',
     footerNote: '본 자료는 공개 자료 기반 분석 자료이며 매물 정보가 아닙니다. 권리관계와 현장은 별도 확인이 필요합니다.', coverTag: '분석 보고서', reportTitle: '부동산 분석 보고서',
   },
-  // Neutral: the analysis report-type tags, a neutral title, and a footer that claims neither a sale mandate nor "not a listing".
+  // Neutral: a neutral English label (not the analysis type's 'ANALYSIS REPORT'), a neutral title, and a footer that claims neither a sale mandate nor "not a listing".
   unset: {
-    titlePrefix: '부동산 보고서', heroTag: 'ANALYSIS REPORT', pageTag: 'ANALYSIS REPORT', contactCta: '문의',
+    titlePrefix: '부동산 보고서', heroTag: 'PROPERTY REPORT', pageTag: 'PROPERTY REPORT', contactCta: '문의',
     footerNote: '본 자료는 검토용 요약자료이며 계약 전 권리관계 및 현장 재확인이 필요합니다.', coverTag: '부동산 보고서', reportTitle: '부동산 보고서',
   },
 };

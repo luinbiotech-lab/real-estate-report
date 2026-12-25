@@ -242,6 +242,7 @@ console.log('Report display rules (short labels, calculated coverage, device fit
     const w = reportWording(value);
     for (const text of Object.values(w)) if (/전속|EXCLUSIVE/.test(text)) fail(`unset purpose must not print exclusive wording: ${text}`);
     if (/매물 정보가 아닙니다/.test(w.footerNote)) fail('unset purpose must not claim "not a listing" either');
+    if (w.pageTag === reportWording('analysis').pageTag || w.heroTag === reportWording('analysis').heroTag) fail('unset purpose must not borrow the analysis type label');
   }
   const opening = readFileSync('src/components/professionalReport/DaonReportOpeningPage.tsx', 'utf8');
   if (opening.includes("'부동산 전속매각 보고서'")) fail('opening title must come from reportWording().reportTitle');
@@ -253,22 +254,30 @@ console.log('Report display rules (short labels, calculated coverage, device fit
 
 // Rehearsal 2026-12-24 item 9 (PROPOSAL): page 4 says '확인된' / '입지 프리미엄' only with verified/confirmed comparables.
 {
-  const { comparablesVerified, comparableSourceLine, locationReasonTitle } = rules;
+  const { comparablesVerified, comparableSourceLine, locationReasonTitle, priceBasisCopy, acquisitionFallbackCopy } = rules;
   eq(comparablesVerified([]), false, 'no comparables → not verified');
   eq(comparablesVerified(undefined), false, 'missing comparables → not verified');
-  eq(comparablesVerified([{ verificationStatus: 'confirmed' }, { verificationStatus: 'verified' }]), true, 'confirmed + verified rows count');
-  eq(comparablesVerified([{ verificationStatus: 'confirmed' }, { verificationStatus: 'imported' }]), false, 'one candidate row → not verified');
+  eq(comparablesVerified([{ verificationStatus: 'verified' }, { verificationStatus: 'verified' }]), true, 'verified rows count');
+  eq(comparablesVerified([{ verificationStatus: 'confirmed' }]), false, 'confirmed (transcription only) is not verified');
+  eq(comparablesVerified([{ verificationStatus: 'verified' }, { verificationStatus: 'confirmed' }]), false, 'one confirmed row → not verified');
+  eq(comparablesVerified([{ verificationStatus: 'verified' }, { verificationStatus: 'imported' }]), false, 'one candidate row → not verified');
   for (const status of ['imported', 'unverified', 'estimated', 'calculated', 'ai_analysis', 'missing']) eq(comparablesVerified([{ verificationStatus: status }]), false, `${status} is a candidate`);
   eq(comparableSourceLine(true), '비교거래: 확인된 공개 실거래 기준', 'verified → original footer');
   eq(comparableSourceLine(false).includes('확인된'), false, 'candidates → footer must not say 확인된');
   eq(locationReasonTitle(true), '입지 프리미엄의 근거', 'verified → original card title');
   eq(locationReasonTitle(false).includes('프리미엄'), false, 'candidates → card title must not claim a premium');
-  for (const text of [comparableSourceLine(false), locationReasonTitle(false)]) if (/확인 필요/.test(text)) fail(`fallback must not use 확인 필요: ${text}`);
+  eq(priceBasisCopy(true), '도로조건, 명도·실사용 가능성, 기존 건물의 활용성과 같은 개별 조건을 확인된 비교사례와 함께 설명합니다.', 'verified → original price-position copy');
+  eq(acquisitionFallbackCopy(true), '확인된 토지·건물·입지·명도·권리 정보를 종합해 매입 판단 근거를 확정합니다.', 'verified → original acquisition fallback');
+  for (const text of [comparableSourceLine(false), priceBasisCopy(false), acquisitionFallbackCopy(false)]) if (text.includes('확인된')) fail(`not verified → must not say 확인된: ${text}`);
+  for (const text of [comparableSourceLine(false), locationReasonTitle(false), priceBasisCopy(false), acquisitionFallbackCopy(false)]) if (/확인 필요/.test(text)) fail(`fallback must not use 확인 필요: ${text}`);
   const src = readFileSync('src/components/professionalReport/DaonDetail7PageMaster.tsx', 'utf8');
   if (src.includes('source="비교거래: 확인된 공개 실거래 기준"')) fail('7P page 4 footer must not print a fixed 확인된');
   if (src.includes('title="입지 프리미엄의 근거"')) fail('7P page 4 card title must not print a fixed 입지 프리미엄');
-  if (!src.includes('source={comparableSourceLine(comparablesVerified(comparables))}') || !src.includes('title={locationReasonTitle(comparablesVerified(comparables))}')) fail('7P page 4 must use comparablesVerified(comparables)');
-  console.log('PASS 7P page 4: 확인된 / 입지 프리미엄 only with verified or confirmed comparables');
+  if (!src.includes('const comparablesChecked = comparablesVerified(comparables);')) fail('7P must derive comparablesChecked from comparablesVerified(comparables)');
+  for (const use of ['source={comparableSourceLine(comparablesChecked)}', 'title={locationReasonTitle(comparablesChecked)}', '<p>{priceBasisCopy(comparablesChecked)}</p>', 'display(model.investment.overallOpinion, acquisitionFallbackCopy(comparablesChecked))']) if (!src.includes(use)) fail(`7P must use ${use}`);
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  if (/['"“>][^'"<]*확인된[^'"<]*/.test(code)) fail('7P must not print a fixed 확인된 (use the comparablesVerified rules)');
+  console.log('PASS 7P page 4 + page 7: 확인된 / 입지 프리미엄 only with verified comparables (not confirmed)');
 }
 
 // 루치오 2026-11-27 (WhicNagi): '계산불가'·'계산 불가' 같은 부정어 금지, 시도하지 않은 값은 '미입력'. src·api 어디에도 남기지 않는다.

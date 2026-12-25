@@ -149,11 +149,13 @@ export function scenarioEvidence(title: string, facts: ScenarioFacts): string[] 
 }
 
 /*
- * 3. Page 4 comparables wording (rehearsal 2026-12-24 item 9, PROPOSAL awaiting 루치오's approval): the footer says
- *    "확인된" and the card says "입지 프리미엄" only when the comparables shown are verified or confirmed under the existing
- *    comparable verification model (source verificationStatus). Candidates only (or none) → candidate wording.
+ * 3. "확인된" comparables wording (rehearsal 2026-12-24 item 9, PROPOSAL awaiting 루치오's approval): 7P says "확인된"
+ *    (page 4 footer and price-position text, page 7 acquisition fallback) and "입지 프리미엄" only when every comparable is
+ *    'verified'. 'confirmed' is NOT enough: comparableTransactionService marks a set 'confirmed' after transcription from
+ *    the provider text ("독립 공식 원천 검증 미완료"). Whether 'confirmed' should also count is the owner's call.
+ *    Candidates only (or none) → candidate / neutral wording.
  */
-const VERIFIED_COMPARABLE_STATUSES = new Set(['verified', 'confirmed']);
+const VERIFIED_COMPARABLE_STATUSES = new Set(['verified']);
 export function comparablesVerified(rows: Array<{ verificationStatus?: string | null }> | null | undefined): boolean {
   return (rows ?? []).length > 0 && (rows ?? []).every((row) => VERIFIED_COMPARABLE_STATUSES.has(String(row?.verificationStatus ?? '')));
 }
@@ -164,4 +166,12 @@ export function comparableSourceLine(verified: boolean): string {
 
 export function locationReasonTitle(verified: boolean): string {
   return verified ? '입지 프리미엄의 근거' : '입지·도로 조건';
+}
+
+export function priceBasisCopy(verified: boolean): string {
+  return `도로조건, 명도·실사용 가능성, 기존 건물의 활용성과 같은 개별 조건을 ${verified ? '확인된 비교사례' : '비교사례 후보'}와 함께 설명합니다.`;
+}
+
+export function acquisitionFallbackCopy(verified: boolean): string {
+  return verified ? '확인된 토지·건물·입지·명도·권리 정보를 종합해 매입 판단 근거를 확정합니다.' : '토지·건물·입지·명도·권리 정보를 종합해 매입 판단 근거를 검토합니다.';
 }
