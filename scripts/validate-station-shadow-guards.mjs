@@ -63,6 +63,7 @@ await check('플래그 기본 꺼짐: 서버 env·클라이언트 상수·shadow
     if (existsSync(file)) assert.doesNotMatch(read(file), /STATION_SHADOW_ENABLED\s*[=:]\s*['"]?1/, `${file}에서 플래그를 켬`);
   }
   assert.deepEqual([...stationShadow.STATION_ORIGIN_ALLOWED], [...station.ALLOWED_ORIGIN_PROVIDERS], '서버·클라이언트 허용 출처 목록 불일치');
+  assert.deepEqual([...shadowStore.STATION_DISTANCE_ORIGIN_PROVIDERS], [...station.ALLOWED_ORIGIN_PROVIDERS], '서버·shadow 저장소 허용 출처 목록 불일치');
 });
 await check('플래그 꺼짐 → DISABLED, 경로가 있어도 파일을 읽지 않음', async () => {
   const { result, reads } = await resolve({ STATION_DATASET_PATH: `${FIX}/sample-stations.csv` });
@@ -123,7 +124,7 @@ await check('XLSX 적재(임시 SAMPLE 파일, 날짜 셀 포함)', async () => 
   try {
     const sheet = XLSX.utils.aoa_to_sheet([
       ['역번호', '역사명', '노선명', '역위도', '역경도', '운영기관명', '데이터기준일자'],
-      ['X1', 'SAMPLE-가상역-X', 'SAMPLE-가상선-X', 35.0, 128.002, 'SAMPLE-가상운영기관', new Date(2099, 0, 1)],
+      ['X1', 'SAMPLE-가상역-X', 'SAMPLE-가상선-X', 35.0, 128.002, 'SAMPLE-가상운영기관', new Date(Date.UTC(2099, 0, 1))],
       ['X2', 'SAMPLE-가상역-Y', 'SAMPLE-가상선-X', '35.0200', '128.0000', 'SAMPLE-가상운영기관', '20990101'],
     ], { cellDates: true });
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, sheet, 'SAMPLE');
@@ -140,6 +141,15 @@ await check('정규화: 날짜 형식 오류·NaN 행은 버림(추정하지 않
   assert.equal(out.state, 'COORDINATE_SYSTEM_SUSPECT', '절반 미만만 남으면 파일 전체 거부');
   assert.deepEqual(out.counts, { rows: 4, kept: 1, droppedOutOfBounds: 0, droppedInvalid: 3 });
   assert.equal(station.normalizeStationRows([]).state, 'CONTRACT_MISMATCH');
+});
+await check('데이터기준일자 Date 셀은 UTC로 읽음(UTC 자정 경계, 서버 TZ 무관)', () => {
+  const base = { 역사명: 'SAMPLE-가상역-Z', 노선명: 'SAMPLE-가상선-Z', 역위도: '35.0', 역경도: '128.0' };
+  const dateOf = (date) => station.normalizeStationRows([{ ...base, 데이터기준일자: date }]).stations[0]?.basisDate;
+  assert.equal(dateOf(new Date(Date.UTC(2099, 0, 1, 0, 0, 0, 0))), '2099-01-01', 'UTC 자정');
+  assert.equal(dateOf(new Date(Date.UTC(2099, 0, 1, 23, 59, 59, 999))), '2099-01-01', 'UTC 하루 끝');
+  assert.equal(dateOf(new Date(Date.UTC(2098, 11, 31, 23, 59, 59, 999))), '2098-12-31', '연도 경계 직전');
+  assert.equal(station.normalizeStationRows([{ ...base, 데이터기준일자: new Date(Date.UTC(2098, 11, 31, 23, 59, 59, 999)) }]).stations[0].basisYear, 2098);
+  assert.equal(dateOf(new Date(Number.NaN)), undefined, 'Invalid Date는 버림');
 });
 
 // ---------------------------------------------------------------- 4. haversine nearest N
@@ -219,6 +229,11 @@ await check('shadow 저장소: VWorld·상용 파생 거리, 출처 없는 거�
     assert.deepEqual(store.recordValue({ ...distance, derivedFrom }), { written: false, reason: 'forbidden_provider' }, derivedFrom);
   }
   assert.deepEqual(store.recordValue(distance), { written: false, reason: 'invalid_value' }, 'derivedFrom 없는 거리');
+  assert.deepEqual(store.recordValue({ ...distance, derivedFrom: '  ' }), { written: false, reason: 'invalid_value' }, '공백 derivedFrom');
+  // Allow-list, not a deny-list: any label other than the allowed public origin is refused, whatever it is called.
+  for (const derivedFrom of ['manual', 'survey', 'some-new-geocoder', 'metro-station-info', 'juso-road-address', 'JUSO-COORDINATE', 'juso-coordinate-v2', 'x']) {
+    assert.deepEqual(store.recordValue({ ...distance, derivedFrom }), { written: false, reason: 'forbidden_provider' }, derivedFrom);
+  }
   assert.deepEqual(store.recordValue({ ...distance, derivedFrom: 'juso-coordinate' }), { written: true });
   assert.equal(store.values('P').length, 1);
 });

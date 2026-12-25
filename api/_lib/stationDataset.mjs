@@ -73,9 +73,9 @@ const number = (value) => {
   return raw === '' ? Number.NaN : Number(raw);
 };
 const pad = (n) => String(n).padStart(2, '0');
-/** 데이터기준일자 → YYYY-MM-DD. Accepts a Date (xlsx cellDates), YYYY-MM-DD / YYYY.MM.DD / YYYYMMDD text. */
+/** 데이터기준일자 → YYYY-MM-DD. Accepts a Date (xlsx cellDates, read in UTC), YYYY-MM-DD / YYYY.MM.DD / YYYYMMDD text. */
 function basisDateOf(value) {
-  if (value instanceof Date && !Number.isNaN(value.getTime())) return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return `${value.getUTCFullYear()}-${pad(value.getUTCMonth() + 1)}-${pad(value.getUTCDate())}`; // UTC: independent of server TZ
   const raw = text(value);
   const match = raw.match(/^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})$/);
   if (!match) return null;

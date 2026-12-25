@@ -70,6 +70,9 @@ export interface ShadowReviewItem {
 
 export type ShadowWriteResult = { written: true } | { written: false; reason: 'disabled' | 'forbidden_provider' | 'invalid_value' };
 
+/** Allow-list: the only origin-coordinate providers a stored station distance may be derived from (design §2 path ①). */
+export const STATION_DISTANCE_ORIGIN_PROVIDERS: readonly string[] = ['juso-coordinate'];
+
 const FIELDS: ReadonlySet<string> = new Set<ShadowField>(['roadAddress', 'lotAddress', 'legalDongCode', 'pnu', 'latitude', 'longitude', 'nearestStation', 'stationDistanceMeters']);
 const forbidden = (provider: string) => (SHADOW_FORBIDDEN_PROVIDERS as readonly string[]).includes(provider) || /vworld|kakao/i.test(provider);
 const validValue = (value: unknown) => typeof value === 'number' ? Number.isFinite(value) : typeof value === 'string' && value.trim() !== '';
@@ -92,7 +95,11 @@ export function createAddressResolutionShadowStore(enabled: boolean = ADDRESS_RE
       if (!enabled) return { written: false, reason: 'disabled' };
       if (forbidden(String(value.provider))) return { written: false, reason: 'forbidden_provider' };
       if (value.derivedFrom !== undefined && forbidden(String(value.derivedFrom))) return { written: false, reason: 'forbidden_provider' };
-      if (value.field === 'stationDistanceMeters' && !String(value.derivedFrom ?? '').trim()) return { written: false, reason: 'invalid_value' };
+      if (value.field === 'stationDistanceMeters') {
+        const origin = String(value.derivedFrom ?? '').trim();
+        if (!origin) return { written: false, reason: 'invalid_value' };
+        if (!STATION_DISTANCE_ORIGIN_PROVIDERS.includes(origin)) return { written: false, reason: 'forbidden_provider' };
+      }
       if (!value.propertyId || !FIELDS.has(value.field) || !validValue(value.value) || !value.sourceRef || !value.retrievedAt) return { written: false, reason: 'invalid_value' };
       values.push({ ...value });
       return { written: true };
