@@ -20,6 +20,10 @@
  *  - Timeout / network / HTTP 5xx: retried twice within the cap, then TIMEOUT or ERROR. A failure never falls back to the 카카오 path.
  *  - A candidate whose 법정동코드 or 지번 numbers do not parse is dropped (never NaN, never guessed).
  *  - The key is never logged or returned.
+ *  - JUSO_CONFM_KEY travels in the URL query string (confmKey=…): the juso API takes it there (ASSUMPTION — the official
+ *    guide was not read; a header form is not known to exist). So the request URL is itself secret: no code path may log,
+ *    return, throw or embed `url` (no console.*, no error message with the URL, no `url` in any result). Network errors are
+ *    reduced to a code (NETWORK / TIMEOUT) and the original error object is dropped. Checked by validate-juso-p1-guards.
  */
 export const JUSO_ADDR_LINK_URL = 'https://business.juso.go.kr/addrlink/addrLinkApi.do'; // ASSUMPTION (official guide not read)
 export const JUSO_PROVIDER = 'juso-road-address';
@@ -79,6 +83,7 @@ export async function searchJusoAddress(keyword, { env = process.env, fetchImpl 
   const confmKey = jusoKey(env);
   if (!confmKey) return { ...base, state: 'NOT_CONNECTED', label: NOT_CONNECTED_LABEL, candidates: [] };
   if (!base.query.trim()) return { ...base, state: 'ERROR', errorCode: 'EMPTY_KEYWORD', candidates: [] };
+  // Secret-bearing URL (confmKey in the query, see header): pass it to fetchImpl only; never log, return or rethrow it.
   const url = `${JUSO_ADDR_LINK_URL}?${new URLSearchParams(jusoRequestParams(base.query, confmKey))}`;
   const deadline = Date.now() + totalTimeoutMs;
   const overall = AbortSignal.timeout(totalTimeoutMs);

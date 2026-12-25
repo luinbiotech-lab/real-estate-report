@@ -168,6 +168,43 @@ await check('쓰기: 플래그 꺼짐이면 0건, 켜도 덮어쓰기 없음(추
   assert.ok(jusoShadow.writeJusoShadow(disabledStore, plan, true).every((r) => r.written === false), '저장소 꺼짐');
 });
 
+// ---------------------------------------------------------------- 4b. privacy (independent review 2026-12-25, fixes 6·7)
+await check('키가 든 요청 URL: 로그·결과·오류에 남지 않음(console 0회, 네트워크 오류 메시지의 URL 버림)', async () => {
+  const code = codeOnly('api/_lib/jusoAddress.mjs');
+  assert.doesNotMatch(code, /console\.|process\.stdout|process\.stderr/, 'juso 어댑터에 로그 호출');
+  const urlUses = code.match(/\burl\b/g) ?? [];
+  assert.equal(urlUses.length, 2, `url 식별자는 정의 1회 + fetchImpl 1회만 (실제 ${urlUses.length})`);
+  assert.match(code, /fetchImpl\(url,/);
+  const logged = [];
+  const saved = Object.fromEntries(['log', 'info', 'warn', 'error', 'debug'].map((k) => [k, console[k]]));
+  for (const k of Object.keys(saved)) console[k] = (...args) => logged.push(args.map(String).join(' '));
+  try {
+    const leaky = async (url) => { throw new Error(`connect failed ${url}`); };
+    const net = await juso.searchJusoAddress('샘플시 샘플구 샘플로 1', { env: KEY_ENV, fetchImpl: leaky, now: () => 't' });
+    assert.equal(net.state, 'ERROR'); assert.equal(net.errorCode, 'NETWORK');
+    const http = await juso.searchJusoAddress('샘플시 샘플구 샘플로 1', { env: KEY_ENV, fetchImpl: async () => new Response('x', { status: 500 }), now: () => 't' });
+    const ok = (await search(fixture('sample-single.json'))).result;
+    for (const result of [net, http, ok]) {
+      const body = JSON.stringify(result);
+      assert.doesNotMatch(body, /test-key-not-real|confmKey|addrLinkApi\.do\?/, '결과에 키·URL');
+    }
+  } finally { Object.assign(console, saved); }
+  assert.deepEqual(logged, [], `juso 검색 중 로그 출력: ${logged.join(' | ')}`);
+});
+await check('사용자 원문 검색어를 shadow 저장 값(sourceRef 등)에 남기지 않음', async () => {
+  const typed = '샘플시 샘플구 샘플로 1 홍길동 010-0000-0000';
+  const f = fetchReturning(fixture('sample-single.json'));
+  const result = await juso.searchJusoAddress(typed, { env: KEY_ENV, fetchImpl: f.impl, now: () => 't' });
+  const plan = jusoShadow.planJusoShadow('P', result, human, makeId);
+  assert.ok(plan.values.length > 0);
+  const store = shadowStore.createAddressResolutionShadowStore(true);
+  jusoShadow.writeJusoShadow(store, plan, true);
+  const stored = JSON.stringify([plan, store.values('P'), store.reviewQueue('P')]);
+  assert.ok(!stored.includes(typed) && !stored.includes('홍길동') && !stored.includes('010-0000-0000') && !stored.includes('keyword='), '원문 검색어가 저장됨');
+  assert.ok(plan.values.every((v) => /^juso:addrLinkApi · 법정동코드 \d{10} · 지번 /.test(v.sourceRef)), plan.values[0].sourceRef);
+  assert.doesNotMatch(codeOnly('src/domain/addressResolutionShadow/jusoShadow.ts'), /shadow\.query/, 'shadow.query를 저장 경로에서 사용');
+});
+
 // ---------------------------------------------------------------- 5. discovery handler
 const { default: handler } = await import('../api/property-discovery.mjs');
 const realFetch = globalThis.fetch;
