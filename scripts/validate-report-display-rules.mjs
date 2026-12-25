@@ -284,7 +284,7 @@ console.log('Report display rules (short labels, calculated coverage, device fit
 // 'ACQUISITION CASE') only for exclusive_sale. 'analysis' and an empty purpose print neutral wording; exclusive_sale keeps
 // the original MASTER copy exactly. Copy only: no layout/class/style change.
 {
-  const { reportFrameCopy } = await importTs('src/domain/professionalReport/reportPurpose.ts');
+  const { reportFrameCopy, reportWording } = await importTs('src/domain/professionalReport/reportPurpose.ts');
   const { acquisitionFallbackCopy } = rules;
   const ORIGINAL = {
     coverNotice: '본 보고서는 수신인의 매입 검토를 위해 작성되었으며, 작성자의 동의 없이 복제·배포할 수 없습니다.',
@@ -306,6 +306,7 @@ console.log('Report display rules (short labels, calculated coverage, device fit
       if (text.length > ORIGINAL[key].length + 2) fail(`${String(value)} ${key} is longer than the MASTER line: ${text}`);
     }
     for (const verified of [true, false]) if (PURCHASE.test(acquisitionFallbackCopy(verified, copy.decisionBasis))) fail(`${String(value)} fallback must not say 매입`);
+    for (const text of Object.values(reportWording(value))) if (PURCHASE.test(text)) fail(`${String(value)} reportWording must not print purchase wording: ${text}`);
   }
   eq(reportFrameCopy('analysis').p7CaseLabel, 'ANALYSIS CASE', 'analysis → ANALYSIS CASE');
   eq(reportFrameCopy(undefined).p7CaseLabel, 'REVIEW CASE', 'unset → neutral REVIEW CASE (not the analysis type label)');
