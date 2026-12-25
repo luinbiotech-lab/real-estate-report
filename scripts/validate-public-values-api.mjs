@@ -1,7 +1,7 @@
 // Guard for GET /api/public-values (api/public-values.mjs). Part of `npm run validate:discovery`.
 // Fails on any kakao / place_id / URL / secret-shaped key or value in the output, on keys outside the whitelist,
 // on a non-exact source, on unverified / estimated / sample values, on a wrong 만원 → 원 conversion, on an
-// unchecked reason code, and if the endpoint does any work while its flag, shared secret or rate limit is missing.
+// unchecked reason code, on an empty 'OK' (NO_VERIFIED_VALUES), on a non-neutral 404, on auth checked before the rate limit, and if the endpoint does any work while its flag, shared secret or rate limit is missing.
 // Inputs below are SAMPLE values built for this check (not provider responses). Live E2E: NOT_TESTED.
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -123,15 +123,15 @@ const realFetch = globalThis.fetch; let netCalls = 0; globalThis.fetch = async (
 const SECRET = randomBytes(24).toString('hex'); // generated per run, never stored
 const run = async (opts, request) => { const r = res(); await api.createPublicValuesHandler(opts)(request, r); return { http: r.statusCode, headers: r.headers, ...JSON.parse(r.body) }; };
 
-for (const env of [{}, { PUBLIC_VALUES_API_ENABLED: '1' }, { PUBLIC_VALUES_API_ENABLED: 'TRUE' }, { PUBLIC_VALUES_API_ENABLED: 'false' }, { PUBLIC_VALUES_SHARED_SECRET: SECRET }]) {
+for (const env of [{}, { PUBLIC_VALUES_API_ENABLED: '1' }, { PUBLIC_VALUES_API_ENABLED: 'TRUE' }, { PUBLIC_VALUES_API_ENABLED: 'false' }, { REPORT_API_PUBLIC_VALUES_KEY: SECRET }]) {
   const b = await run({ env, resolve: spy, rateLimit: allow }, trap);
   check(b.http === 404 && b.status === 'NOT_CONNECTED' && b.message === '데이터 미연결' && b.reason === 'disabled', `flag off (${Object.keys(env).join(',') || 'empty'}) → 404 NOT_CONNECTED, request untouched`);
 }
 const guardCases = [
   [{ PUBLIC_VALUES_API_ENABLED: 'true' }, allow],
-  [{ PUBLIC_VALUES_API_ENABLED: 'true', PUBLIC_VALUES_SHARED_SECRET: 'short' }, allow],
-  [{ PUBLIC_VALUES_API_ENABLED: 'true', PUBLIC_VALUES_SHARED_SECRET: SECRET }, undefined],
-  [{ PUBLIC_VALUES_API_ENABLED: 'true', PUBLIC_VALUES_SHARED_SECRET: SECRET }, 'yes'],
+  [{ PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: 'short' }, allow],
+  [{ PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: SECRET }, undefined],
+  [{ PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: SECRET }, 'yes'],
 ];
 for (const [env, rateLimit] of guardCases) {
   const b = await run({ env, resolve: spy, rateLimit }, trap);
@@ -141,14 +141,25 @@ check(resolveCalls === 0 && limitCalls === 0 && netCalls === 0, 'disabled / guar
 const defaultHandler = res(); await api.default(trap, defaultHandler);
 check(defaultHandler.statusCode === 404 || defaultHandler.statusCode === 503, 'default export has no rate limiter and stays closed');
 
-const on = { PUBLIC_VALUES_API_ENABLED: 'true', PUBLIC_VALUES_SHARED_SECRET: SECRET };
+const on = { PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: SECRET };
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const req = (q = `?ref=${ID}`, { method = 'GET', key = SECRET, ip = '203.0.113.9' } = {}) => ({ method, url: `/api/public-values${q}`, headers: { ...(key === null ? {} : { 'x-public-values-key': key }), ...(ip ? { 'x-forwarded-for': ip } : {}) } });
 const H = (extraOpts = {}) => ({ env: on, resolve: spy, rateLimit: allow, ...extraOpts });
 
 const post = await run(H(), req(undefined, { method: 'POST' }));
-const auth = await Promise.all([null, '', 'wrong', SECRET.slice(0, -1), `${SECRET}x`, SECRET.toUpperCase()].map((key) => run(H(), req(undefined, { key }))));
-check(post.http === 405 && auth.every((b) => b.http === 401 && b.reason === 'unauthorized') && resolveCalls === 0 && limitCalls === 0, 'non-GET 405; missing / wrong shared key → 401 before rate limit and resolver');
+const authKeys = [null, '', 'wrong', SECRET.slice(0, -1), `${SECRET}x`, SECRET.toUpperCase()];
+const auth = await Promise.all(authKeys.map((key) => run(H(), req(undefined, { key }))));
+check(post.http === 405 && auth.every((b) => b.http === 401 && b.reason === 'unauthorized') && resolveCalls === 0 && limitCalls === 1 + authKeys.length, 'non-GET 405; missing / wrong shared key → 401, resolver not called; each of these requests was counted by the limiter');
+// Limiter runs BEFORE the key check: unauthenticated guessing is limited, and an over-limit client never reaches 401.
+const order = [];
+const ordered = (verdict) => async () => { order.push('limit'); return verdict; };
+const guessBlocked = await Promise.all([null, 'wrong', SECRET].map((key) => run(H({ rateLimit: ordered(false) }), req(undefined, { key }))));
+const guessAllowed = await run(H({ rateLimit: ordered(true) }), req(undefined, { key: 'wrong' }));
+const postBlocked = await run(H({ rateLimit: ordered(false) }), req(undefined, { method: 'POST', key: null }));
+check(guessBlocked.every((b) => b.http === 429 && b.reason === 'rate_limited') && guessAllowed.http === 401 && postBlocked.http === 429 && order.length === 5 && resolveCalls === 0, 'limiter runs before method / key check: over-limit no-key, wrong-key, right-key and POST → 429; under limit wrong key → 401');
+const handlerSrc = source.slice(source.indexOf('export function createPublicValuesHandler'));
+const iLimit = handlerSrc.indexOf('await rateLimit(client)'), iKey = handlerSrc.indexOf('keyMatches(request, secret)'), iMethod = handlerSrc.indexOf("request.method !== 'GET'");
+check(iLimit > 0 && iKey > iLimit && iMethod > iLimit, 'static: in the handler, rateLimit(client) comes before keyMatches() and the method check');
 const limited = await run(H({ rateLimit: async () => false }), req());
 const limitThrows = await run(H({ rateLimit: async () => { throw new Error('x'); } }), req());
 const noIp = await run(H(), req(undefined, { ip: '' }));
@@ -156,6 +167,7 @@ const truthy = await run(H({ rateLimit: async () => 1 }), req());
 check([limited, limitThrows, noIp, truthy].every((b) => b.http === 429 && b.reason === 'rate_limited') && resolveCalls === 0, 'limiter false / error / non-true / no client IP → 429, resolver not called');
 const bads = await Promise.all(['', '?ref=', '?ref=abc', '?ref=../x', `?ref=${ID}x`, '?query=서울 서초구 방배동 815-11', '?ref=PROPERTY-0001'].map((q) => run(H(), req(q))));
 check(bads.every((b) => b.http === 404 && b.reason === 'not_found') && resolveCalls === 0, 'missing / non-UUID ref or an address query → 404 not_found, resolver not called');
+const bodyOf = ({ http, headers, ...b }) => JSON.stringify(b);
 
 const stub = await run(H({ resolve: api.resolvePublishedPublicValues }), req());
 check(stub.http === 503 && stub.status === 'NOT_CONNECTED' && stub.reason === 'resolver_not_connected' && stub.headers['cache-control'] === 'no-store', 'default resolver is a stub: 503 NOT_CONNECTED, never 200');
@@ -163,12 +175,30 @@ const unknown = await run(H({ resolve: async () => null }), req());
 const thrown = await run(H({ resolve: async () => { throw new Error('db down'); } }), req());
 const sample = await run(H({ resolve: async () => ({ ...SAMPLE, recordClass: 'sample' }) }), req());
 check(unknown.http === 404 && unknown.reason === 'not_found' && thrown.http === 503 && thrown.reason === 'upstream_error' && sample.http === 404 && sample.reason === 'not_found' && !('buildingRegister' in sample), 'unknown / unpublished id and sample listing → same 404 with no values; resolver error → 503');
+// Neutral, identical 404: unknown / unpublished / withdrawn (resolver → null), sample / qa_fixture listing, bad ref — one body.
+const notFoundCases = [unknown, sample, ...bads,
+  await run(H({ resolve: async () => undefined }), req()),
+  await run(H({ resolve: async () => ({ ...SAMPLE, recordClass: 'qa_fixture' }) }), req())];
+const NF = JSON.stringify({ status: 'NOT_CONNECTED', message: '공개 값 없음', reason: 'not_found' });
+check(api.NOT_FOUND_MESSAGE === '공개 값 없음' && notFoundCases.every((b) => b.http === 404 && bodyOf(b) === NF) && notFoundCases.every((b) => !b.message.includes('미연결')), `not_found → one neutral body '공개 값 없음' (not '데이터 미연결') for ${notFoundCases.length} cases`);
+const disabledBody = await run({ env: {}, resolve: spy, rateLimit: allow }, trap);
+check(disabledBody.message === '데이터 미연결' && disabledBody.reason === 'disabled', "flag off still says '데이터 미연결' (only not_found is neutral)");
 const odd = ['https://evil.example/kakao', 'secret-token-xyz', 'guard_missing', 'disabled', 42, undefined];
 const oddOut = await Promise.all(odd.map((reason) => run(H({ resolve: async () => ({ status: 'NOT_CONNECTED', reason }) }), req())));
 check(oddOut.every((b) => b.http === 503 && b.reason === 'not_connected') && odd.every((r) => api.notConnected(r).reason === 'not_connected' || api.REASON_CODES.includes(r)) && api.notConnected('https://x.kr').reason === 'not_connected', 'resolver reason not on the resolver allow-list → not_connected (never echoed)');
 
 const leakyBuild = await run(H({ build: () => ({ status: 'OK', recordClass: 'operational', transactionCandidates: [], kakaoPlaceId: '1' }) }), req());
 check(leakyBuild.http === 500 && leakyBuild.reason === 'guard_blocked' && !JSON.stringify(leakyBuild).includes('kakaoPlaceId'), 'output guard runs on every 200 body: a leaking body → 500 guard_blocked');
+// Published operational listing with zero verified sections → NO_VERIFIED_VALUES (never an empty 'OK').
+const unverifiedOnly = { recordClass: 'operational',
+  buildingRegister: { ...SAMPLE.buildingRegister, verificationStatus: 'unverified' }, land: { ...SAMPLE.land, estimated: true },
+  officialLandPrice: { ...SAMPLE.officialLandPrice, source: 'AI 추정' }, trades: [trade({ matchLevel: 'exact_lot' }), trade({ verificationStatus: 'pending' })] };
+const nv = [api.buildPublicValues(unverifiedOnly), api.buildPublicValues({ recordClass: 'operational' }), api.buildPublicValues({ recordClass: 'operational', trades: [] })];
+check(nv.every((b) => b && b.status === 'NO_VERIFIED_VALUES' && b.recordClass === 'operational' && b.transactionCandidates.length === 0 && !('buildingRegister' in b) && !('land' in b) && !('officialLandPrice' in b) && leaks(b).length === 0), 'operational listing with zero verified sections → status NO_VERIFIED_VALUES, no value sections');
+const nvHttp = await run(H({ resolve: async () => unverifiedOnly }), req());
+check(nvHttp.http === 200 && nvHttp.status === 'NO_VERIFIED_VALUES' && nvHttp.message === '검증된 공개 값 없음' && !/CANARY/.test(JSON.stringify(nvHttp)), 'HTTP: zero verified sections → 200 NO_VERIFIED_VALUES (distinct from OK and from 404)');
+const oneTradeOnly = api.buildPublicValues({ recordClass: 'operational', trades: [trade()] });
+check(oneTradeOnly.status === 'OK' && oneTradeOnly.transactionCandidates.length === 1, 'a single verified trade candidate is enough for OK');
 const callsBefore = resolveCalls;
 const ok = await run(H(), req(`?ref=${ID.toUpperCase()}`));
 check(ok.http === 200 && ok.status === 'OK' && leaks(ok).length === 0 && resolveCalls === callsBefore + 1 && limitCalls >= 1, 'all guards satisfied + mock resolver → 200 with sanitized body only');
@@ -180,7 +210,13 @@ const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''
 const imports = [...code.matchAll(/^\s*import\s.*from\s+'([^']+)'/gm)].map((m) => m[1]);
 check(imports.join() === 'node:crypto' && !/property-discovery|providerProxy|dapi\.|KAKAO_(REST|JS|API|ADMIN)|process\.env\.KAKAO|DATA_GO_KR|VWORLD_API_KEY|SUPABASE|SERVICE_ROLE|console\.|fetch\(/.test(code), 'endpoint imports only node:crypto, calls no provider, reads no provider secret, does not log');
 check(!/process\.env\s*(\.|\[)/.test(code) && /env\?\.\[PUBLIC_VALUES_FLAG\] === 'true'/.test(code), 'env read only through the flag / secret constants; exact string true enables');
-check(!/PUBLIC_VALUES_(API_ENABLED|SHARED_SECRET)/.test(read('vercel.json')) && !/VITE_PUBLIC_VALUES/.test(source), 'flag / secret not set in vercel.json and not a browser (VITE_) variable');
+check(!/PUBLIC_VALUES_(API_ENABLED|SHARED_SECRET|KEY)/.test(read('vercel.json')) && !/VITE_PUBLIC_VALUES|VITE_REPORT_API/.test(source), 'flag / secret not set in vercel.json and not a browser (VITE_) variable');
+// Env name matches the consumer (daon-platform worker/reportPublic.ts: env.REPORT_API_PUBLIC_VALUES_KEY, header x-public-values-key).
+const repoText = ['api/public-values.mjs', 'scripts/validate-public-values-api.mjs', 'scripts/scan-build-secrets.mjs'].map(read).join('\n');
+const OLD_ENV = ['PUBLIC_VALUES', 'SHARED', 'SECRET'].join('_');
+check(api.PUBLIC_VALUES_SECRET_ENV === 'REPORT_API_PUBLIC_VALUES_KEY' && api.PUBLIC_VALUES_KEY_HEADER === 'x-public-values-key' && !repoText.includes(OLD_ENV), 'shared key env is REPORT_API_PUBLIC_VALUES_KEY (old name gone), header x-public-values-key');
+check(/process\.env\.REPORT_API_PUBLIC_VALUES_KEY/.test(read('scripts/scan-build-secrets.mjs')), 'REPORT_API_PUBLIC_VALUES_KEY is a build secret-scan sentinel');
+check(/NOT_TESTED[^]*x-real-ip[^]*x-forwarded-for[^]*\n\s*\*\/\s*\nconst clientId/.test(source), 'clientId(): x-real-ip / x-forwarded-for trust marked NOT_TESTED on Vercel');
 check(/status = 'published'/.test(source) && /단일 조회/.test(source) && /같은 시간/.test(source), "resolver spec note: one query filtered on status='published', same timing for unknown and unpublished ids");
 
 console.log(`public-values API guard: ${passed} checks passed`);

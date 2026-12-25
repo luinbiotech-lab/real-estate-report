@@ -6,15 +6,17 @@
  * 켜는 조건(fail closed, 전부 서버 전용):
  *   ① env PUBLIC_VALUES_API_ENABLED === 'true'. 아니면 요청을 읽지 않고(메서드·주소·헤더 파싱 없음, 공급원·DB 호출 없음)
  *      404 + NOT_CONNECTED("데이터 미연결")만 돌려준다.
- *   ② env PUBLIC_VALUES_SHARED_SECRET(32자 이상) 설정 + 요청 헤더 x-public-values-key 일치(상수 시간 비교).
+ *   ② env REPORT_API_PUBLIC_VALUES_KEY(32자 이상) 설정 + 요청 헤더 x-public-values-key 일치(상수 시간 비교).
+ *      이름은 소비자(daon-platform worker/reportPublic.ts)의 env.REPORT_API_PUBLIC_VALUES_KEY·헤더와 같다.
  *   ③ 요청 제한(rateLimit) 구현이 주입되어 있어야 한다. 이 저장소에는 아직 서버리스용 공유 요청 제한이 없으므로 기본값은 없음
  *      → ①을 켜도 ②·③이 없으면 503 guard_missing으로 거부한다(인증·제한 없이 켜지지 않음).
+ *   순서: 요청 제한을 키 검사(401)보다 먼저 건다 → 키 없이 추측하는 요청도 제한된다.
  *   비밀값은 코드·vercel.json에 없다. 헤더 이름만 코드에 있다.
  *
  * 입력 선택: ref = 공개 게시된 매물의 public_id(UUID, public_listings.public_id).
  *   - 주소 입력은 쓰지 않는다(임의 주소 조회 프록시가 되고, "게시된 매물만"을 보장할 수 없으며, 카카오 주소 해석에 기댐).
  *   - 내부 Property id는 쓰지 않는다(구매자 화면에도 나가지 않는 값이고 미게시 매물까지 닿음).
- *   - public_id는 게시할 때 만들어지는 무작위 UUID. 모르는 id·초안·철회는 모두 같은 404.
+ *   - public_id는 게시할 때 만들어지는 무작위 UUID. 모르는 id·초안·철회는 모두 같은 404(본문도 같음: '공개 값 없음').
  *
  * 출력: 운영(operational) 매물의, 사람이 검증한(verificationStatus='verified') 공공 출처 값만.
  *   - 출처는 정확히 일치하는 허용 출처 이름(ALLOWED_SOURCES)만 인정한다. 부분 일치 없음("… AI 추정" 같은 이름은 탈락).
@@ -26,15 +28,20 @@
  *   - 카카오(키·값 어디든 kakao, place_id, URL)와 비밀값 모양은 내보내기 직전 assertPublicValuesClean()이 한 번 더 막는다.
  *   - 대장의 0은 대부분 "미기재"다 → 면적·지상층수 0은 싣지 않는다. 지하층수는 원 필드를 그대로 싣고, 0이면
  *     undergroundFloorsNote='0 또는 미기재'를 붙인다(대장 값만으로 구분 불가).
+ *   - 게시된 운영 매물인데 검증된 묶음·거래 후보가 하나도 없으면 status 'NO_VERIFIED_VALUES'(값 없음, 'OK' 아님).
  * 실제 응답 E2E: NOT_TESTED (resolver 스텁).
  */
 import { timingSafeEqual, createHash } from 'node:crypto';
 
 export const PUBLIC_VALUES_FLAG = 'PUBLIC_VALUES_API_ENABLED';
-export const PUBLIC_VALUES_SECRET_ENV = 'PUBLIC_VALUES_SHARED_SECRET';
+export const PUBLIC_VALUES_SECRET_ENV = 'REPORT_API_PUBLIC_VALUES_KEY';
 export const PUBLIC_VALUES_KEY_HEADER = 'x-public-values-key';
 export const MIN_SECRET_LENGTH = 32;
 export const NOT_CONNECTED_MESSAGE = '데이터 미연결';
+/** 모르는 id·미게시·철회·비운영 매물에 똑같이 쓰는 중립 문구(존재 여부를 드러내지 않음). */
+export const NOT_FOUND_MESSAGE = '공개 값 없음';
+export const NO_VERIFIED_VALUES_STATUS = 'NO_VERIFIED_VALUES';
+export const NO_VERIFIED_VALUES_MESSAGE = '검증된 공개 값 없음';
 export const MAX_TRADE_CANDIDATES = 20;
 export const MATCH_LEVELS = Object.freeze(['exact_lot', 'masked_address_candidate', 'same_dong_candidate', 'regional_candidate']);
 /** 루치오 결정 전 기본 허용 단계. exact_lot·masked_address_candidate는 제외. */
@@ -72,6 +79,8 @@ const configuredSecret = (env) => {
 };
 const reasonCode = (r) => (REASON_CODES.includes(r) ? r : 'not_connected');
 export const notConnected = (reason) => ({ status: 'NOT_CONNECTED', message: NOT_CONNECTED_MESSAGE, reason: reasonCode(reason) });
+/** 404 본문. 어떤 이유의 not_found든 한 모양(같은 키·같은 값). */
+export const notFound = () => ({ status: 'NOT_CONNECTED', message: NOT_FOUND_MESSAGE, reason: 'not_found' });
 
 /*
  * resolver 명세(구현 전, 스키마·권한 변경 = 소유자 승인 사항):
@@ -183,7 +192,10 @@ function tradeCandidate(raw) {
   return out.dealDate || out.dealAmount !== undefined ? out : undefined;
 }
 
-/** 공개 값 응답, 또는 null(운영 매물이 아님 → 값 없이 404). 새 객체로 화이트리스트 키만 옮긴다. */
+/**
+ * 공개 값 응답, 또는 null(운영 매물이 아님 → 값 없이 404). 새 객체로 화이트리스트 키만 옮긴다.
+ * 검증된 묶음·거래 후보가 하나도 남지 않으면 status 'NO_VERIFIED_VALUES'(빈 'OK'로 보이지 않게).
+ */
 export function buildPublicValues(raw) {
   if (!isObj(raw) || raw.recordClass !== 'operational') return null;
   const out = { status: 'OK', recordClass: 'operational', transactionCandidates: [] };
@@ -196,6 +208,8 @@ export function buildPublicValues(raw) {
     const t = tradeCandidate(row);
     if (t) out.transactionCandidates.push(t);
   }
+  const hasValues = out.buildingRegister || out.land || out.officialLandPrice || out.transactionCandidates.length > 0;
+  if (!hasValues) return { status: NO_VERIFIED_VALUES_STATUS, message: NO_VERIFIED_VALUES_MESSAGE, recordClass: 'operational', transactionCandidates: [] };
   return out;
 }
 
@@ -229,6 +243,10 @@ function keyMatches(request, secret) {
   const given = Array.isArray(h) ? '' : typeof h === 'string' ? h : '';
   return given !== '' && timingSafeEqual(digest(given), digest(secret));
 }
+/*
+ * NOT_TESTED: Vercel에서 x-real-ip / x-forwarded-for를 믿어도 되는지(플랫폼이 덮어쓰는지, 클라이언트가 위조할 수 있는지)
+ * 확인하지 않았다. 요청 제한을 켜기 전에 실제 배포에서 반드시 검증해야 한다(위조 가능하면 제한을 우회할 수 있음).
+ */
 const clientId = (request) => {
   const h = request.headers ?? {};
   const ip = String(h['x-real-ip'] ?? String(h['x-forwarded-for'] ?? '').split(',')[0] ?? '').trim();
@@ -236,8 +254,9 @@ const clientId = (request) => {
 };
 
 /**
- * NOT_CONNECTED는 항상 2xx가 아닌 상태로 보낸다(daon-platform 클라이언트는 res.ok이면 본문을 정리해 status 'OK'로 만든다).
- * rateLimit(clientId) → true(허용) | false(초과). 주입되지 않으면 켜지지 않는다.
+ * NOT_CONNECTED는 항상 2xx가 아닌 상태로 보낸다(daon-platform 클라이언트는 2xx이면 본문을 정리하고, 본문 status가 'OK'가 아니면 NOT_CONNECTED).
+ * NO_VERIFIED_VALUES는 200으로 보낸다(정상 결과: 게시됐지만 검증 값 없음). 값 묶음은 싣지 않는다.
+ * rateLimit(clientId) → true(허용) | false(초과). 주입되지 않으면 켜지지 않는다. 메서드·키 검사보다 먼저 돈다.
  * build는 시험용 주입점이다(기본값 buildPublicValues). 출력 가드 assertPublicValuesClean은 주입할 수 없다(항상 적용).
  */
 export function createPublicValuesHandler({ env = process.env, resolve = resolvePublishedPublicValues, rateLimit, build = buildPublicValues } = {}) {
@@ -245,21 +264,22 @@ export function createPublicValuesHandler({ env = process.env, resolve = resolve
     if (!publicValuesEnabled(env)) return send(response, 404, notConnected('disabled'));
     const secret = configuredSecret(env);
     if (!secret || typeof rateLimit !== 'function') return send(response, 503, notConnected('guard_missing'));
-    if (request.method !== 'GET') { response.setHeader('allow', 'GET'); return send(response, 405, notConnected('method_not_allowed')); }
-    if (!keyMatches(request, secret)) return send(response, 401, notConnected('unauthorized'));
+    // 요청 제한이 먼저: 키 없이·틀린 키로 추측하는 요청도 제한 횟수에 들어간다.
     const client = clientId(request);
     let allowed = false;
     try { allowed = client !== '' && (await rateLimit(client)) === true; } catch { allowed = false; }
     if (!allowed) return send(response, 429, notConnected('rate_limited'));
+    if (request.method !== 'GET') { response.setHeader('allow', 'GET'); return send(response, 405, notConnected('method_not_allowed')); }
+    if (!keyMatches(request, secret)) return send(response, 401, notConnected('unauthorized'));
     let ref = '';
     try { ref = new URL(request.url || '/', 'https://vercel.invalid').searchParams.get('ref')?.trim() ?? ''; } catch { ref = ''; }
-    if (!UUID.test(ref)) return send(response, 404, notConnected('not_found'));
+    if (!UUID.test(ref)) return send(response, 404, notFound());
     let resolved;
     try { resolved = await resolve(ref.toLowerCase()); } catch { return send(response, 503, notConnected('upstream_error')); }
-    if (resolved === null || resolved === undefined) return send(response, 404, notConnected('not_found'));
+    if (resolved === null || resolved === undefined) return send(response, 404, notFound());
     if (resolved.status === 'NOT_CONNECTED') return send(response, 503, notConnected(RESOLVER_REASONS.has(resolved.reason) ? resolved.reason : 'not_connected'));
     const body = build(resolved);
-    if (!body) return send(response, 404, notConnected('not_found'));
+    if (!body) return send(response, 404, notFound());
     try { return send(response, 200, assertPublicValuesClean(body)); }
     catch { return send(response, 500, notConnected('guard_blocked')); }
   };
