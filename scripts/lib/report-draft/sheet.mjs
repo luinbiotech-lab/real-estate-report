@@ -12,7 +12,7 @@ const HEADERS = {
 const CONNECTION_KO = {
   OK: '연결 OK', NOT_CONNECTED: '데이터 미연결', UNKNOWN_EMPTY: '0건 또는 조회 실패(구분 불가)', NO_PUBLIC_RECORD: '공부상 미기재',
   CONTRACT_MISMATCH: '공급원 계약 불일치', CONFLICT: '출처 충돌(사람이 정함)', HUMAN_INPUT: '사람 입력', AWAITING_INPUT: '입력 대기',
-  DRAFT_DEFERRED_P1: 'P1에서 초안 생성',
+  DRAFT_DEFERRED_P1: 'P1에서 초안 생성', PARTIAL: '일부 공급원 미연결',
 };
 const esc = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, '<br>');
 
@@ -42,9 +42,13 @@ export function renderFillSheet(pkg, { registry, runInfo }) {
   L.push(`# 보고서 입력표 (자동 생성, P0) — ${pkg.input.query}`, '', banner, '');
   L.push(`- 생성: report-draft agent P0 · 등록부 \`${pkg.registry.id}@${pkg.registry.version}\` (sha256 ${pkg.registry.sha256.slice(0, 12)}) · 코드 ${runInfo.commit || 'unknown'}`);
   L.push(`- 원본 응답: sha256 ${pkg.raw.sha256.slice(0, 12)} · 응답 종류 \`${pkg.raw.kind}\` · 조회 ${pkg.raw.collectedAt || '(collectedAt 없음 — 수신 시각 기록)'} · 실행 상태 \`${pkg.state}\``);
-  L.push('- P0 범위: 공공조회(S2, 재생) · 후보 분류(S3) · 계산값(S4) · 입력표(S6). 서술 초안(S5)·경고(S7)·리허설 렌더(S8)·검증 큐(S9)는 만들지 않았습니다.');
+  L.push(`- P0 범위: 공공조회(S2, ${pkg.input.mode === 'live' ? '운영 GET 1회' : '저장 응답 재생'}) · 후보 분류(S3) · 계산값(S4) · 입력표(S6). 서술 초안(S5)·경고(S7)·리허설 렌더(S8)·검증 큐(S9)는 만들지 않았습니다.`);
   L.push('- 지킨 규칙: 가격·임대·점유·사진·연락처는 만들지 않았습니다. 공식 사실은 공공자료 원문이며 **사람 검증이 아닙니다**(humanVerified:false). 실거래 행은 모두 **후보**입니다. 에너지·업소는 활동 흔적일 뿐 점유 확정이 아닙니다.', '');
 
+  if (pkg.address) {
+    L.push(`- 주소 일치 검사: 입력 '${pkg.address.key}' = 카카오 해석${pkg.address.registerCheck === 'MATCHED' ? ' = 건축물대장 표제부' : ''}.${pkg.address.registerCheck === 'NOT_CONNECTED' ? ' **건축물대장 미연결 — 표제부 주소와 대조하지 못했습니다. 지번을 사람이 먼저 확인하세요.**' : ''} ${pkg.address.humanCheckFirst}`);
+    L.push('');
+  }
   L.push('## 1. 공급원 상태', '', '| 공급원 | 연결 | 이유 |', '|---|---|---|');
   for (const [name, p] of Object.entries(pkg.providers)) L.push(`| ${name} | ${p.connection} | ${esc(p.reason)} |`);
   L.push('');
@@ -62,10 +66,14 @@ export function renderFillSheet(pkg, { registry, runInfo }) {
 
   const c = pkg.classification;
   L.push('## 4. 거래 후보 분류 (S3, API matchLevel 그대로)', '');
-  L.push(`- 연결: ${CONNECTION_KO[c.connection] || c.connection}${c.connection === 'UNKNOWN_EMPTY' ? ' — 건수 0을 사실로 적지 않습니다' : ''}`);
-  if (c.apiSummary) L.push(`- API 전체 요약(market.summary): 후보 ${c.apiSummary.totalCandidates}건, 같은 지번 ${c.apiSummary.exactLotCount}건, 제외 빼고 ${c.apiSummary.comparableCount}건, 제외 ${Object.entries(c.apiSummary.excluded || {}).map(([k, v]) => `${k} ${v}`).join(' · ') || '0'}`);
-  L.push(`- ${c.basis}: ${c.displayedRows}행 · ${Object.entries(c.byMatchLevel).map(([k, v]) => `${k} ${v}`).join(' · ')} · 제외 ${Object.entries(c.byExclusion).map(([k, v]) => `${k} ${v}`).join(' · ') || '0'} · 계약 불일치로 뺀 행 ${c.dropped.length}`);
-  L.push(`- 거래가능가격 자동 추정 상태: \`${c.priceEstimateState ?? '없음'}\``);
+  L.push(`- 연결: ${CONNECTION_KO[c.connection] || c.connection} (상업업무용 ${c.byProvider.commercialTrades} · 토지 ${c.byProvider.landTrades})`);
+  if (c.connection === 'OK') {
+    if (c.apiSummary) L.push(`- API 전체 요약(market.summary): 후보 ${c.apiSummary.totalCandidates}건, 같은 지번 ${c.apiSummary.exactLotCount}건, 제외 빼고 ${c.apiSummary.comparableCount}건, 제외 ${Object.entries(c.apiSummary.excluded || {}).map(([k, v]) => `${k} ${v}`).join(' · ') || '없음'}`);
+    L.push(`- ${c.basis}: ${c.displayedRows}행 · ${Object.entries(c.byMatchLevel).map(([k, v]) => `${k} ${v}`).join(' · ')} · 제외 ${Object.entries(c.byExclusion).map(([k, v]) => `${k} ${v}`).join(' · ') || '없음'} · 계약 불일치로 뺀 행 ${c.dropped.length}`);
+    L.push(`- 거래가능가격 자동 추정 상태: \`${c.priceEstimateState ?? '없음'}\``);
+  } else {
+    L.push(`- 건수는 적지 않습니다: 실거래 공급원이 ${c.connection}이라 표시 행 수가 실제 거래 수인지 알 수 없습니다(월별 조회 실패와 구분 불가).${c.rows.length ? ` 받은 행 ${c.rows.length}개는 아래에 후보로만 둡니다.` : ''}`);
+  }
   L.push(`- 규칙: ${c.rule}`, '');
   if (c.rows.length) {
     L.push('| 경로 | 종류 | matchLevel | 제외 | 계약일 | 지번(원문, 가려짐 포함) | 용도 | 거래유형 | 원문(만원) | 원 환산 | 대지㎡ | 같은 지번 문자열·면적의 취소 기록 |', '|---|---|---|---|---|---|---|---|---|---|---|---|');

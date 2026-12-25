@@ -9,6 +9,13 @@
     "대표 입력 필요",
     "현장 확인 필요"
   ],
+  "labelRules": [
+    "칸마다 라벨은 정확히 하나(defaultLabel). 바뀌는 경우는 아래뿐",
+    "공식 사실·계산값 → 초안(draftKind conflict): 두 출처 값이 다르거나 앱 discoveryPatchFrom 값과 다름",
+    "공식 사실 → 초안(draftKind recap_candidate): 총괄표제부(fieldSources)에서 온 값. 계산 입력에 쓰지 않음",
+    "대표 입력·현장 확인 → 공식 사실: officialWhenRecorded 칸에 표제부 기재값(양수, 미기재 아님)이 있을 때",
+    "카카오·활동 흔적·거래 자료를 근거로 공식 사실·계산값이 되지 않음. 사람 검증(humanVerified)은 항상 false"
+  ],
   "sections": {
     "A": "자동 입력된 공공자료 (값만 확인)",
     "B": "가격·거래 (공공자료에 없음)",
@@ -22,7 +29,32 @@
       "포함",
       "저촉"
     ],
-    "excludeZoningRows": "용도지역 행(도시지역·용도지역 이름)은 A15 칸 값이므로 리스크에 싣지 않고 excludedRows에 남김",
+    "zoningNames": [
+      "도시지역",
+      "관리지역",
+      "농림지역",
+      "자연환경보전지역",
+      "제1종전용주거지역",
+      "제2종전용주거지역",
+      "제1종일반주거지역",
+      "제2종일반주거지역",
+      "제3종일반주거지역",
+      "준주거지역",
+      "중심상업지역",
+      "일반상업지역",
+      "근린상업지역",
+      "유통상업지역",
+      "전용공업지역",
+      "일반공업지역",
+      "준공업지역",
+      "보전녹지지역",
+      "생산녹지지역",
+      "자연녹지지역",
+      "보전관리지역",
+      "생산관리지역",
+      "계획관리지역"
+    ],
+    "excludeZoningRows": "zoningNames(국토계획법 용도지역) 행은 A15 칸 값이므로 리스크에 싣지 않고 excludedRows에 남김. A15도 이 목록 안의 이름만 받음",
     "reviewFlagTerms": [
       "가축사육제한구역"
     ],
@@ -233,9 +265,10 @@
         "officialLandPriceYear"
       ],
       "kind": "official",
-      "derive": "landText",
-      "path": "landProfile.standardYear",
+      "derive": "priceYear",
+      "path": "landProfile.raw.price.stdrYear",
       "provider": "vworldLandProfile",
+      "note": "A10이 비면 같이 비움",
       "defaultLabel": "공식 사실",
       "report1SheetLabel": "공식 사실"
     },
@@ -686,6 +719,10 @@
       "kind": "owner",
       "derive": "unrecordedNote",
       "unrecordedKey": "buildingAreaSqm",
+      "officialWhenRecorded": {
+        "path": "building.buildingAreaPyeong",
+        "unit": "평"
+      },
       "defaultLabel": "대표 입력 필요",
       "report1SheetLabel": "대표 입력 필요"
     },
@@ -699,6 +736,10 @@
       "kind": "owner",
       "derive": "unrecordedNote",
       "unrecordedKey": "buildingCoverageRate",
+      "officialWhenRecorded": {
+        "path": "building.buildingCoverageRate",
+        "unit": "%"
+      },
       "defaultLabel": "대표 입력 필요",
       "report1SheetLabel": "대표 입력 필요"
     },
@@ -713,6 +754,10 @@
       "derive": "unrecordedNote",
       "unrecordedKey": "floorAreaRatio",
       "referenceCalc": "groundFloorAreaRatio",
+      "officialWhenRecorded": {
+        "path": "building.floorAreaRatio",
+        "unit": "%"
+      },
       "defaultLabel": "대표 입력 필요",
       "report1SheetLabel": "대표 입력 필요"
     },
@@ -726,6 +771,10 @@
       "kind": "owner",
       "derive": "unrecordedNote",
       "unrecordedKey": "parkingOfficial",
+      "officialWhenRecorded": {
+        "path": "building.parkingOfficial",
+        "unit": "대"
+      },
       "defaultLabel": "대표 입력 필요",
       "report1SheetLabel": "대표 입력 필요"
     },
@@ -751,6 +800,11 @@
       "kind": "field",
       "derive": "unrecordedNote",
       "unrecordedKey": "elevatorCount",
+      "officialWhenRecorded": {
+        "path": "building.elevatorCount",
+        "unit": "대",
+        "note": "운행 상태는 현장 확인"
+      },
       "defaultLabel": "현장 확인 필요",
       "report1SheetLabel": "현장 확인 필요"
     },

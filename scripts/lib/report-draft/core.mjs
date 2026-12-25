@@ -51,7 +51,7 @@ export function kstDate(iso) {
 }
 
 // ---------- S2: sanitize + state-wise schema (§3.2 ①, 카카오 저장 B1~B9) ----------
-/** Strips the fixture wrapper and Kakao POI items (count kept). Idempotent. */
+/** Strips the fixture wrapper, Kakao POI items and 업소 items (counts kept). Idempotent. */
 export function sanitizeRaw(input) {
   const raw = JSON.parse(JSON.stringify(input ?? null));
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
@@ -67,6 +67,19 @@ export function sanitizeRaw(input) {
       nearby: [],
       sameAddress: [],
       sanitized: 'kakao_poi_items_removed',
+    };
+  }
+  // 업소: the agent reads only state + counts; names/addresses of unrelated nearby businesses are not kept.
+  const biz = raw.operatingBusinessEvidence;
+  if (biz && typeof biz === 'object' && !biz.sanitized) {
+    raw.operatingBusinessEvidence = {
+      state: biz.state,
+      interpretation: biz.interpretation,
+      nearbyCount: Array.isArray(biz.nearby) ? biz.nearby.length : Number(biz.nearbyCount) || 0,
+      sameAddressCount: Array.isArray(biz.sameAddress) ? biz.sameAddress.length : Number(biz.sameAddressCount) || 0,
+      nearby: [],
+      sameAddress: [],
+      sanitized: 'business_items_removed',
     };
   }
   return raw;
@@ -125,26 +138,39 @@ export function providerConnections(raw, kind) {
 }
 
 // ---------- S1 (P0 subset): exact-match gate, never guesses (§3.1 ②③④) ----------
-const SIDO = [['서울특별시', '서울'], ['부산광역시', '부산'], ['대구광역시', '대구'], ['인천광역시', '인천'], ['광주광역시', '광주'],
-  ['대전광역시', '대전'], ['울산광역시', '울산'], ['세종특별자치시', '세종'], ['경기도', '경기'], ['강원특별자치도', '강원'], ['강원도', '강원'],
-  ['충청북도', '충북'], ['충청남도', '충남'], ['전북특별자치도', '전북'], ['전라북도', '전북'], ['전라남도', '전남'], ['경상북도', '경북'],
-  ['경상남도', '경남'], ['제주특별자치도', '제주']];
+const SIDO = [['서울특별시', '서울'], ['서울시', '서울'], ['부산광역시', '부산'], ['부산시', '부산'], ['대구광역시', '대구'], ['대구시', '대구'],
+  ['인천광역시', '인천'], ['인천시', '인천'], ['광주광역시', '광주'], ['대전광역시', '대전'], ['대전시', '대전'], ['울산광역시', '울산'], ['울산시', '울산'],
+  ['세종특별자치시', '세종'], ['세종시', '세종'], ['경기도', '경기'], ['강원특별자치도', '강원'], ['강원도', '강원'], ['충청북도', '충북'], ['충청남도', '충남'],
+  ['전북특별자치도', '전북'], ['전라북도', '전북'], ['전라남도', '전남'], ['경상북도', '경북'], ['경상남도', '경남'], ['제주특별자치도', '제주'], ['제주도', '제주']];
+const SIDO_SHORT = new Set(SIDO.map(([, s]) => s));
+/** {sido, sigungu (full 시·군·구 chain, e.g. '성남시 분당구'), road, lot, mountain} — '' when absent. */
 export function addressKeys(text) {
   let s = String(text || '').replace(/\([^)]*\)/g, ' ').replace(/번지/g, ' ').replace(/\s+/g, ' ').trim();
   for (const [long, short] of SIDO) s = s.replace(new RegExp(`^${long}(?=\\s|$)`), short);
-  const tokens = s.split(' ');
-  const sigungu = tokens.find((t) => /(시|군|구)$/.test(t) && !/(로|길)$/.test(t)) || '';
+  const tokens = s.split(' ').filter(Boolean);
+  const sido = SIDO_SHORT.has(tokens[0]) ? tokens[0] : '';
+  const chain = [];
+  for (const t of tokens.slice(sido ? 1 : 0)) {
+    if (/(시|군|구)$/.test(t) && !/(로|길|동|리|가)$/.test(t) && !/\d/.test(t)) chain.push(t);
+    else break;
+  }
   const num = (n) => String(n).replace(/-0+$/, '').replace(/^0+(?=\d)/, '');
   const road = s.match(/([가-힣A-Za-z0-9.]+(?:로|길))\s*(\d+(?:-\d+)?)(?:\s|$)/);
   const lot = s.match(/([가-힣A-Za-z0-9]+(?:동|리|가)\d*)\s+(산\s*)?(\d+(?:-\d+)?)(?:\s|$)/);
   return {
-    sigungu,
+    sido,
+    sigungu: chain.join(' '),
     road: road ? `${road[1]} ${num(road[2])}` : '',
     lot: lot ? `${lot[1]} ${lot[2] ? '산' : ''}${num(lot[3])}` : '',
     mountain: Boolean(lot?.[2]),
   };
 }
-export function addressGate(input, raw) {
+/**
+ * Continues only when the input (with 시도 + full 시군구) equals the Kakao resolution AND the 표제부 address exactly.
+ * When the 표제부 provider itself is not connected (key missing / provider failure), the register half cannot be checked:
+ * the gate then requires the Kakao match alone and records registerCheck:'NOT_CONNECTED' (shown on the sheet).
+ */
+export function addressGate(input, raw, providers = null) {
   const checks = [];
   const fail = (reason) => ({ status: 'NEEDS_HUMAN_CHOICE', reason, checks });
   const candidates = Array.isArray(raw.buildingCandidates) ? raw.buildingCandidates.length : 0;
@@ -152,22 +178,32 @@ export function addressGate(input, raw) {
   if (candidates >= 2) return fail(`건축물대장 표제부 후보 ${candidates}건(한 필지 여러 동) — 사람이 고름`);
   if (raw.address?.mountainYn === 'Y') return fail('산 지번 — 사람이 확인');
   const inKeys = addressKeys(input);
-  const kakao = { road: addressKeys(raw.address?.roadAddress || raw.address?.officialAddress), lot: addressKeys(raw.address?.lotAddress) };
-  const reg = raw.building ? { road: addressKeys(raw.building.roadAddress), lot: addressKeys(raw.building.lotAddress) } : null;
-  checks.push({ check: 'inputKeys', value: inKeys }, { check: 'kakaoKeys', value: { road: kakao.road.road, lot: kakao.lot.lot } });
+  checks.push({ check: 'inputKeys', value: inKeys });
   if (inKeys.mountain) return fail('입력이 산 지번 — 사람이 확인');
+  if (!inKeys.sido || !inKeys.sigungu) return fail('입력에 시도와 시군구가 모두 있어야 함(같은 도로명이 여러 지역에 있을 수 있음)');
   if (!inKeys.road && !inKeys.lot) return fail('입력에서 도로명+건물번호 또는 지번을 읽지 못함');
-  if (!reg) return fail('건축물대장 표제부 주소 없음 — 일치 검사 불가');
-  checks.push({ check: 'registerKeys', value: { road: reg.road.road, lot: reg.lot.lot } });
   const by = inKeys.road ? 'road' : 'lot';
-  const want = inKeys[by];
-  const kakaoKey = by === 'road' ? kakao.road.road : kakao.lot.lot;
-  const regKey = by === 'road' ? reg.road.road : reg.lot.lot;
-  checks.push({ check: `exact_${by}`, input: want, kakao: kakaoKey, register: regKey });
-  if (want !== kakaoKey || want !== regKey) return fail(`입력 ${by === 'road' ? '도로명' : '지번'} '${want}'이 카카오 '${kakaoKey}'·대장 '${regKey}' 둘 다와 정확히 같지 않음`);
-  const sgg = [inKeys.sigungu, kakao.road.sigungu || kakao.lot.sigungu, reg.road.sigungu || reg.lot.sigungu].filter(Boolean);
-  if (new Set(sgg).size > 1) return fail(`시군구가 다름: ${[...new Set(sgg)].join(' / ')}`);
-  return { status: 'ADDRESS_RESOLVED', by, key: want, checks, humanCheckFirst: '해석된 지번이 맞는지 사람이 확인(큐 첫 항목, P2)' };
+  const kakaoText = by === 'road' ? (raw.address?.roadAddress || raw.address?.officialAddress) : raw.address?.lotAddress;
+  const kakao = addressKeys(kakaoText);
+  const registerConnected = !providers || providers.buildingTitle?.connection === 'OK';
+  const regText = by === 'road' ? raw.building?.roadAddress : raw.building?.lotAddress;
+  const reg = raw.building ? addressKeys(regText) : null;
+  const sides = [['카카오', kakao]];
+  if (registerConnected) {
+    if (!reg) return fail('건축물대장 표제부 주소 없음 — 일치 검사 불가');
+    sides.push(['대장', reg]);
+  }
+  for (const [name, k] of sides) {
+    checks.push({ check: `exact_${by}_${name}`, input: { sido: inKeys.sido, sigungu: inKeys.sigungu, key: inKeys[by] }, got: { sido: k.sido, sigungu: k.sigungu, key: k[by] } });
+    if (k.sido !== inKeys.sido || k.sigungu !== inKeys.sigungu || k[by] !== inKeys[by]) {
+      return fail(`입력 '${inKeys.sido} ${inKeys.sigungu} ${inKeys[by]}'이 ${name} '${k.sido} ${k.sigungu} ${k[by]}'와 정확히 같지 않음`);
+    }
+  }
+  return {
+    status: 'ADDRESS_RESOLVED', by, key: `${inKeys.sido} ${inKeys.sigungu} ${inKeys[by]}`, checks,
+    registerCheck: registerConnected ? 'MATCHED' : 'NOT_CONNECTED',
+    humanCheckFirst: '해석된 지번이 맞는지 사람이 확인(카카오는 첫 결과만 줌 · 큐 첫 항목, P2)',
+  };
 }
 
 // ---------- S3: candidate classification (API matchLevel as given, never re-classified) ----------
@@ -215,8 +251,10 @@ export function classifyTrades(raw, providers) {
   if (tradeConn.every((c) => c === 'NOT_CONNECTED')) connection = 'NOT_CONNECTED';
   else if (!rows.length && dropped.length) connection = 'CONTRACT_MISMATCH';
   else if (!rows.length) connection = tradeConn.includes('NOT_CONNECTED') ? 'NOT_CONNECTED' : 'UNKNOWN_EMPTY';
+  else if (tradeConn.some((c) => c !== 'OK')) connection = 'PARTIAL';
   return {
     connection,
+    byProvider: { commercialTrades: providers.commercialTrades.connection, landTrades: providers.landTrades.connection },
     basis: '표시 행 기준(종류별 최대 40행)',
     displayedRows: rows.length,
     apiSummary: raw?.market?.summary ? { ...raw.market.summary } : null,
@@ -242,7 +280,7 @@ function titleOnly(raw) {
   restored.unrecordedFields = [...new Set([...(b.recapTitle?.titleOnly?.unrecordedFields || b.unrecordedFields || []), ...recapKeys])];
   return { building: restored, recapKeys };
 }
-const collectedDate = (raw) => kstDate(raw.collectedAt || raw._receivedAt || '');
+const collectedDate = (raw, ctx) => kstDate(raw.collectedAt || ctx?.receivedAt || '') || '날짜 미상';
 const SOURCE = {
   buildingTitle: (raw) => raw.sources?.building || '국토교통부 건축HUB 건축물대장정보',
   vworld: (raw) => raw.sources?.landProfile || '국토교통부 VWorld NED 토지정보',
@@ -251,16 +289,35 @@ const SOURCE = {
 const UNRECORDED_NAMES = [['buildingCoverageRate', '건폐율'], ['floorAreaRatio', '용적률'], ['buildingAreaSqm', '건축면적'], ['parkingOfficial', '주차'],
   ['elevatorCount', '승강기'], ['totalFloorAreaSqm', '연면적'], ['landAreaSqm', '대지면적']];
 
+const charDate = (lp) => {
+  const c = lp?.raw?.characteristic || {};
+  return [c.stdrYear ? `${c.stdrYear}년 기준` : '', c.lastUpdtDt ? `갱신 ${c.lastUpdtDt}` : ''].filter(Boolean).join(', ');
+};
+const priceDate = (lp) => {
+  const p = lp?.raw?.price || {};
+  return [p.stdrYear ? `${p.stdrYear}년 ${p.stdrMt ? `${Number(p.stdrMt)}월 1일 ` : ''}기준` : '', p.pblntfDe ? `공시 ${p.pblntfDe}` : '', p.lastUpdtDt ? `갱신 ${p.lastUpdtDt}` : ''].filter(Boolean).join(', ');
+};
+function floorSumNotes(raw, ctx, total) {
+  if (ctx.providers.buildingFloors.connection !== 'OK' || !Array.isArray(raw.floors) || !raw.floors.length) return [];
+  const sum = (pred) => round2(raw.floors.filter(pred).reduce((acc, f) => acc + (Number(f.areaSqm) || 0), 0));
+  const all = sum(() => true);
+  const rooftop = sum((f) => f.floorType === '옥탑');
+  const diff = round2(all - total);
+  const notes = [`층별개요 ${raw.floors.length}줄 합계 ${fmtNum(all)}㎡, 연면적과 차이 ${fmtNum(diff)}㎡`];
+  if (rooftop > 0) notes.push(`옥탑 줄 합계 ${fmtNum(rooftop)}㎡${rooftop === diff ? '(차이와 같음)' : ''}`);
+  return notes;
+}
 function blank(connection, notes = [], extra = {}) {
   return { value: null, display: '', connection, evidence: [], notes, ...extra };
 }
 function ev(raw, path) { return { path, raw: getPath(raw, path) }; }
 
 function deriveOfficial(fieldDef, raw, ctx) {
+  if (fieldDef.derive === 'risks') return deriveRisks(raw, ctx);
   const prov = ctx.providers[fieldDef.provider] || { connection: 'NOT_CONNECTED', reason: '공급원 없음' };
   if (prov.connection !== 'OK') return blank(prov.connection, [`공급원 ${fieldDef.provider}: ${prov.reason}`]);
   const t = ctx.title;
-  const regDate = `조회 ${collectedDate(raw)}`;
+  const regDate = `조회 ${collectedDate(raw, ctx)}`;
   const lp = raw.landProfile;
   switch (fieldDef.derive) {
     case 'titleText':
@@ -275,7 +332,8 @@ function deriveOfficial(fieldDef, raw, ctx) {
       const recorded = fieldDef.derive === 'titleNumber' ? positive(v) && !(t.building.unrecordedFields || []).includes(key) : nonBlank(v);
       if (!recorded) return blank('NO_PUBLIC_RECORD', ['공부상 미기재(0·빈 값은 미기재로 봄)']);
       const display = fieldDef.derive === 'titleNumber' ? `${fmtNum(v)}${fieldDef.unit || ''}` : String(v).trim();
-      return { value: fieldDef.derive === 'titleNumber' ? v : String(v).trim(), display, connection: 'OK', evidence: [ev(raw, fieldDef.path)], sourceName: SOURCE.buildingTitle(raw), sourceDate: regDate, notes: [] };
+      const notes = key === 'totalFloorAreaSqm' ? floorSumNotes(raw, ctx, v) : [];
+      return { value: fieldDef.derive === 'titleNumber' ? v : String(v).trim(), display, connection: 'OK', evidence: [ev(raw, fieldDef.path)], sourceName: SOURCE.buildingTitle(raw), sourceDate: regDate, notes };
     }
     case 'registerAddress': {
       if (!t || !(nonBlank(t.building.roadAddress) || nonBlank(t.building.lotAddress))) return blank('NO_PUBLIC_RECORD', ['표제부 주소 없음']);
@@ -313,8 +371,7 @@ function deriveOfficial(fieldDef, raw, ctx) {
       if (vw) {
         const evidence = [ev(raw, 'landProfile.landAreaSqm')];
         if (lp?.raw?.characteristic?.lndpclAr !== undefined) evidence.push(ev(raw, 'landProfile.raw.characteristic.lndpclAr'));
-        const upd = lp?.raw?.characteristic?.lastUpdtDt;
-        return { value: vw, display: `${fmtNum(vw)}㎡`, connection: 'OK', evidence, sourceName: `${SOURCE.vworld(raw)} 토지특성 lndpclAr`, sourceDate: `${lp.standardYear || ''}년 기준${upd ? `(갱신 ${upd})` : ''}`, notes: [parcelNote, '건축물대장 표제부 대지면적 미기재'] };
+        return { value: vw, display: `${fmtNum(vw)}㎡`, connection: 'OK', evidence, sourceName: `${SOURCE.vworld(raw)} 토지특성 lndpclAr`, sourceDate: charDate(lp), notes: [parcelNote, '건축물대장 표제부 대지면적 미기재'] };
       }
       if (t?.recapKeys.includes('landAreaSqm') && positive(raw.building.landAreaSqm)) {
         return { value: raw.building.landAreaSqm, display: `${fmtNum(raw.building.landAreaSqm)}㎡`, connection: 'OK', label: LABELS.draft, draftKind: 'recap_candidate', origin: 'draft', evidence: [ev(raw, 'building.landAreaSqm')], sourceName: '건축물대장 총괄표제부', sourceDate: regDate, notes: ['총괄표제부 후보(사람 확인 전, 계산 입력에 쓰지 않음)'] };
@@ -327,31 +384,38 @@ function deriveOfficial(fieldDef, raw, ctx) {
       const price = lp?.raw?.price;
       const evidence = [ev(raw, fieldDef.path)];
       if (price?.pblntfPclnd !== undefined) evidence.push(ev(raw, 'landProfile.raw.price.pblntfPclnd'));
-      return { value: v, display: `${fmtNum(v)}${fieldDef.unit || ''}`, connection: 'OK', evidence, sourceName: `${SOURCE.vworld(raw)} 개별공시지가`, sourceDate: `${lp.standardYear || ''}년 ${price?.stdrMt ? `${Number(price.stdrMt)}월 1일 ` : ''}기준${price?.pblntfDe ? `, 공시 ${price.pblntfDe}` : ''}`, notes: [] };
+      return { value: v, display: `${fmtNum(v)}${fieldDef.unit || ''}`, connection: 'OK', evidence, sourceName: `${SOURCE.vworld(raw)} 개별공시지가`, sourceDate: priceDate(lp), notes: [] };
+    }
+    case 'priceYear': {
+      // A12 comes from the price row itself (API standardYear falls back to the calendar year when there is no price row).
+      const v = lp?.raw?.price?.stdrYear;
+      if (!nonBlank(v) || !positive(lp?.officialLandPricePerSqm)) return blank('NO_PUBLIC_RECORD', ['개별공시지가 행 없음 — 기준연도도 비움']);
+      return { value: String(v).trim(), display: String(v).trim(), connection: 'OK', evidence: [ev(raw, 'landProfile.raw.price.stdrYear')], sourceName: `${SOURCE.vworld(raw)} 개별공시지가`, sourceDate: priceDate(lp), notes: [] };
     }
     case 'landText': {
       const v = getPath(raw, fieldDef.path);
       if (!nonBlank(v)) return blank('NO_PUBLIC_RECORD', ['값 없음']);
-      const upd = lp?.raw?.characteristic?.lastUpdtDt;
-      return { value: String(v).trim(), display: String(v).trim(), connection: 'OK', evidence: [ev(raw, fieldDef.path)], sourceName: SOURCE.vworld(raw), sourceDate: `${lp.standardYear || ''}년${upd ? `(갱신 ${upd})` : ''}`, notes: [] };
+      return { value: String(v).trim(), display: String(v).trim(), connection: 'OK', evidence: [ev(raw, fieldDef.path)], sourceName: `${SOURCE.vworld(raw)} 토지특성`, sourceDate: charDate(lp), notes: [] };
     }
     case 'zoning': {
-      // Same priority as discoveryPatch.ts zoning (landUseZones → primaryUseZone → useZones '…지역').
-      const zones = (raw.landUseZones || []).map((z) => z?.name).filter(Boolean);
+      // Priority as discoveryPatch.ts (landUseZones → primaryUseZone), but only names on the 용도지역 whitelist count:
+      // the API's primaryUseZone can fall back to the first overlay (구역·지구), which is not a zoning district.
+      const isZone = (n) => ctx.registry.riskRules.zoningNames.includes(String(n || '').trim());
+      const zones = (raw.landUseZones || []).map((z) => z?.name).filter(isZone);
       if (zones.length && ctx.providers.landUseZones.connection === 'OK') return { value: zones.join(', '), display: zones.join(', '), connection: 'OK', evidence: [ev(raw, 'landUseZones')], sourceName: '건축HUB 지역지구', sourceDate: regDate, notes: [] };
-      if (nonBlank(lp?.primaryUseZone)) {
-        const useDate = (lp.raw?.useRows || []).map((r) => r.lastUpdtDt).filter(Boolean).sort().at(-1);
-        return { value: lp.primaryUseZone, display: lp.primaryUseZone, connection: 'OK', evidence: [ev(raw, 'landProfile.primaryUseZone')], sourceName: `${SOURCE.vworld(raw)} 토지특성·토지이용계획`, sourceDate: useDate ? `갱신 ${useDate}` : '', notes: [] };
+      const useDate = (lp?.raw?.useRows || []).map((r) => r.lastUpdtDt).filter(Boolean).sort().at(-1);
+      if (isZone(lp?.primaryUseZone)) {
+        return { value: lp.primaryUseZone.trim(), display: lp.primaryUseZone.trim(), connection: 'OK', evidence: [ev(raw, 'landProfile.primaryUseZone')], sourceName: `${SOURCE.vworld(raw)} 토지특성·토지이용계획`, sourceDate: useDate ? `갱신 ${useDate}` : '', notes: [] };
       }
-      const fromUse = (lp?.useZones || []).filter((z) => /지역$/.test(z) && !/^도시지역$/.test(z));
-      if (fromUse.length) return { value: fromUse.join(', '), display: fromUse.join(', '), connection: 'OK', evidence: [ev(raw, 'landProfile.useZones')], sourceName: SOURCE.vworld(raw), sourceDate: '', notes: [] };
-      return blank('NO_PUBLIC_RECORD', ['용도지역 없음']);
+      if (isZone(lp?.raw?.characteristic?.prposArea1Nm)) {
+        return { value: lp.raw.characteristic.prposArea1Nm.trim(), display: lp.raw.characteristic.prposArea1Nm.trim(), connection: 'OK', evidence: [ev(raw, 'landProfile.raw.characteristic.prposArea1Nm')], sourceName: `${SOURCE.vworld(raw)} 토지특성 prposArea1Nm`, sourceDate: charDate(lp), notes: [] };
+      }
+      return blank('NO_PUBLIC_RECORD', [`용도지역 없음(목록 밖 값: ${lp?.primaryUseZone || '—'})`]);
     }
     case 'roadSide': {
       if (!nonBlank(lp?.roadSide)) return blank('NO_PUBLIC_RECORD', ['도로접면 없음']);
-      return { value: `도로접면 ${lp.roadSide} (토지특성)`, display: `도로접면 ${lp.roadSide} (토지특성)`, connection: 'OK', evidence: [ev(raw, 'landProfile.roadSide')], sourceName: `${SOURCE.vworld(raw)} 토지특성 roadSideCodeNm`, sourceDate: `${lp.standardYear || ''}년`, notes: ['실제 도로 폭은 재지 않음'] };
+      return { value: `도로접면 ${lp.roadSide} (토지특성)`, display: `도로접면 ${lp.roadSide} (토지특성)`, connection: 'OK', evidence: [ev(raw, 'landProfile.roadSide')], sourceName: `${SOURCE.vworld(raw)} 토지특성 roadSideCodeNm`, sourceDate: charDate(lp), notes: ['실제 도로 폭은 재지 않음'] };
     }
-    case 'risks': return deriveRisks(raw, ctx);
     default: throw new Error(`unknown official derive ${fieldDef.derive}`);
   }
 }
@@ -359,8 +423,9 @@ function deriveOfficial(fieldDef, raw, ctx) {
 function deriveRisks(raw, ctx) {
   const rules = ctx.registry.riskRules;
   const lp = raw.landProfile;
-  const rows = Array.isArray(lp?.raw?.useRows) ? lp.raw.useRows : [];
-  const zoningNames = new Set(['도시지역', ...String(ctx.cells.A15?.value || '').split(', ').filter(Boolean)]);
+  const vworld = ctx.providers.vworldLandProfile;
+  const rows = vworld.connection === 'OK' && Array.isArray(lp?.raw?.useRows) ? lp.raw.useRows : [];
+  const zoningNames = new Set(rules.zoningNames);
   const groups = new Map();
   const excludedRows = [];
   rows.forEach((row, i) => {
@@ -368,7 +433,7 @@ function deriveRisks(raw, ctx) {
     const relation = String(row?.cnflcAtNm || '').trim();
     const path = `landProfile.raw.useRows[${i}]`;
     if (!name || !rules.relations.includes(relation)) { excludedRows.push({ path, name, relation, reason: `관계 '${relation}'은 포함/저촉이 아님` }); return; }
-    if (zoningNames.has(name)) { excludedRows.push({ path, name, relation, reason: '용도지역 행(A15 칸 값)' }); return; }
+    if (zoningNames.has(name)) { excludedRows.push({ path, name, relation, reason: '용도지역 행(용도지역 목록, A15 칸)' }); return; }
     const key = `${name}|${relation}`;
     if (!groups.has(key)) groups.set(key, { name, relation, paths: [], dates: [] });
     groups.get(key).paths.push(path);
@@ -393,12 +458,16 @@ function deriveRisks(raw, ctx) {
       if (year) evidence.push(ev(raw, 'building.completionDate'));
     }
   }
-  if (!lines.length) return blank(ctx.providers.vworldLandProfile.connection === 'OK' ? 'NO_PUBLIC_RECORD' : ctx.providers.vworldLandProfile.connection, ['포함/저촉 행 없음'], { excludedRows });
+  // Land-use plan state: provider failure → NOT_CONNECTED; ok but 0 rows → UNKNOWN_EMPTY (an empty body is not "no restriction").
+  const planState = vworld.connection !== 'OK' ? 'NOT_CONNECTED' : rows.length ? 'OK' : 'UNKNOWN_EMPTY';
+  const planNote = planState === 'NOT_CONNECTED' ? `토지이용계획 데이터 미연결(${vworld.reason}) — 규제 행을 확인하지 못함`
+    : planState === 'UNKNOWN_EMPTY' ? '토지이용계획 행 0 — 규제 없음이 아니라 확인하지 못한 것으로 봄' : '';
+  if (!lines.length) return blank(planState === 'OK' ? 'NO_PUBLIC_RECORD' : planState, [planNote || '포함/저촉 행 없음'], { excludedRows });
   const useDate = rows.map((r) => r.lastUpdtDt).filter(Boolean).sort().at(-1);
   const notes = ['원문 용어 그대로 옮김(줄이거나 고쳐 쓰지 않음). 행마다 허가 대상·용도·기간은 이 자료에 없음'];
   if (lines.some((l) => l.reviewFlag)) notes.push(`'${rules.reviewFlag}' 표시 행은 대표가 뺄지 정함`);
-  if (ctx.providers.vworldLandProfile.connection !== 'OK') notes.push(`토지이용계획 미연결: ${ctx.providers.vworldLandProfile.reason}`);
-  return { value: lines, display: lines.map((l) => l.text).join('\n'), connection: 'OK', evidence, sourceName: `${SOURCE.vworld(raw)} 토지이용계획 cnflcAtNm(포함/저촉) · 건축물대장 unrecordedFields`, sourceDate: useDate ? `갱신 ${useDate} · 조회 ${collectedDate(raw)}` : `조회 ${collectedDate(raw)}`, notes, excludedRows };
+  if (planNote) notes.push(planNote);
+  return { value: lines, display: lines.map((l) => l.text).join('\n'), connection: planState, evidence, sourceName: `${SOURCE.vworld(raw)} 토지이용계획 cnflcAtNm(포함/저촉) · 건축물대장 unrecordedFields`, sourceDate: useDate ? `갱신 ${useDate} · 조회 ${collectedDate(raw, ctx)}` : `조회 ${collectedDate(raw, ctx)}`, notes, excludedRows };
 }
 
 function deriveCalc(fieldDef, raw, ctx) {
@@ -430,13 +499,15 @@ function deriveCalc(fieldDef, raw, ctx) {
   const evidence = [];
   if (fieldDef.crossCheck) {
     const api = getPath(raw, fieldDef.crossCheck);
-    evidence.push(ev(raw, fieldDef.crossCheck));
+    if (api !== undefined && api !== null) evidence.push(ev(raw, fieldDef.crossCheck));
     if (positive(api) && api !== value) {
       connection = 'CONFLICT'; label = LABELS.draft; draftKind = 'conflict'; origin = 'draft';
       notes.push(`API 값 ${fmtNum(api)} ≠ 계산 ${fmtNum(value)} — 사람이 정함`);
     } else if (positive(api)) notes.push(`API 값(${fieldDef.crossCheck})과 같음`);
   }
-  const sourceDate = inputs.map((c) => c.sourceDate).filter(Boolean)[0] || '';
+  // 기준일 = the earliest date among the input cells (§3.4 Evidence); each input's own basis is listed too.
+  const dates = inputs.flatMap((c) => String(c.sourceDate || '').match(/\d{4}-\d{2}-\d{2}/g) || []).sort();
+  const sourceDate = `${dates[0] ? `기준일 ${dates[0]}(입력 칸 중 가장 이른 날짜)` : '기준일 미상'} · 입력: ${inputs.map((c) => `${c.id} ${c.sourceDate || '—'}`).join(' / ')}`;
   return { value, display, connection, label, draftKind, origin, formula: fieldDef.formula, inputs: fieldDef.inputs, evidence, sourceName: `계산: ${fieldDef.formula}`, sourceDate, notes };
 }
 
@@ -449,11 +520,11 @@ function deriveDraft(fieldDef, raw, ctx) {
       if (prov.connection !== 'OK') return blank(prov.connection, [`nearestStation: ${prov.reason}`]);
       if (fieldDef.derive === 'stationName') {
         if (!nonBlank(st?.name)) return blank('NO_PUBLIC_RECORD', ['역 결과 없음']);
-        return { value: st.name, display: st.name, connection: 'OK', evidence: [ev(raw, 'nearestStation.name')], sourceName: SOURCE.kakaoStation(), sourceDate: `조회 ${collectedDate(raw)}`, notes: ['공공 출처 아님. 카카오 저장 허용 범위 검토 중(감사 B2)'] };
+        return { value: st.name, display: st.name, connection: 'OK', evidence: [ev(raw, 'nearestStation.name')], sourceName: SOURCE.kakaoStation(), sourceDate: `조회 ${collectedDate(raw, ctx)}`, notes: ['공공 출처 아님. 카카오 저장 허용 범위 검토 중(감사 B2)'] };
       }
       if (!(typeof st?.distanceMeters === 'number' && Number.isFinite(st.distanceMeters))) return blank('NO_PUBLIC_RECORD', ['거리 없음']);
       const display = `${Math.round(st.distanceMeters).toLocaleString('ko-KR')}m (직선)`; // = discoveryPatch.ts stationDistance
-      return { value: display, display, connection: 'OK', evidence: [ev(raw, 'nearestStation.distanceMeters'), ev(raw, 'nearestStation.basis')], sourceName: `${SOURCE.kakaoStation()} · ${st.basis || ''}`.trim(), sourceDate: `조회 ${collectedDate(raw)}`, notes: [fieldDef.note, '걸어서 가는 거리가 아님'].filter(Boolean) };
+      return { value: display, display, connection: 'OK', evidence: [ev(raw, 'nearestStation.distanceMeters'), ev(raw, 'nearestStation.basis')], sourceName: `${SOURCE.kakaoStation()} · ${st.basis || ''}`.trim(), sourceDate: `조회 ${collectedDate(raw, ctx)}`, notes: [fieldDef.note, '걸어서 가는 거리가 아님'].filter(Boolean) };
     }
     case 'reportPurposeDefault':
       return { value: 'analysis', display: "`analysis` (화면: '분석 보고서 (매물 아님)')", connection: 'OK', templateId: fieldDef.templateId, evidence: [], sourceName: '설계 v0.2 §12 기본값', sourceDate: '', notes: ['위임(B5) 확인 전 기본값. 비우면 코드 기본값 exclusive_sale. 대표가 위임 근거를 보고 바꿈'] };
@@ -475,7 +546,8 @@ function deriveHuman(fieldDef, raw, ctx) {
   if (fieldDef.note) notes.push(fieldDef.note);
   switch (fieldDef.derive) {
     case 'priceEstimateNote':
-      if (raw.priceEstimate?.state) notes.push(`자동 추정 상태 '${raw.priceEstimate.state}'${raw.priceEstimate.note ? ` — ${raw.priceEstimate.note}` : ''}. 추정값을 이 칸에 넣지 않음`);
+      if (ctx.classification.connection !== 'OK') notes.push(`자동 추정은 참고하지 않음: 실거래 공급원 상태 ${ctx.classification.connection}(근거 거래 수를 알 수 없음)`);
+      else if (raw.priceEstimate?.state) notes.push(`자동 추정 상태 '${raw.priceEstimate.state}'${raw.priceEstimate.note ? ` — ${raw.priceEstimate.note}` : ''}. 추정값을 이 칸에 넣지 않음`);
       break;
     case 'activityEvidenceNote': {
       const months = (raw.usageEvidence?.monthly || []).filter((m) => positive(m?.electricityKwh) || positive(m?.gasKwh));
@@ -483,13 +555,20 @@ function deriveHuman(fieldDef, raw, ctx) {
       if (months.length) notes.push(`에너지 관측(활동 흔적, 점유 확정 아님): ${months.map((m) => `${m.useYm.slice(0, 4)}-${m.useYm.slice(4)} ${[positive(m.electricityKwh) ? `전기 ${fmtNum(m.electricityKwh)}kWh` : '', positive(m.gasKwh) ? `가스 ${fmtNum(m.gasKwh)}` : ''].filter(Boolean).join('·')}`).join(', ')}`);
       else notes.push(`에너지: ${e === 'UNKNOWN_EMPTY' ? '관측 0 — 사용 없음 또는 조회 실패(구분 불가)' : e}`);
       const b = ctx.providers.operatingBusinesses;
-      if (b.connection === 'OK') notes.push(`같은 주소 업소 ${(raw.operatingBusinessEvidence?.sameAddress || []).length}곳(소상공인 상가정보, 활동 흔적)`);
+      if (b.connection === 'OK') notes.push(`같은 주소 업소 ${raw.operatingBusinessEvidence?.sameAddressCount ?? (raw.operatingBusinessEvidence?.sameAddress || []).length}곳(소상공인 상가정보, 활동 흔적)`);
       else notes.push(`업소: 데이터 미연결(${b.reason})`);
       notes.push('임차인 수·명도 가능 여부는 대표 자료가 필요');
       break;
     }
     case 'unrecordedNote': {
       const unrec = t?.building?.unrecordedFields || [];
+      const op = fieldDef.officialWhenRecorded;
+      if (op && t && ctx.providers.buildingTitle.connection === 'OK' && !t.recapKeys.includes(fieldDef.unrecordedKey) && !unrec.includes(fieldDef.unrecordedKey)) {
+        const v = t.building[op.path.split('.').pop()];
+        if (positive(v)) {
+          return { value: v, display: `${fmtNum(v)}${op.unit}`, connection: 'OK', label: LABELS.fact, origin: 'public_raw', evidence: [ev(raw, op.path)], sourceName: SOURCE.buildingTitle(raw), sourceDate: `조회 ${collectedDate(raw, ctx)}`, notes: [...notes, '표제부 기재값(사람 검증 아님)', ...(op.note ? [op.note] : [])] };
+        }
+      }
       if (unrec.includes(fieldDef.unrecordedKey)) notes.push('표제부 미기재. 0을 넣지 않음');
       if (t?.recapKeys.includes(fieldDef.unrecordedKey) && raw.building?.[fieldDef.unrecordedKey] != null) notes.push(`총괄표제부 후보 값 ${raw.building[fieldDef.unrecordedKey]} — 사람 확인 전 반영하지 않음`);
       if (fieldDef.referenceCalc === 'groundFloorAreaRatio' && ctx.cells.A4?.label === LABELS.fact && ctx.cells.A4.connection === 'OK' && ctx.providers.buildingFloors.connection === 'OK') {
@@ -508,9 +587,9 @@ function deriveHuman(fieldDef, raw, ctx) {
   return blank('HUMAN_INPUT', notes);
 }
 
-export function buildPackage({ registry, raw, input, mode, rawSha256, registrySha256, responseKind, bangbae = false, appPatch = null }) {
+export function buildPackage({ registry, raw, input, mode, rawSha256, registrySha256, responseKind, bangbae = false, appPatch = null, receivedAt = null, addressCheck = null }) {
   const providers = providerConnections(raw, responseKind);
-  const ctx = { registry, providers, title: titleOnly(raw), cells: {}, bangbae, classification: null };
+  const ctx = { registry, providers, title: titleOnly(raw), cells: {}, bangbae, classification: null, receivedAt };
   ctx.classification = classifyTrades(raw, providers);
   const cells = [];
   for (const def of registry.fields) {
@@ -562,7 +641,8 @@ export function buildPackage({ registry, raw, input, mode, rawSha256, registrySh
     },
     input: { query: input, mode },
     registry: { id: registry.registryId, version: registry.version, sha256: registrySha256 },
-    raw: { sha256: rawSha256, kind: responseKind, collectedAt: raw.collectedAt || null, status: raw.status },
+    raw: { sha256: rawSha256, kind: responseKind, collectedAt: raw.collectedAt || null, ...(raw.collectedAt ? {} : { receivedAt }), status: raw.status },
+    address: addressCheck ? { by: addressCheck.by, key: addressCheck.key, registerCheck: addressCheck.registerCheck, humanCheckFirst: addressCheck.humanCheckFirst } : null,
     state: core ? 'BLOCKED_CORE' : 'SHEET_READY',
     providers,
     classification: ctx.classification,

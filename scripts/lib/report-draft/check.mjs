@@ -54,10 +54,61 @@ export function checkPackage(pkg, raw, registry, rebuild = null) {
     if (r.candidate !== true || r.confirmed !== false) f.push(`S3 ${r.path}: 후보가 확정으로 바뀜`);
     if (r.dealAmount !== r.sourceDealAmountTenThousandWon * 10000 || r.dealAmountSourceUnit !== '만원') f.push(`S3 ${r.path}: 만원→원 단위 불일치`);
   }
+  f.push(...independentChecks(cells, raw, registry));
   // K4 strong form: rebuild from raw and compare every cell
   if (rebuild) {
     const again = buildPackage(rebuild);
     for (const c of again.cells) if (!deepEqual(c, byId[c.id])) f.push(`K4 cell ${c.id}: 원본에서 다시 만든 값과 다름`);
+  }
+  return f;
+}
+
+const OFFICIAL_PREFIXES = ['building.', 'landProfile.', 'floors', 'landUseZones'];
+const EXTERNAL_PREFIXES = ['address.', 'nearestStation.', 'kakaoPoiEvidence', 'operatingBusinessEvidence', 'usageEvidence', 'market.', 'priceEstimate'];
+const trimmed = (v) => (typeof v === 'string' ? v.trim() : v);
+/**
+ * Second, independent reading of the raw response (does not call buildPackage): a 공식 사실 cell must come from an
+ * official path, must not lean on Kakao/activity/market data or a 총괄표제부 fill-in, and its value must equal the raw field.
+ */
+export function independentChecks(cells, raw, registry) {
+  const f = [];
+  const defs = Object.fromEntries(registry.fields.map((d) => [d.id, d]));
+  const recap = new Set(Object.entries(raw?.building?.fieldSources || {}).filter(([, s]) => s === '총괄표제부').map(([k]) => k));
+  const zoning = new Set(registry.riskRules.zoningNames);
+  for (const c of cells) {
+    const d = defs[c.id];
+    const where = `independent ${c.id}`;
+    const paths = (c.evidence || []).map((e) => e.path);
+    // label may differ from the registry default only by the documented rules
+    const lowered = c.label === LABELS.draft && ['conflict', 'recap_candidate'].includes(c.draftKind) && ['official', 'calc'].includes(d?.kind);
+    const raised = c.label === LABELS.fact && d?.officialWhenRecorded;
+    if (d && c.label !== d.defaultLabel && !lowered && !raised) f.push(`${where}: 라벨 '${c.label}'이 등록부 기본값 '${d.defaultLabel}'과 다르고 허용된 변경이 아님`);
+    if (paths.some((p) => EXTERNAL_PREFIXES.some((x) => p.startsWith(x))) && [LABELS.fact, LABELS.calc].includes(c.label)) f.push(`${where}: 카카오·활동흔적·거래 자료를 근거로 ${c.label} 라벨`);
+    if (c.label !== LABELS.fact || c.value == null) continue;
+    if (c.origin !== 'public_raw') f.push(`${where}: 공식 사실인데 origin=${c.origin}`);
+    if (!paths.length || paths.some((p) => !OFFICIAL_PREFIXES.some((x) => p.startsWith(x)))) f.push(`${where}: 공식 사실 근거 경로가 공공 원문 밖 (${paths.join(', ')})`);
+    if (paths.some((p) => p.startsWith('building.') && recap.has(p.split('.')[1]))) f.push(`${where}: 총괄표제부 보완 값을 공식 사실로 씀`);
+    const b = raw?.building || {};
+    const lp = raw?.landProfile || {};
+    const expect = {
+      A1: () => c.value === trimmed(b.buildingName), A3: () => c.value === trimmed(b.buildingName),
+      A2: () => c.value.roadAddress === (b.roadAddress || '') && c.value.lotAddress === (b.lotAddress || ''),
+      A4: () => c.value === lp.landAreaSqm || c.value === b.landAreaSqm,
+      A5: () => c.value === b.totalFloorAreaSqm, A6: () => c.value === trimmed(b.structure),
+      A7: () => c.value.mainUse === trimmed(b.mainUse), A8: () => c.value.groundFloors === b.groundFloors,
+      A9: () => c.value === trimmed(b.completionDate), A10: () => c.value === lp.officialLandPricePerSqm,
+      A12: () => c.value === String(lp.raw?.price?.stdrYear ?? '').trim() && Number(lp.officialLandPricePerSqm) > 0,
+      A13: () => c.value === trimmed(lp.landCategory), A14: () => c.value === trimmed(lp.landUseSituation),
+      A15: () => String(c.value).split(', ').every((z) => zoning.has(z)),
+      A16: () => c.value === `도로접면 ${trimmed(lp.roadSide)} (토지특성)`,
+      C10: () => (c.value || []).every((l) => (l.kind === 'register_unrecorded'
+        ? l.fields.every((k) => (b.unrecordedFields || []).includes(k) || recap.has(k))
+        : !zoning.has(l.name) && registry.riskRules.relations.includes(l.relation) && l.paths.length === l.count
+          && l.paths.every((p) => trimmed(getPath(raw, p)?.prposAreaDstrcCodeNm) === l.name && trimmed(getPath(raw, p)?.cnflcAtNm) === l.relation))),
+    };
+    if (d?.officialWhenRecorded) expect[c.id] = () => c.value === getPath(raw, d.officialWhenRecorded.path);
+    if (!expect[c.id]) f.push(`${where}: 공식 사실 독립 검사 규칙이 없는 칸`);
+    else if (!expect[c.id]()) f.push(`${where}: 값이 원본 필드와 다름`);
   }
   return f;
 }

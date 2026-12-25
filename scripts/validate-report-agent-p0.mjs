@@ -2,13 +2,14 @@
 // then MUTATED to prove the check actually fires. Replay only: global fetch is replaced by a thrower for the whole run.
 // No network, no DB, no model. Temporary run folders go to the OS temp dir and are removed at the end.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  LABELS, LABEL_LIST, addressGate, buildPackage, canonicalJson, classifyResponse, classifyTrades, providerConnections, sanitizeRaw, sha256,
+  LABELS, LABEL_LIST, addressGate, addressKeys, buildPackage, canonicalJson, classifyResponse, classifyTrades, providerConnections, sanitizeRaw, sha256,
 } from './lib/report-draft/core.mjs';
 import { checkK11, checkPackage, parseSheetStructure, scanSecrets } from './lib/report-draft/check.mjs';
+import { renderFillSheet } from './lib/report-draft/sheet.mjs';
 import { ALLOWED_HOSTS, buildLiveUrl, fetchDiscoveryLive } from './lib/report-draft/live.mjs';
 import { K11_EXPECTED_PATH, REGISTRY_PATH, REPO_ROOT, UsageError, runAgent, tailLine, verdictOf } from './lib/report-draft/run.mjs';
 
@@ -25,8 +26,10 @@ let n = 0;
 const outDir = () => path.join(TMP, `run-${(n += 1)}`);
 const results = [];
 async function check(name, fn) {
-  try { await fn(); results.push({ name, ok: true }); console.log(`PASS ${name}`); }
-  catch (error) { results.push({ name, ok: false }); console.log(`FAIL ${name}\n     ${error?.message || error}`); }
+  try {
+    const status = (await fn()) === 'SKIP' ? 'SKIP' : 'PASS';
+    results.push({ name, status }); console.log(`${status} ${name}`);
+  } catch (error) { results.push({ name, status: 'FAIL' }); console.log(`FAIL ${name}\n     ${error?.message || error}`); }
 }
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const registry = JSON.parse(readFileSync(REGISTRY_PATH, 'utf8'));
@@ -77,7 +80,7 @@ await check('replay run: SHEET_READY, verdict PASS, checker PASS, K11 PASS 19/19
 });
 await check('replay of the ORIGINAL (unsanitized) discovery file gives the same raw hash and package', async () => {
   const orig = '/mnt/project-files/daon/report1-byc-1224/discovery-20261224.json';
-  if (!existsSync(orig)) { console.log('     (original not on this machine — compared fixture only)'); return; }
+  if (!existsSync(orig)) return 'SKIP';
   const r = await runAgent({ query: QUERY, replay: orig, out: outDir(), commit: 'guard0000000' });
   assert.equal(r.log.raw.sha256, main.log.raw.sha256);
   assert.equal(r.log.packageSha256, main.log.packageSha256);
@@ -111,13 +114,18 @@ await check('outputs: required files exist, run-log ends with REPORT-AGENT tail 
 await check('structure: generated 입력표.md has the same 53 ids / sections / 칸 as v0.3; labels differ only at A18', () => {
   const gen = parseSheetStructure(readFileSync(path.join(main.dir, '입력표.md'), 'utf8'));
   const want = expected.report1SheetStructure;
-  if (existsSync(V03_SHEET)) assert.deepEqual(parseSheetStructure(readFileSync(V03_SHEET, 'utf8')), want, 'embedded v0.3 structure is stale');
   assert.equal(gen.length, 53);
   assert.deepEqual(gen.map(({ id, section, field }) => ({ id, section, field })), want.map(({ id, section, field }) => ({ id, section, field })));
   const labelDiff = gen.filter((r, i) => r.label !== want[i].label).map((r) => r.id);
   assert.deepEqual(labelDiff, ['A18']);
   const counts = Object.fromEntries(LABEL_LIST.map((l) => [l, gen.filter((r) => r.label === l).length]));
   assert.deepEqual(counts, expected.agentLabelCounts);
+});
+
+await check('structure: embedded v0.3 structure equals the v0.3 file itself (REPORT1_FILL_SHEET_V03)', () => {
+  if (!existsSync(V03_SHEET)) return 'SKIP';
+  assert.deepEqual(parseSheetStructure(readFileSync(V03_SHEET, 'utf8')), expected.report1SheetStructure);
+  return undefined;
 });
 
 // ===== 4. K3 one label / K4 evidence / human cells / never confirmed (checker mutations) =====
@@ -187,7 +195,7 @@ await check('S2 both core providers fail → BLOCKED_CORE (sheet still written)'
 
 // ===== 6. S1 gate: stop on multiple / mismatched address candidates (§3.1) =====
 await check('S1 replay address resolves by exact road key', () => {
-  const g = addressGate(QUERY, base); assert.equal(g.status, 'ADDRESS_RESOLVED'); assert.equal(g.key, '난계로 233');
+  const g = addressGate(QUERY, base); assert.equal(g.status, 'ADDRESS_RESOLVED'); assert.equal(g.key, '서울 종로구 난계로 233'); assert.equal(g.registerCheck, 'MATCHED');
   assert.equal(addressGate('서울 종로구 숭인동 1433', base).status, 'ADDRESS_RESOLVED', 'lot key also works');
 });
 await check('S1 mutation: 2 buildingCandidates → NEEDS_HUMAN_CHOICE stop (no sheet)', async () => {
@@ -374,22 +382,160 @@ await check('secret scan: clean replay PASS; injected serviceKey= / KakaoAK / en
   assert.equal(scanSecrets(readFileSync(path.join(main.dir, 'raw/discovery.json'), 'utf8')).length, 0);
 });
 
-// ===== 11. static: no forbidden code paths in the agent =====
-await check('static: agent code has no DB/IndexedDB/verify/markReady/publish/model/Supabase paths; fetch only in live.mjs', () => {
+// ===== 11. independent review findings (2026-12-26) — each with a mutation =====
+await check('R1 address: input needs 시도+시군구; other 시도 / missing 시군구 / different 구 of the same 시 → NEEDS_HUMAN_CHOICE', () => {
+  assert.equal(addressGate('난계로 233', base).status, 'NEEDS_HUMAN_CHOICE');
+  assert.equal(addressGate('종로구 난계로 233', base).status, 'NEEDS_HUMAN_CHOICE');
+  assert.equal(addressGate('부산 종로구 난계로 233', base).status, 'NEEDS_HUMAN_CHOICE');
+  assert.equal(addressGate('서울시 종로구 난계로 233', base).status, 'ADDRESS_RESOLVED');
+  assert.equal(addressKeys('경기도 성남시 분당구 판교역로 1').sigungu, '성남시 분당구');
+  const m = clone(base);
+  m.address.roadAddress = '경기 성남시 수정구 판교역로 1'; m.address.officialAddress = m.address.roadAddress;
+  m.building.roadAddress = '경기도 성남시 수정구 판교역로 1';
+  assert.equal(addressGate('경기도 성남시 분당구 판교역로 1', m).status, 'NEEDS_HUMAN_CHOICE');
+  assert.equal(addressGate('경기도 성남시 수정구 판교역로 1', m).status, 'ADDRESS_RESOLVED');
+});
+await check('R2 zoning: an overlay in primaryUseZone never becomes A15 and stays a C10 risk row', () => {
+  const m = clone(fixtureRaw); m.landProfile.primaryUseZone = '대공방어협조구역(위탁고도:54-236m)';
+  const p = build(m);
+  assert.equal(cell(p, 'A15').value, '일반상업지역', 'falls back to 토지특성 prposArea1Nm');
+  assert.ok(cell(p, 'C10').value.some((l) => l.name === '대공방어협조구역(위탁고도:54-236m)'));
+  const n = clone(m); n.landProfile.raw.characteristic.prposArea1Nm = '';
+  assert.equal(cell(build(n), 'A15').value, null);
+  // tampered package: overlay written into A15 → independent check FAIL
+  failsWith((x) => { cell(x, 'A15').value = '대공방어협조구역(위탁고도:54-236m)'; cell(x, 'A15').display = cell(x, 'A15').value; }, /independent A15/);
+});
+await check('R3 A12: no price row → A12 blank (no calendar-year fallback); date is the price row date', () => {
+  const m = clone(fixtureRaw); m.landProfile.officialLandPricePerSqm = null; m.landProfile.estimatedOfficialLandValue = null; delete m.landProfile.raw.price;
+  const p = build(m);
+  assert.equal(cell(p, 'A10').value, null); assert.equal(cell(p, 'A12').value, null); assert.equal(m.landProfile.standardYear, '2026');
+  assert.match(cell(pkg0, 'A12').sourceDate, /갱신 2026-05-21/);
+  assert.match(cell(pkg0, 'A13').sourceDate, /2026년 기준, 갱신 2026-05-12/);
+});
+await check('R4 UNKNOWN_EMPTY trades: sheet prints no counts (후보 0건 / 같은 지번 0건) and B4 drops the 0건 < 5건 note', async () => {
+  const m = clone(fixtureRaw); m.market.commercial = []; m.market.land = []; m.market.summary = { totalCandidates: 0, comparableCount: 0, excluded: {}, exactLotCount: 0 };
+  m.priceEstimate.note = '비교거래 부족(0건 < 5건) — 추정하지 않음';
+  const r = await replayRun(m);
+  const md = readFileSync(path.join(r.dir, '입력표.md'), 'utf8');
+  assert.ok(!/후보 0건|같은 지번 0건|0건 < 5건|0행/.test(md), md.match(/후보 0건|같은 지번 0건|0건 < 5건|0행/)?.[0]);
+  assert.ok(cell(r.pkg, 'B4').notes.some((x) => /참고하지 않음/.test(x)));
+});
+await check('R5 independent check: registry A17 relabelled 공식 사실 / value not equal to raw → FAIL without the rebuild', () => {
+  const reg = clone(registry); reg.fields.find((d) => d.id === 'A17').defaultLabel = LABELS.fact;
+  const p = buildPackage({ ...pkgArgs(fixtureRaw), registry: reg });
+  assert.ok(checkPackage(p, rawS, reg).some((x) => /independent A17/.test(x)));
+  failsWith((x) => { cell(x, 'A6').value = '철골구조'; }, /independent A6: 값이 원본 필드와 다름/);
+  failsWith((x) => { cell(x, 'C10').value[0].name = '없는구역'; }, /independent C10/);
+  failsWith((x) => { cell(x, 'A1').evidence = [{ path: 'address.officialAddress', raw: rawS.address.officialAddress }]; }, /independent A1/);
+});
+await check('R6 recorded 표제부 values (건폐율·용적률·주차·승강기) become 공식 사실 instead of a silent blank', () => {
+  const m = clone(fixtureRaw);
+  m.building.buildingCoverageRate = 59.8; m.building.elevatorCount = 2;
+  m.building.unrecordedFields = m.building.unrecordedFields.filter((k) => !['buildingCoverageRate', 'elevatorCount'].includes(k));
+  const p = build(m);
+  assert.equal(cell(p, 'E2').label, LABELS.fact); assert.equal(cell(p, 'E2').value, 59.8);
+  assert.equal(cell(p, 'E6').label, LABELS.fact); assert.equal(cell(p, 'E6').value, 2);
+  assert.equal(cell(p, 'E3').value, null);
+  assert.ok(!cell(p, 'C10').value.find((l) => l.kind === 'register_unrecorded').text.includes('건폐율'));
+  assert.deepEqual(checkPackage(p, sanitizeRaw(m), registry, pkgArgs(m)), []);
+});
+await check('R7 land-use plan: ok but 0 rows → C10 UNKNOWN_EMPTY with a note (not a clean 공식 사실)', () => {
+  const m = clone(fixtureRaw); m.landProfile.raw.useRows = [];
+  const c10 = cell(build(m), 'C10');
+  assert.equal(c10.connection, 'UNKNOWN_EMPTY'); assert.ok(c10.notes.some((x) => /확인하지 못한/.test(x)));
+});
+const realisticUnconfigured = () => {
+  const u = clone(fixtureRaw);
+  Object.assign(u, { status: 'partial', publicDataConfigured: false, building: null, floors: [], market: { commercial: [], land: [] }, buildingCandidates: undefined,
+    usageEvidence: { state: 'not_configured', positiveMonths: 0, monthly: [] }, operatingBusinessEvidence: { state: 'not_configured', sameAddress: [], nearby: [] },
+    providerStatus: { vworldLandProfile: { ok: true }, nearestStation: { ok: true } } });
+  delete u.collectedAt; delete u.buildingCandidates; delete u.priceEstimate; delete u.landUseZones; delete u.propertyType;
+  return u;
+};
+await check('R8 realistic publicDataConfigured:false (building:null) → sheet with register check NOT_CONNECTED; realistic both-core failure → BLOCKED_CORE sheet', async () => {
+  const r = await replayRun(realisticUnconfigured());
+  assert.equal(r.state, 'SHEET_READY'); assert.equal(r.pkg.address.registerCheck, 'NOT_CONNECTED');
+  assert.match(readFileSync(path.join(r.dir, '입력표.md'), 'utf8'), /건축물대장 미연결/);
+  assert.equal(cell(r.pkg, 'A1').connection, 'NOT_CONNECTED'); assert.equal(cell(r.pkg, 'A4').value, 1423.7);
+  const b = clone(fixtureRaw);
+  Object.assign(b, { status: 'partial', building: null, buildingCandidates: [], floors: [], landProfile: null });
+  b.providerStatus.buildingTitle = { ok: false, error: 'HTTP 500' }; b.providerStatus.vworldLandProfile = { ok: false, error: 'timeout' };
+  const r2 = await replayRun(b);
+  assert.equal(r2.state, 'BLOCKED_CORE'); assert.equal(r2.verdict, 'BLOCKED'); assert.ok(existsSync(path.join(r2.dir, '입력표.md')));
+});
+await check('R9 live failure → ABORTED with state.json, run-log and BLOCKED tail line (stubbed fetch, no real request)', async () => {
+  const r = await runAgent({ query: QUERY, live: true, out: outDir(), commit: 'guard0000000', fetchImpl: async () => { throw new Error('ECONNRESET'); } });
+  assert.equal(r.state, 'ABORTED'); assert.equal(r.verdict, 'BLOCKED');
+  assert.equal(r.tailLine, 'REPORT-AGENT [다온] DAON mode=live verdict=BLOCKED code=guard00');
+  for (const f of ['state.json', 'run-log.json']) assert.ok(existsSync(path.join(r.dir, f)), f);
+  assert.equal(fetchCalls, 0);
+});
+await check('R10 one trade provider failed, the other has rows → PARTIAL, per-provider status, no counts printed', async () => {
+  const m = clone(fixtureRaw); m.providerStatus.commercialTrades = { ok: false, error: 'HTTP 500' }; m.market.commercial = [];
+  const r = await replayRun(m);
+  assert.equal(r.pkg.classification.connection, 'PARTIAL');
+  const md = readFileSync(path.join(r.dir, '입력표.md'), 'utf8');
+  assert.match(md, /상업업무용 NOT_CONNECTED · 토지 OK/); assert.ok(!/API 전체 요약/.test(md));
+});
+await check('R12–R14 A5 floor-sum note; A11 earliest 기준일; title-only land area without API land value → no false FAIL', () => {
+  assert.ok(cell(pkg0, 'A5').notes.includes('층별개요 14줄 합계 4,683.87㎡, 연면적과 차이 95.17㎡'));
+  assert.ok(cell(pkg0, 'A5').notes.includes('옥탑 줄 합계 95.17㎡(차이와 같음)'));
+  assert.match(cell(pkg0, 'A11').sourceDate, /^기준일 2026-04-30/);
+  const m = clone(fixtureRaw); m.building.landAreaSqm = 1423.7; m.building.unrecordedFields = m.building.unrecordedFields.filter((k) => k !== 'landAreaSqm');
+  m.landProfile.landAreaSqm = null; delete m.landProfile.estimatedOfficialLandValue;
+  const p = build(m);
+  assert.equal(cell(p, 'A11').value, 16372550000);
+  assert.deepEqual(checkPackage(p, sanitizeRaw(m), registry, pkgArgs(m)), []);
+});
+await check('R15 run dir through a symlink into the repo → refused', async () => {
+  const link = path.join(TMP, 'repo-link');
+  symlinkSync(REPO_ROOT, link);
+  await assert.rejects(runAgent({ query: QUERY, replay: FIXTURE, out: path.join(link, 'tmp-run-x') }), /저장소 안/);
+  assert.ok(!existsSync(path.join(REPO_ROOT, 'tmp-run-x')));
+});
+await check('R16 run-log itself is secret-scanned (env sentinel in the log → FAIL + QUARANTINE)', async () => {
+  const sentinel = 'SENTINELVALUE0123456789';
+  const r = await runAgent({ query: `${QUERY} ${sentinel}`, replay: FIXTURE, out: outDir(), commit: 'guard0000000', sentinels: [sentinel] });
+  assert.equal(r.log.secretScan.status, 'FAIL'); assert.equal(r.verdict, 'FAIL');
+  assert.ok(existsSync(path.join(r.dir, 'QUARANTINE')));
+  assert.ok(r.log.secretScan.hits.some((h) => h.startsWith('run-log.json')));
+});
+await check('R18 live package sheet says 운영 GET 1회, not 재생; R19 fixture holds no business/POI names', () => {
+  const p = build(fixtureRaw, { mode: 'live' });
+  const md = renderFillSheet(p, { registry, runInfo: { commit: 'x' } });
+  assert.match(md, /운영 GET 1회/); assert.ok(!/저장 응답 재생/.test(md)); assert.match(md, /LIVE_READ\/UNVERIFIED/);
+  const text = readFileSync(FIXTURE, 'utf8');
+  assert.ok(!/businessName|placeName/.test(text));
+  assert.equal(fixtureRaw.operatingBusinessEvidence.nearby.length, 0); assert.ok(fixtureRaw.operatingBusinessEvidence.nearbyCount > 0);
+});
+
+// ===== 12. static: no forbidden code paths in the agent =====
+await check('static: no DB/IndexedDB/verify/markReady/publish/model/Supabase paths; network only in live.mjs; import allowlist; no workflow runs the agent', () => {
   const dir = path.join(REPO_ROOT, 'scripts/lib/report-draft');
   const files = [...readdirSync(dir).map((f) => path.join(dir, f)), path.join(REPO_ROOT, 'scripts/report-draft-agent.mjs')];
-  const forbidden = /markReady|decideVerificationCandidate|createVerificationCandidate|persist\(|@supabase|supabase\.from|createClient\(|indexedDB|from ['"]idb['"]|localBackupService|publish\w*\(|anthropic|openai|api\.anthropic|workers\.ai|env\.AI|AI\.run|generativelanguage|ollama/i;
+  const forbidden = /markReady|decideVerificationCandidate|createVerificationCandidate|persist\(|@supabase|supabase\.from|createClient\(|indexedDB|from ['"]idb['"]|localBackupService|publish\w*\(|anthropic|openai|api\.anthropic|workers\.ai|env\.AI|AI\.run|generativelanguage|ollama|XMLHttpRequest|WebSocket/i;
+  const allowedImports = new Set(['node:crypto', 'node:fs', 'node:path', 'node:url', 'node:child_process', './core.mjs', './check.mjs', './sheet.mjs', './live.mjs', '../ts-module-loader.mjs', './lib/report-draft/run.mjs']);
   for (const file of files) {
     const text = readFileSync(file, 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
     const hit = text.match(forbidden); assert.ok(!hit, `${path.basename(file)}: ${hit?.[0]}`);
-    if (!file.endsWith('live.mjs')) assert.ok(!/\bfetch\s*\(|https?:\/\/(?!127\.0\.0\.1)/.test(text.replace(/fetchDiscoveryLive\(/g, '')), `${path.basename(file)}: network outside live.mjs`);
+    for (const m of text.matchAll(/(?:from\s+|import\s*\(\s*)['"]([^'"]+)['"]/g)) assert.ok(allowedImports.has(m[1]), `${path.basename(file)}: import ${m[1]} not allowed`);
+    if (!file.endsWith('live.mjs')) {
+      const scrubbed = text.replace(/fetchDiscoveryLive|fetchImpl/g, '');
+      assert.ok(!/\bfetch\b|https?:\/\//.test(scrubbed), `${path.basename(file)}: network outside live.mjs`);
+    }
   }
-  assert.ok(!existsSync(path.join(REPO_ROOT, '.github/workflows/report-draft-agent.yml')), 'no GitHub Actions for the agent');
+  const live = readFileSync(path.join(dir, 'live.mjs'), 'utf8');
+  assert.equal((live.match(/fetchImpl\(/g) || []).length, 1, 'one fetch call site');
+  assert.match(live, /method: 'GET'/);
+  const wf = path.join(REPO_ROOT, '.github/workflows');
+  if (existsSync(wf)) for (const f of readdirSync(wf)) assert.ok(!/report-draft-agent|validate-report-agent-p0/.test(readFileSync(path.join(wf, f), 'utf8')), `workflow ${f} runs the agent`);
   const cli = readFileSync(path.join(REPO_ROOT, 'scripts/report-draft-agent.mjs'), 'utf8');
   assert.match(cli, /live: argv\.includes\('--live'\)/, 'live mode only from the explicit --live flag');
 });
 
 rmSync(TMP, { recursive: true, force: true });
-const failed = results.filter((r) => !r.ok);
-console.log(`\nreport-draft agent P0 guard: ${results.length - failed.length}/${results.length} PASS${failed.length ? `, ${failed.length} FAIL` : ''}`);
+const failed = results.filter((r) => r.status === 'FAIL');
+const skipped = results.filter((r) => r.status === 'SKIP');
+const passed = results.filter((r) => r.status === 'PASS');
+console.log(`\nreport-draft agent P0 guard: ${passed.length}/${results.length} PASS${skipped.length ? `, ${skipped.length} SKIP` : ''}${failed.length ? `, ${failed.length} FAIL` : ''}`);
 if (failed.length) process.exit(1);

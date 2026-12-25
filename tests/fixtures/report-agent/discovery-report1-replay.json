@@ -5,9 +5,10 @@
     "source": "report1-byc-1224/discovery-20261224.json (운영 /api/property-discovery, 조회 2026-12-24 15:33 KST, BYC 숭인동 빌딩 서울 종로구 난계로 233)",
     "sourceSha256": "59dabaee3c0c3cbf67ac6468ff3ad983729808e496218e2f9fb99eb9354f2f4c",
     "sanitized": [
-      "kakaoPoiEvidence.nearby·sameAddress 항목 삭제(개수만 nearbyCount·sameAddressCount로 남김, 카카오 저장 감사 B1~B9)"
+      "kakaoPoiEvidence.nearby·sameAddress 항목 삭제(개수만 nearbyCount·sameAddressCount, 카카오 저장 감사 B1~B9)",
+      "operatingBusinessEvidence.nearby·sameAddress 항목 삭제(개수만, 에이전트는 상태·개수만 읽음)"
     ],
-    "sanitizedRawSha256": "a5897dafb1e9558803c389cf7924ef545eb9fedd7715109cf1a9a4cb09e9c2a3"
+    "sanitizedRawSha256": "68b2f20709f96c3d116d229ac4ec238322041bfd620bdce9c1c739a1bd8535d0"
   },
   "priceEstimate": {
     "method": "land_unit_price_iqr_v1",
@@ -1056,99 +1057,11 @@
   "operatingBusinessEvidence": {
     "state": "nearby_business_observed",
     "interpretation": "인근 영업 업소는 관측되지만 동일 주소 업소는 확인되지 않음",
+    "nearbyCount": 6,
+    "sameAddressCount": 0,
+    "nearby": [],
     "sameAddress": [],
-    "nearby": [
-      {
-        "businessId": "MA010120220803741184",
-        "businessName": "박오토바이",
-        "branchName": "",
-        "industryLarge": "수리·개인",
-        "industryMiddle": "모터사이클 수리",
-        "industrySmall": "모터사이클 수리업",
-        "lotAddress": "서울특별시 종로구 숭인동 1435",
-        "roadAddress": "서울특별시 종로구 난계로25길 5",
-        "buildingName": "삼일시민아파트",
-        "floor": "",
-        "unit": "",
-        "longitude": 127.022764306801,
-        "latitude": 37.5723560501701
-      },
-      {
-        "businessId": "MA010120220813500293",
-        "businessName": "대복천막",
-        "branchName": "",
-        "industryLarge": "소매",
-        "industryMiddle": "섬유·의복·신발 소매",
-        "industrySmall": "침구류/커튼 소매업",
-        "lotAddress": "서울특별시 종로구 숭인동 1435",
-        "roadAddress": "서울특별시 종로구 난계로25길 5",
-        "buildingName": "삼일시민아파트",
-        "floor": "",
-        "unit": "",
-        "longitude": 127.022764306801,
-        "latitude": 37.5723560501701
-      },
-      {
-        "businessId": "MA010120220800040267",
-        "businessName": "금성만물",
-        "branchName": "",
-        "industryLarge": "소매",
-        "industryMiddle": "장식품 소매",
-        "industrySmall": "예술품 소매업",
-        "lotAddress": "서울특별시 종로구 숭인동 1435",
-        "roadAddress": "서울특별시 종로구 난계로25길 5",
-        "buildingName": "삼일아파트",
-        "floor": "",
-        "unit": "",
-        "longitude": 127.022764306801,
-        "latitude": 37.5723560501701
-      },
-      {
-        "businessId": "MA010120220804488622",
-        "businessName": "한정씨앤지주",
-        "branchName": "",
-        "industryLarge": "시설관리·임대",
-        "industryMiddle": "청소·방제",
-        "industrySmall": "건축물 일반 청소업",
-        "lotAddress": "서울특별시 종로구 숭인동 1422",
-        "roadAddress": "서울특별시 종로구 난계로 237",
-        "buildingName": "경흥빌딩",
-        "floor": "",
-        "unit": "",
-        "longitude": 127.02304746517,
-        "latitude": 37.572878572329
-      },
-      {
-        "businessId": "MA010120220804896303",
-        "businessName": "창성상품",
-        "branchName": "",
-        "industryLarge": "소매",
-        "industryMiddle": "섬유·의복·신발 소매",
-        "industrySmall": "기타 의류 소매업",
-        "lotAddress": "서울특별시 종로구 숭인동 1422",
-        "roadAddress": "서울특별시 종로구 난계로 237",
-        "buildingName": "경흥빌딩",
-        "floor": "1",
-        "unit": "",
-        "longitude": 127.02304746517,
-        "latitude": 37.572878572329
-      },
-      {
-        "businessId": "MA010120220805286171",
-        "businessName": "한빛부동산중개사무소",
-        "branchName": "",
-        "industryLarge": "부동산",
-        "industryMiddle": "부동산 서비스",
-        "industrySmall": "부동산 중개/대리업",
-        "lotAddress": "서울특별시 종로구 숭인동 1422",
-        "roadAddress": "서울특별시 종로구 난계로 237",
-        "buildingName": "",
-        "floor": "",
-        "unit": "",
-        "longitude": 127.02304746517,
-        "latitude": 37.572878572329
-      }
-    ]
+    "sanitized": "business_items_removed"
   },
   "kakaoPoiEvidence": {
     "state": "nearby_poi_observed",

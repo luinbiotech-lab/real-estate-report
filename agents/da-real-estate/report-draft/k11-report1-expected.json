@@ -2,7 +2,7 @@
   "expectedId": "daon.report-draft.k11.report1",
   "version": "1.0.0",
   "source": "report1-fill-sheet-v0.3.md (2026-12-25) §2·§3 — 설계 v0.2 K11",
-  "rawSha256": "a5897dafb1e9558803c389cf7924ef545eb9fedd7715109cf1a9a4cb09e9c2a3",
+  "rawSha256": "68b2f20709f96c3d116d229ac4ec238322041bfd620bdce9c1c739a1bd8535d0",
   "rawNote": "tests/fixtures/report-agent/discovery-report1-replay.json 을 sanitizeRaw 한 canonical JSON의 sha256 (원본 discovery-20261224.json 재생도 같은 값)",
   "compare": [
     {
