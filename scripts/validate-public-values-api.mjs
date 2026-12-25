@@ -1,7 +1,7 @@
 // Guard for GET /api/public-values (api/public-values.mjs). Part of `npm run validate:discovery`.
 // Fails on any kakao / place_id / URL / secret-shaped key or value in the output, on keys outside the whitelist,
 // on a non-exact source, on unverified / estimated / sample values, on a wrong 만원 → 원 conversion, on an
-// unchecked reason code, on an empty 'OK' (NO_VERIFIED_VALUES), on a non-neutral 404, on auth checked before the rate limit, and if the endpoint does any work while its flag, shared secret or rate limit is missing.
+// unchecked reason code, on an empty 'OK' (NO_VERIFIED_VALUES), on a non-neutral 404, on auth answered before the rate limit, on an unauthenticated flood exhausting the authenticated bucket, and if the endpoint does any work while its flag, shared secret or rate limit is missing.
 // Inputs below are SAMPLE values built for this check (not provider responses). Live E2E: NOT_TESTED.
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -124,47 +124,74 @@ const SECRET = randomBytes(24).toString('hex'); // generated per run, never stor
 const run = async (opts, request) => { const r = res(); await api.createPublicValuesHandler(opts)(request, r); return { http: r.statusCode, headers: r.headers, ...JSON.parse(r.body) }; };
 
 for (const env of [{}, { PUBLIC_VALUES_API_ENABLED: '1' }, { PUBLIC_VALUES_API_ENABLED: 'TRUE' }, { PUBLIC_VALUES_API_ENABLED: 'false' }, { REPORT_API_PUBLIC_VALUES_KEY: SECRET }]) {
-  const b = await run({ env, resolve: spy, rateLimit: allow }, trap);
+  const b = await run({ env, resolve: spy, preAuthRateLimit: allow, authRateLimit: allow }, trap);
   check(b.http === 404 && b.status === 'NOT_CONNECTED' && b.message === '데이터 미연결' && b.reason === 'disabled', `flag off (${Object.keys(env).join(',') || 'empty'}) → 404 NOT_CONNECTED, request untouched`);
 }
 const guardCases = [
-  [{ PUBLIC_VALUES_API_ENABLED: 'true' }, allow],
-  [{ PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: 'short' }, allow],
-  [{ PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: SECRET }, undefined],
-  [{ PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: SECRET }, 'yes'],
+  [{ PUBLIC_VALUES_API_ENABLED: 'true' }, allow, allow],
+  [{ PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: 'short' }, allow, allow],
+  [{ PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: SECRET }, undefined, undefined],
+  [{ PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: SECRET }, allow, undefined],
+  [{ PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: SECRET }, undefined, allow],
+  [{ PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: SECRET }, 'yes', allow],
+  [{ PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: SECRET }, allow, 'yes'],
 ];
-for (const [env, rateLimit] of guardCases) {
-  const b = await run({ env, resolve: spy, rateLimit }, trap);
-  check(b.http === 503 && b.reason === 'guard_missing', 'flag on without shared secret (≥32) or rate limiter → 503 guard_missing, request untouched');
+for (const [env, preAuthRateLimit, authRateLimit] of guardCases) {
+  const b = await run({ env, resolve: spy, preAuthRateLimit, authRateLimit }, trap);
+  check(b.http === 503 && b.reason === 'guard_missing', 'flag on without shared secret (≥32) or without BOTH rate limiters → 503 guard_missing, request untouched');
 }
 check(resolveCalls === 0 && limitCalls === 0 && netCalls === 0, 'disabled / guard missing → resolver, limiter and network never called');
 const defaultHandler = res(); await api.default(trap, defaultHandler);
 check(defaultHandler.statusCode === 404 || defaultHandler.statusCode === 503, 'default export has no rate limiter and stays closed');
+const defaultOn = res(); await api.createPublicValuesHandler({ env: { PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: SECRET }, resolve: spy })(trap, defaultOn);
+check(defaultOn.statusCode === 503 && JSON.parse(defaultOn.body).reason === 'guard_missing' && resolveCalls === 0, 'flag + key set but limiters absent (default options) → 503 guard_missing');
+const legacyOnly = res(); await api.createPublicValuesHandler({ env: { PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: SECRET }, resolve: spy, rateLimit: allow })(trap, legacyOnly);
+check(legacyOnly.statusCode === 503 && JSON.parse(legacyOnly.body).reason === 'guard_missing' && limitCalls === 0, 'old single rateLimit option alone does not enable the endpoint (guard_missing)');
 
 const on = { PUBLIC_VALUES_API_ENABLED: 'true', REPORT_API_PUBLIC_VALUES_KEY: SECRET };
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const req = (q = `?ref=${ID}`, { method = 'GET', key = SECRET, ip = '203.0.113.9' } = {}) => ({ method, url: `/api/public-values${q}`, headers: { ...(key === null ? {} : { 'x-public-values-key': key }), ...(ip ? { 'x-forwarded-for': ip } : {}) } });
-const H = (extraOpts = {}) => ({ env: on, resolve: spy, rateLimit: allow, ...extraOpts });
+const H = (extraOpts = {}) => ({ env: on, resolve: spy, preAuthRateLimit: allow, authRateLimit: allow, ...extraOpts });
 
 const post = await run(H(), req(undefined, { method: 'POST' }));
 const authKeys = [null, '', 'wrong', SECRET.slice(0, -1), `${SECRET}x`, SECRET.toUpperCase()];
 const auth = await Promise.all(authKeys.map((key) => run(H(), req(undefined, { key }))));
 check(post.http === 405 && auth.every((b) => b.http === 401 && b.reason === 'unauthorized') && resolveCalls === 0 && limitCalls === 1 + authKeys.length, 'non-GET 405; missing / wrong shared key → 401, resolver not called; each of these requests was counted by the limiter');
-// Limiter runs BEFORE the key check: unauthenticated guessing is limited, and an over-limit client never reaches 401.
+// Pre-auth limiter answers BEFORE 401 / 405: unauthenticated guessing is limited, and an over-limit guesser never reaches 401.
 const order = [];
-const ordered = (verdict) => async () => { order.push('limit'); return verdict; };
-const guessBlocked = await Promise.all([null, 'wrong', SECRET].map((key) => run(H({ rateLimit: ordered(false) }), req(undefined, { key }))));
-const guessAllowed = await run(H({ rateLimit: ordered(true) }), req(undefined, { key: 'wrong' }));
-const postBlocked = await run(H({ rateLimit: ordered(false) }), req(undefined, { method: 'POST', key: null }));
-check(guessBlocked.every((b) => b.http === 429 && b.reason === 'rate_limited') && guessAllowed.http === 401 && postBlocked.http === 429 && order.length === 5 && resolveCalls === 0, 'limiter runs before method / key check: over-limit no-key, wrong-key, right-key and POST → 429; under limit wrong key → 401');
+const ordered = (verdict, tag) => async (id) => { order.push([tag, id]); return verdict; };
+const guessBlocked = await Promise.all([null, 'wrong', SECRET.slice(0, -1)].map((key) => run(H({ preAuthRateLimit: ordered(false, 'pre'), authRateLimit: ordered(true, 'auth') }), req(undefined, { key }))));
+const guessAllowed = await run(H({ preAuthRateLimit: ordered(true, 'pre'), authRateLimit: ordered(true, 'auth') }), req(undefined, { key: 'wrong' }));
+const postBlocked = await run(H({ preAuthRateLimit: ordered(false, 'pre'), authRateLimit: ordered(true, 'auth') }), req(undefined, { method: 'POST', key: null }));
+check(guessBlocked.every((b) => b.http === 429 && b.reason === 'rate_limited') && guessAllowed.http === 401 && postBlocked.http === 429 && order.length === 5 && order.every(([t]) => t === 'pre') && resolveCalls === 0, 'key guessing still limited: over pre-auth limit no-key / wrong-key / near-miss key and keyless POST → 429; under limit wrong key → 401; only the pre-auth limiter ran');
+// Unauthenticated flood from the SAME shared egress IP (Cloudflare Worker) exhausts the pre-auth bucket, not the authenticated one.
+const buckets = new Map();
+const bucketLimiter = (max, tag) => async (id) => { const k = `${tag}:${id}`; const n = (buckets.get(k) ?? 0) + 1; buckets.set(k, n); return n <= max; };
+const shared = { preAuthRateLimit: bucketLimiter(5, 'pre'), authRateLimit: bucketLimiter(1000, 'auth'), resolve: async () => SAMPLE };
+const CF_IP = '104.28.0.1';
+const flood = [];
+for (let i = 0; i < 50; i += 1) flood.push(await run(H(shared), req(undefined, { key: i % 2 ? null : `guess-${i}`, ip: CF_IP })));
+const authedAfterFlood = await run(H(shared), req(undefined, { ip: CF_IP }));
+const preIds = [...buckets.keys()].filter((k) => k.startsWith('pre:')), authIds = [...buckets.keys()].filter((k) => k.startsWith('auth:'));
+check(flood.slice(0, 5).every((b) => b.http === 401) && flood.slice(5).every((b) => b.http === 429) && authedAfterFlood.http === 200 && authedAfterFlood.status === 'OK',
+  'unauthenticated flood from the shared CF egress IP → its own 429s, then an authenticated call from that same IP → 200 (not 429)');
+check(preIds.length === 1 && authIds.length === 1 && !authIds[0].includes(SECRET) && !preIds[0].includes(CF_IP) && authIds[0] !== preIds[0].replace('pre:', 'auth:') && buckets.get(authIds[0]) === 1,
+  'authenticated bucket is keyed on the caller (hashed, not the raw key, not the IP); flood never touched it');
+const authLimited = await run(H({ preAuthRateLimit: ordered(true, 'pre'), authRateLimit: async () => false }), req());
+const authLimitedPost = await run(H({ preAuthRateLimit: ordered(true, 'pre'), authRateLimit: async () => false }), req(undefined, { method: 'POST' }));
+check(authLimited.http === 429 && authLimitedPost.http === 429 && resolveCalls === 0, 'authenticated caller over its own limit → 429 (also before the method check), resolver not called');
 const handlerSrc = source.slice(source.indexOf('export function createPublicValuesHandler'));
-const iLimit = handlerSrc.indexOf('await rateLimit(client)'), iKey = handlerSrc.indexOf('keyMatches(request, secret)'), iMethod = handlerSrc.indexOf("request.method !== 'GET'");
-check(iLimit > 0 && iKey > iLimit && iMethod > iLimit, 'static: in the handler, rateLimit(client) comes before keyMatches() and the method check');
-const limited = await run(H({ rateLimit: async () => false }), req());
-const limitThrows = await run(H({ rateLimit: async () => { throw new Error('x'); } }), req());
-const noIp = await run(H(), req(undefined, { ip: '' }));
-const truthy = await run(H({ rateLimit: async () => 1 }), req());
-check([limited, limitThrows, noIp, truthy].every((b) => b.http === 429 && b.reason === 'rate_limited') && resolveCalls === 0, 'limiter false / error / non-true / no client IP → 429, resolver not called');
+const iLimit = handlerSrc.indexOf('underLimit(preAuthRateLimit'), iAuthLimit = handlerSrc.indexOf('underLimit(authRateLimit'), i429 = handlerSrc.indexOf("notConnected('rate_limited')"), i401 = handlerSrc.indexOf("notConnected('unauthorized')"), iMethod = handlerSrc.indexOf("request.method !== 'GET'"), iResolve = handlerSrc.indexOf('await resolve(');
+check(iLimit > 0 && iAuthLimit > 0 && i429 > iLimit && i429 > iAuthLimit && i401 > i429 && iMethod > i429 && iResolve > i401, 'static: in the handler, both limiters → 429 come before the method check, 401 and the resolver');
+const limited = await run(H({ authRateLimit: async () => false }), req());
+const limitThrows = await run(H({ authRateLimit: async () => { throw new Error('x'); } }), req());
+const preThrows = await run(H({ preAuthRateLimit: async () => { throw new Error('x'); } }), req(undefined, { key: 'wrong' }));
+const noIpUnauth = await run(H(), req(undefined, { ip: '', key: 'wrong' }));
+const truthy = await run(H({ authRateLimit: async () => 1 }), req());
+const truthyPre = await run(H({ preAuthRateLimit: async () => 1 }), req(undefined, { key: null }));
+check([limited, limitThrows, preThrows, noIpUnauth, truthy, truthyPre].every((b) => b.http === 429 && b.reason === 'rate_limited') && resolveCalls === 0, 'limiter false / error / non-true, or unauthenticated with no client IP → 429, resolver not called');
+const noIpAuth = await run(H({ resolve: async () => SAMPLE }), req(undefined, { ip: '' }));
+check(noIpAuth.http === 200, 'authenticated call without a client IP header is not blocked by the per-IP limiter');
 const bads = await Promise.all(['', '?ref=', '?ref=abc', '?ref=../x', `?ref=${ID}x`, '?query=서울 서초구 방배동 815-11', '?ref=PROPERTY-0001'].map((q) => run(H(), req(q))));
 check(bads.every((b) => b.http === 404 && b.reason === 'not_found') && resolveCalls === 0, 'missing / non-UUID ref or an address query → 404 not_found, resolver not called');
 const bodyOf = ({ http, headers, ...b }) => JSON.stringify(b);
@@ -181,7 +208,7 @@ const notFoundCases = [unknown, sample, ...bads,
   await run(H({ resolve: async () => ({ ...SAMPLE, recordClass: 'qa_fixture' }) }), req())];
 const NF = JSON.stringify({ status: 'NOT_CONNECTED', message: '공개 값 없음', reason: 'not_found' });
 check(api.NOT_FOUND_MESSAGE === '공개 값 없음' && notFoundCases.every((b) => b.http === 404 && bodyOf(b) === NF) && notFoundCases.every((b) => !b.message.includes('미연결')), `not_found → one neutral body '공개 값 없음' (not '데이터 미연결') for ${notFoundCases.length} cases`);
-const disabledBody = await run({ env: {}, resolve: spy, rateLimit: allow }, trap);
+const disabledBody = await run({ env: {}, resolve: spy, preAuthRateLimit: allow, authRateLimit: allow }, trap);
 check(disabledBody.message === '데이터 미연결' && disabledBody.reason === 'disabled', "flag off still says '데이터 미연결' (only not_found is neutral)");
 const odd = ['https://evil.example/kakao', 'secret-token-xyz', 'guard_missing', 'disabled', 42, undefined];
 const oddOut = await Promise.all(odd.map((reason) => run(H({ resolve: async () => ({ status: 'NOT_CONNECTED', reason }) }), req())));

@@ -8,9 +8,16 @@
  *      404 + NOT_CONNECTED("데이터 미연결")만 돌려준다.
  *   ② env REPORT_API_PUBLIC_VALUES_KEY(32자 이상) 설정 + 요청 헤더 x-public-values-key 일치(상수 시간 비교).
  *      이름은 소비자(daon-platform worker/reportPublic.ts)의 env.REPORT_API_PUBLIC_VALUES_KEY·헤더와 같다.
- *   ③ 요청 제한(rateLimit) 구현이 주입되어 있어야 한다. 이 저장소에는 아직 서버리스용 공유 요청 제한이 없으므로 기본값은 없음
+ *   ③ 요청 제한 두 개가 주입되어 있어야 한다. 이 저장소에는 아직 서버리스용 공유 요청 제한이 없으므로 기본값은 없음
  *      → ①을 켜도 ②·③이 없으면 503 guard_missing으로 거부한다(인증·제한 없이 켜지지 않음).
- *   순서: 요청 제한을 키 검사(401)보다 먼저 건다 → 키 없이 추측하는 요청도 제한된다.
+ *      - preAuthRateLimit(clientId): 키가 맞지 않는 요청용, 느슨한 IP별 제한(키 추측·비인증 폭주 차단).
+ *      - authRateLimit(callerId): 키가 맞는 요청용, 인증된 호출자 기준 제한(callerId = 'auth:' + 비밀값 해시 앞 16자).
+ *      유일한 소비자는 Cloudflare Worker라 그 사용자 전부가 CF 송신 IP를 나눠 쓴다. 비인증 폭주가 같은 IP 버킷을 채워도
+ *      인증된 호출은 별도 버킷이라 429가 나지 않는다.
+ *   순서: 키 일치 여부는 상수 시간으로 먼저 계산만 하고, 어떤 응답(401·405·이후 단계)보다 먼저 해당 제한을 건다
+ *      → 키 없이·틀린 키로 추측하는 요청은 401·405 전에 IP별 제한에 걸린다.
+ *   ACCEPTED: 맞는 키는 IP별 제한을 거치지 않으므로, 제한에 걸린 IP에서도 맞는 키는 통과한다(429와 200의 차이).
+ *      비밀값이 32자 이상 무작위라 추측은 현실적으로 불가능하다는 전제다. 짧거나 사람이 고른 값을 쓰면 이 전제가 깨진다.
  *   비밀값은 코드·vercel.json에 없다. 헤더 이름만 코드에 있다.
  *
  * 입력 선택: ref = 공개 게시된 매물의 public_id(UUID, public_listings.public_id).
@@ -252,25 +259,32 @@ const clientId = (request) => {
   const ip = String(h['x-real-ip'] ?? String(h['x-forwarded-for'] ?? '').split(',')[0] ?? '').trim();
   return ip ? createHash('sha256').update(ip).digest('hex').slice(0, 16) : '';
 };
+/** 인증된 호출자 버킷 id. 비밀값 자체가 아니라 해시 앞 16자(키를 바꾸면 버킷도 바뀜). */
+const callerId = (secret) => `auth:${createHash('sha256').update(`public-values-caller:${secret}`).digest('hex').slice(0, 16)}`;
 
 /**
  * NOT_CONNECTED는 항상 2xx가 아닌 상태로 보낸다(daon-platform 클라이언트는 2xx이면 본문을 정리하고, 본문 status가 'OK'가 아니면 NOT_CONNECTED).
  * NO_VERIFIED_VALUES는 200으로 보낸다(정상 결과: 게시됐지만 검증 값 없음). 값 묶음은 싣지 않는다.
- * rateLimit(clientId) → true(허용) | false(초과). 주입되지 않으면 켜지지 않는다. 메서드·키 검사보다 먼저 돈다.
+ * preAuthRateLimit(clientId)·authRateLimit(callerId) → true(허용) | false(초과). 둘 다 주입되지 않으면 켜지지 않는다.
+ * 키가 틀리면 preAuthRateLimit만, 맞으면 authRateLimit만 돈다. 둘 다 메서드 검사·401보다 먼저 돈다.
  * build는 시험용 주입점이다(기본값 buildPublicValues). 출력 가드 assertPublicValuesClean은 주입할 수 없다(항상 적용).
  */
-export function createPublicValuesHandler({ env = process.env, resolve = resolvePublishedPublicValues, rateLimit, build = buildPublicValues } = {}) {
+async function underLimit(limit, id) {
+  try { return id !== '' && (await limit(id)) === true; } catch { return false; }
+}
+
+export function createPublicValuesHandler({ env = process.env, resolve = resolvePublishedPublicValues, preAuthRateLimit, authRateLimit, build = buildPublicValues } = {}) {
   return async function handler(request, response) {
     if (!publicValuesEnabled(env)) return send(response, 404, notConnected('disabled'));
     const secret = configuredSecret(env);
-    if (!secret || typeof rateLimit !== 'function') return send(response, 503, notConnected('guard_missing'));
-    // 요청 제한이 먼저: 키 없이·틀린 키로 추측하는 요청도 제한 횟수에 들어간다.
-    const client = clientId(request);
-    let allowed = false;
-    try { allowed = client !== '' && (await rateLimit(client)) === true; } catch { allowed = false; }
+    if (!secret || typeof preAuthRateLimit !== 'function' || typeof authRateLimit !== 'function') return send(response, 503, notConnected('guard_missing'));
+    // 키 일치는 계산만 하고(상수 시간), 응답은 해당 요청 제한 뒤에 낸다.
+    const authenticated = keyMatches(request, secret);
+    // 비인증(키 없음·틀림): IP별 제한이 401·405보다 먼저. 인증: 호출자 버킷(비인증 폭주와 분리).
+    const allowed = authenticated ? await underLimit(authRateLimit, callerId(secret)) : await underLimit(preAuthRateLimit, clientId(request));
     if (!allowed) return send(response, 429, notConnected('rate_limited'));
     if (request.method !== 'GET') { response.setHeader('allow', 'GET'); return send(response, 405, notConnected('method_not_allowed')); }
-    if (!keyMatches(request, secret)) return send(response, 401, notConnected('unauthorized'));
+    if (!authenticated) return send(response, 401, notConnected('unauthorized'));
     let ref = '';
     try { ref = new URL(request.url || '/', 'https://vercel.invalid').searchParams.get('ref')?.trim() ?? ''; } catch { ref = ''; }
     if (!UUID.test(ref)) return send(response, 404, notFound());
