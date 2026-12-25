@@ -147,3 +147,21 @@ export function scenarioEvidence(title: string, facts: ScenarioFacts): string[] 
   }
   return lines.slice(0, 3);
 }
+
+/*
+ * 3. Page 4 comparables wording (rehearsal 2026-12-24 item 9, PROPOSAL awaiting 루치오's approval): the footer says
+ *    "확인된" and the card says "입지 프리미엄" only when the comparables shown are verified or confirmed under the existing
+ *    comparable verification model (source verificationStatus). Candidates only (or none) → candidate wording.
+ */
+const VERIFIED_COMPARABLE_STATUSES = new Set(['verified', 'confirmed']);
+export function comparablesVerified(rows: Array<{ verificationStatus?: string | null }> | null | undefined): boolean {
+  return (rows ?? []).length > 0 && (rows ?? []).every((row) => VERIFIED_COMPARABLE_STATUSES.has(String(row?.verificationStatus ?? '')));
+}
+
+export function comparableSourceLine(verified: boolean): string {
+  return verified ? '비교거래: 확인된 공개 실거래 기준' : '비교거래: 공개 실거래 후보 기준';
+}
+
+export function locationReasonTitle(verified: boolean): string {
+  return verified ? '입지 프리미엄의 근거' : '입지·도로 조건';
+}

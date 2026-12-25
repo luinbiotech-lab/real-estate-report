@@ -230,6 +230,47 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   console.log('PASS 1P hero: field photo > VWorld aerial > none, Property-scoped');
 }
 
+// Rehearsal 2026-12-24 item 5 (PROPOSAL): '전속매각 / EXCLUSIVE SALE' only when the purpose is set to exclusive_sale.
+{
+  const { reportWording, reportPurposeOf } = await importTs('src/domain/professionalReport/reportPurpose.ts');
+  eq(reportPurposeOf(undefined), 'unset', 'empty purpose → unset (not exclusive)');
+  eq(reportPurposeOf(''), 'unset', 'blank purpose → unset');
+  eq(reportPurposeOf('exclusive_sale'), 'exclusive_sale', 'explicit exclusive_sale kept');
+  const ex = reportWording('exclusive_sale');
+  eq(`${ex.titlePrefix}|${ex.pageTag}|${ex.contactCta}|${ex.reportTitle}`, '전속매각|EXCLUSIVE SALE REPORT|전속매각 문의|부동산 전속매각 보고서', 'exclusive → original MASTER wording');
+  for (const value of [undefined, null, '', 'unknown']) {
+    const w = reportWording(value);
+    for (const text of Object.values(w)) if (/전속|EXCLUSIVE/.test(text)) fail(`unset purpose must not print exclusive wording: ${text}`);
+    if (/매물 정보가 아닙니다/.test(w.footerNote)) fail('unset purpose must not claim "not a listing" either');
+  }
+  const opening = readFileSync('src/components/professionalReport/DaonReportOpeningPage.tsx', 'utf8');
+  if (opening.includes("'부동산 전속매각 보고서'")) fail('opening title must come from reportWording().reportTitle');
+  if (!opening.includes('reportWording(model.identity.reportPurpose?.value).reportTitle')) fail('opening title must use reportWording().reportTitle');
+  const form = readFileSync('src/pages/PropertyForm.tsx', 'utf8');
+  if (form.includes("property.reportPurpose || 'exclusive_sale'")) fail('form must not show 전속매각 selected when the purpose is empty');
+  console.log('PASS report purpose: 전속매각 only when chosen, neutral wording when empty');
+}
+
+// Rehearsal 2026-12-24 item 9 (PROPOSAL): page 4 says '확인된' / '입지 프리미엄' only with verified/confirmed comparables.
+{
+  const { comparablesVerified, comparableSourceLine, locationReasonTitle } = rules;
+  eq(comparablesVerified([]), false, 'no comparables → not verified');
+  eq(comparablesVerified(undefined), false, 'missing comparables → not verified');
+  eq(comparablesVerified([{ verificationStatus: 'confirmed' }, { verificationStatus: 'verified' }]), true, 'confirmed + verified rows count');
+  eq(comparablesVerified([{ verificationStatus: 'confirmed' }, { verificationStatus: 'imported' }]), false, 'one candidate row → not verified');
+  for (const status of ['imported', 'unverified', 'estimated', 'calculated', 'ai_analysis', 'missing']) eq(comparablesVerified([{ verificationStatus: status }]), false, `${status} is a candidate`);
+  eq(comparableSourceLine(true), '비교거래: 확인된 공개 실거래 기준', 'verified → original footer');
+  eq(comparableSourceLine(false).includes('확인된'), false, 'candidates → footer must not say 확인된');
+  eq(locationReasonTitle(true), '입지 프리미엄의 근거', 'verified → original card title');
+  eq(locationReasonTitle(false).includes('프리미엄'), false, 'candidates → card title must not claim a premium');
+  for (const text of [comparableSourceLine(false), locationReasonTitle(false)]) if (/확인 필요/.test(text)) fail(`fallback must not use 확인 필요: ${text}`);
+  const src = readFileSync('src/components/professionalReport/DaonDetail7PageMaster.tsx', 'utf8');
+  if (src.includes('source="비교거래: 확인된 공개 실거래 기준"')) fail('7P page 4 footer must not print a fixed 확인된');
+  if (src.includes('title="입지 프리미엄의 근거"')) fail('7P page 4 card title must not print a fixed 입지 프리미엄');
+  if (!src.includes('source={comparableSourceLine(comparablesVerified(comparables))}') || !src.includes('title={locationReasonTitle(comparablesVerified(comparables))}')) fail('7P page 4 must use comparablesVerified(comparables)');
+  console.log('PASS 7P page 4: 확인된 / 입지 프리미엄 only with verified or confirmed comparables');
+}
+
 // 루치오 2026-11-27 (WhicNagi): '계산불가'·'계산 불가' 같은 부정어 금지, 시도하지 않은 값은 '미입력'. src·api 어디에도 남기지 않는다.
 {
   const { readdirSync, statSync } = await import('node:fs');
