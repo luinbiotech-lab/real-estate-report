@@ -142,7 +142,7 @@ export interface ProfessionalReportViewModel {
     managerName: ReportValue<string>; managerPhone: ReportValue<string>; managerEmail: ReportValue<string>; companyName: ReportValue<string>;
     /** Optional broker-checked hero line (owner decision 2026-11-05). */
     shortHeadline?: ReportValue<string>;
-    /** 'exclusive_sale' (default) or 'analysis' — report wording only (owner decision 2026-11-05). */
+    /** 'exclusive_sale', 'analysis', or empty → neutral wording (proposal 2026-12-25; was default exclusive_sale, owner decision 2026-11-05). Report wording only. */
     reportPurpose?: ReportValue<string>;
   };
   pricing: {
