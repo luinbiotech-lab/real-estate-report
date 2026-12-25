@@ -5,6 +5,9 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { handleLoginStatus } from './loginStatus.ts';
 
+const LOGIN_STATUS_PER_PAGE = 200;
+const LOGIN_STATUS_MAX_PAGES = 5;
+
 type Json = Record<string, unknown>;
 type AccessRole = 'owner' | 'admin' | 'editor' | 'viewer';
 
@@ -316,7 +319,13 @@ async function loginStatus(req: Request, origin: string | null) {
         auth: { persistSession: false, autoRefreshToken: false },
       });
       const { data, error } = await userClient.auth.getUser();
-      return error || !data.user ? null : { id: data.user.id };
+      if (error) {
+        // Invalid/expired/missing token → 401. Auth outage (network, 5xx) → throw → 503.
+        const status = typeof (error as { status?: unknown }).status === 'number' ? (error as { status: number }).status : 0;
+        if (status >= 400 && status < 500) return null;
+        throw new Error('auth_unavailable');
+      }
+      return data.user ? { id: data.user.id } : null;
     },
     profileFor: async (userId) => {
       const { data, error } = await admin.from('profiles').select('user_id,role,is_active,office_id').eq('user_id', userId).maybeSingle();
@@ -329,9 +338,19 @@ async function loginStatus(req: Request, origin: string | null) {
       return data?.is_platform === true;
     },
     listAuthUsers: async () => {
-      const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
-      if (error || !data) throw new Error('auth_users_unavailable');
-      return data.users;
+      const users: Array<Record<string, unknown>> = [];
+      for (let page = 1; page <= LOGIN_STATUS_MAX_PAGES; page += 1) {
+        const { data, error } = await admin.auth.admin.listUsers({ page, perPage: LOGIN_STATUS_PER_PAGE });
+        if (error || !data) throw new Error('auth_users_unavailable');
+        users.push(...data.users);
+        if (data.users.length < LOGIN_STATUS_PER_PAGE) return { users, truncated: false };
+      }
+      return { users, truncated: true };
+    },
+    listScopeProfiles: async (officeId) => {
+      const { data, error } = await admin.from('profiles').select('user_id,role,office_id').or(`office_id.eq.${officeId},role.eq.owner`);
+      if (error || !data) throw new Error('profile_list_failed');
+      return data;
     },
   });
   return json(result.body, result.status, origin);

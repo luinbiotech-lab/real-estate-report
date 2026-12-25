@@ -11,6 +11,7 @@ export type LoginStatusProfile = {
 };
 
 export type LoginStatusAuthUser = {
+  id?: string;
   email?: string | null;
   invited_at?: string | null;
   confirmed_at?: string | null;
@@ -34,8 +35,10 @@ export type LoginStatusDeps = {
   profileFor: (userId: string) => Promise<LoginStatusProfile | null>;
   /** True only when the office is the platform (LUIN 운영) office. Throws on lookup failure. */
   isPlatformOffice: (officeId: string) => Promise<boolean>;
-  /** Auth users (service role, server side). Throws on failure. */
-  listAuthUsers: () => Promise<LoginStatusAuthUser[]>;
+  /** Auth users (service role, server side), paged up to a cap. Throws on failure. */
+  listAuthUsers: () => Promise<{ users: LoginStatusAuthUser[]; truncated: boolean }>;
+  /** Profiles in scope: caller's office members plus every office's owner. Throws on failure. */
+  listScopeProfiles: (officeId: string) => Promise<Array<{ user_id: string; role: string; office_id: string | null }>>;
   now?: () => number;
 };
 
@@ -74,7 +77,7 @@ function rateLimited(userId: string, now: number) {
 export function resetLoginStatusRateLimit() { recentCalls.clear(); }
 
 export async function handleLoginStatus(deps: LoginStatusDeps): Promise<LoginStatusResult> {
-  // Flag off: behave as if the action does not exist. Nothing is looked up.
+  // Flag off: 404 before any lookup (the action is visible as "off", which reveals nothing beyond the public code).
   if (deps.flag !== '1') return { status: 404, body: { error: 'not_found' } };
   try {
     const user = await deps.authenticate();
@@ -87,10 +90,16 @@ export async function handleLoginStatus(deps: LoginStatusDeps): Promise<LoginSta
     }
     if ((await deps.isPlatformOffice(profile.office_id)) !== true) return { status: 403, body: { error: 'platform_owner_required' } };
 
-    const users = await deps.listAuthUsers();
-    if (!Array.isArray(users)) throw new Error('auth_users_unavailable');
-    const rows: LoginStatusRow[] = users
-      .filter((row) => row && iso(row.invited_at))
+    const listed = await deps.listAuthUsers();
+    if (!listed || !Array.isArray(listed.users)) throw new Error('auth_users_unavailable');
+    const scope = await deps.listScopeProfiles(profile.office_id);
+    if (!Array.isArray(scope)) throw new Error('profiles_unavailable');
+    // Platform office members, plus the owner of each other office (e.g. the pilot broker). Other offices' staff are not shown.
+    const allowed = new Set(scope
+      .filter((row) => row && typeof row.user_id === 'string' && (row.office_id === profile.office_id || row.role === 'owner'))
+      .map((row) => row.user_id));
+    const invited = listed.users.filter((row) => row && typeof row.id === 'string' && allowed.has(row.id) && iso(row.invited_at));
+    const rows: LoginStatusRow[] = invited
       .map((row) => ({
         emailMasked: maskEmail(row.email),
         lastSignInAt: iso(row.last_sign_in_at),
@@ -99,7 +108,7 @@ export async function handleLoginStatus(deps: LoginStatusDeps): Promise<LoginSta
       }))
       .sort((a, b) => String(b.invitedAt).localeCompare(String(a.invitedAt)))
       .slice(0, LOGIN_STATUS_MAX_ROWS);
-    return { status: 200, body: { users: rows } };
+    return { status: 200, body: { users: rows, truncated: listed.truncated === true || invited.length > LOGIN_STATUS_MAX_ROWS } };
   } catch {
     // Fail closed: no detail, no partial data, nothing logged (errors could carry request context).
     return { status: 503, body: { error: 'login_status_unavailable' } };

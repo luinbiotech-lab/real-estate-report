@@ -343,13 +343,14 @@ export class SupabaseRemoteAuthGateway implements RemoteAuthGateway {
     await this.adminAction({ action: 'create_office', officeName: officeName.trim(), email: email.trim().toLowerCase(), displayName: displayName?.trim() ?? '' });
   }
 
-  async loginStatus(): Promise<InvitedLoginStatus[]> {
+  async loginStatus(): Promise<{ users: InvitedLoginStatus[]; truncated: boolean }> {
     const payload = jsonObject(await this.adminAction({ action: 'login_status' }));
     const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
-    return Array.isArray(payload.users) ? payload.users.map((row) => {
+    const users = Array.isArray(payload.users) ? payload.users.map((row) => {
       const item = jsonObject(row);
       return { emailMasked: text(item.emailMasked) ?? '***', lastSignInAt: text(item.lastSignInAt), invitedAt: text(item.invitedAt), confirmedAt: text(item.confirmedAt) };
     }) : [];
+    return { users, truncated: payload.truncated === true };
   }
 
   async updateRole(userId: string, roleValue: AccessRole): Promise<void> {

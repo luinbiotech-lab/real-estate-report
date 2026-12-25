@@ -80,6 +80,7 @@ export default function AccessManagementPage() {
 
   const signInRemote = async () => {
     setError(''); setNotice(''); setRemoteBusy(true);
+    setLoginRows(null); setLoginNote(''); setLoginTruncated(false);
     try {
       const session = await remoteAuthGateway.signIn(remoteEmail, remotePassword);
       setRemoteSession(session);
@@ -100,6 +101,7 @@ export default function AccessManagementPage() {
       setRemoteSession(null);
       setRemoteProfiles([]);
       setOwnerBootstrapKey('');
+      setLoginRows(null); setLoginNote(''); setLoginTruncated(false);
       setNotice('REMOTE AUTH 세션을 종료했습니다.');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'REMOTE AUTH 로그아웃에 실패했습니다.');
@@ -157,14 +159,16 @@ export default function AccessManagementPage() {
   // 2026-12-25 읽기 전용: 초대한 계정이 로그인했는지(이메일은 가림). 서버 플래그가 꺼져 있으면 404 → 안내만.
   const [loginRows, setLoginRows] = useState<InvitedLoginStatus[] | null>(null);
   const [loginNote, setLoginNote] = useState('');
+  const [loginTruncated, setLoginTruncated] = useState(false);
   const checkInvitedLogins = async () => {
     if (remoteSession?.role !== 'owner') return;
     setRemoteBusy(true); setLoginNote('');
     try {
-      setLoginRows(await remoteAuthGateway.loginStatus());
+      const result = await remoteAuthGateway.loginStatus();
+      setLoginRows(result.users); setLoginTruncated(result.truncated);
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : '';
-      setLoginRows(null);
+      setLoginRows(null); setLoginTruncated(false);
       setLoginNote(/\(404\)/.test(message) ? '로그인 확인 기능이 꺼져 있습니다(서버 설정 필요).'
         : /\(403\)/.test(message) ? '운영 사무소 관리자만 볼 수 있습니다.'
           : /\(429\)/.test(message) ? '잠시 뒤 다시 눌러 주세요.'
@@ -315,8 +319,9 @@ export default function AccessManagementPage() {
           {loginNote && <small style={{ color: '#b54708' }}>{loginNote}</small>}
         </div>
         {loginRows && (loginRows.length ? loginRows.map((row, index) => <div key={`${row.emailMasked}-${index}`} style={{ fontSize: 12, color: '#344054' }}>
-          {row.emailMasked} · {row.lastSignInAt ? `마지막 로그인 ${new Date(row.lastSignInAt).toLocaleString('ko-KR')}` : '아직 로그인 안 함'}{row.invitedAt ? ` · 초대 ${new Date(row.invitedAt).toLocaleDateString('ko-KR')}` : ''}
+          {row.emailMasked} · {row.lastSignInAt ? `초대 링크 열람 또는 로그인 ${new Date(row.lastSignInAt).toLocaleString('ko-KR')}` : '아직 링크 열람·로그인 없음'}{row.invitedAt ? ` · 초대 ${new Date(row.invitedAt).toLocaleDateString('ko-KR')}` : ''}
         </div>) : <small style={{ color: '#7b8794' }}>초대한 계정이 없습니다.</small>)}
+        {loginRows && loginTruncated && <small style={{ display: 'block', color: '#b54708' }}>계정이 많아 일부만 보입니다. 전체는 Supabase 대시보드에서 확인해 주세요.</small>}
       </details>
       <div style={{ display: 'grid', gap: 8 }}>
         {remoteProfiles.map((profile) => <div key={profile.userId} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 8, alignItems: 'center', border: '1px solid #e7ebf0', borderRadius: 10, padding: 10 }}>
