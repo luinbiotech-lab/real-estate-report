@@ -2,7 +2,7 @@ import { detailPagePlan, equalColumns, type DetailPageId } from '../../domain/pr
 import { askingPosition, estimateScopeLabel, formatEok, officialMultipleLine, priceLayerCells, PRICE_ESTIMATE_METHOD_NOTE } from '../../domain/professionalReport/priceLayerView';
 import type { ReactNode } from 'react';
 import { DaonLogoImage } from '../brand/DaonLogoImage';
-import { buildingAgeDisplay, comparableUnitDisplay, coverageDisplay, floorAreaRatioDisplay, koreaDateLabel, scenarioEvidence, shortOrFirstLine } from '../../domain/professionalReport/reportDisplayRules';
+import { acquisitionFallbackCopy, buildingAgeDisplay, comparableSourceLine, comparablesVerified, comparableUnitDisplay, coverageDisplay, floorAreaRatioDisplay, koreaDateLabel, locationReasonTitle, priceBasisCopy, scenarioEvidence, shortOrFirstLine } from '../../domain/professionalReport/reportDisplayRules';
 import { reportWording } from '../../domain/professionalReport/reportPurpose';
 import { formatManwon } from '../../domain/lease/leaseRoll';
 import type { ReportSnapshot } from '../../domain/propertyDataRoom/types';
@@ -159,6 +159,8 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
   const scenarioFacts = { floors: model.building.floors.map((row) => ({ floor: row.floor, name: row.name, areaSqm: row.areaSqm })), totalFloorAreaSqm: model.building.totalFloorAreaSqm.value, zoning: display(model.land.zoning), road: display(model.land.roadCondition), occupancy: display(model.pricing.occupancyStatus) };
   const risks = splitLines(model.risks.risks, 6);
   const comparables = model.investment.comparables ?? [];
+  // Rehearsal 2026-12-24 item 9 (PROPOSAL): '확인된' comparables wording only when every comparable is 'verified'.
+  const comparablesChecked = comparablesVerified(comparables);
   // Titles never infer a corner from free text (Luin review on PR #46, 2026-11-04): neutral titles until a verified
   // structured road state exists. The stored road text itself is still printed as written.
   const heroStatement = shortOrFirstLine(model.identity.shortHeadline?.value, points[0], '입지와 활용가치를 함께 검토하는 자산');
@@ -311,14 +313,14 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
       <Insight compact icon="bulb" title="입지는 “유동인구 숫자”보다 어떤 매수자가 이 공간을 필요로 하는지를 보여줘야 합니다." copy={display(model.location.locationAnalysis)} field="입지분석" />
     </Page>}
 
-    {shows(4) && <Page page={4} number={pageNumber(4)} eyebrow="MARKET POSITION" title="주변 시세 및 비교거래 사례" en="MARKET POSITION & PRICE RATIONALE" source="비교거래: 확인된 공개 실거래 기준" subtitle="실거래 사례 속에서 본건의 토지 평당을 읽는 방법" snapshot={snapshot} model={model}>
+    {shows(4) && <Page page={4} number={pageNumber(4)} eyebrow="MARKET POSITION" title="주변 시세 및 비교거래 사례" en="MARKET POSITION & PRICE RATIONALE" source={comparableSourceLine(comparablesChecked)} subtitle="실거래 사례 속에서 본건의 토지 평당을 읽는 방법" snapshot={snapshot} model={model}>
       {priceCells.length > 1 ? <>
         <SectionBar right="PRICE LAYERS">가격 4단계</SectionBar>
         <div className="dd-price-layers" data-testid="dd-price-layers" style={{ gridTemplateColumns: equalColumns(priceCells.length) }}>{priceCells.map((cell) => <div key={cell.key} data-price-layer={cell.key} data-price-unit={cell.unit} data-long={cell.value.length > 13 ? 'true' : undefined}><small>{cell.label}</small><strong>{cell.value}</strong><span>{cell.sub}</span><em>{cell.badge}</em></div>)}</div>
         {(askingLine || multipleLine || brokerRationale) && <p className="dd-price-layers-note" data-report-field={brokerRationale ? '거래가능가격 확정 근거' : undefined}>{joinPresent(' ', askingLine, multipleLine, brokerRationale && `중개사 확정 근거: ${brokerRationale}`)}</p>}
       </> : <>
         <SectionBar>가격 포지션</SectionBar>
-        <div className="dd-price-position"><div><small>본건 토지 평당</small><strong>{display(model.pricing.landUnitPrice)}</strong></div><div><b>가격을 설득하는 핵심은 “평균보다 싸다”가 아닙니다.</b><p>도로조건, 명도·실사용 가능성, 기존 건물의 활용성과 같은 개별 조건을 확인된 비교사례와 함께 설명합니다.</p></div></div>
+        <div className="dd-price-position"><div><small>본건 토지 평당</small><strong>{display(model.pricing.landUnitPrice)}</strong></div><div><b>가격을 설득하는 핵심은 “평균보다 싸다”가 아닙니다.</b><p>{priceBasisCopy(comparablesChecked)}</p></div></div>
       </>}
       {comparables.length === 0 && estimateDeals.length > 0 && <>
         <SectionBar right="공개 실거래 후보 · 감정평가 아님">추정에 쓴 비교거래</SectionBar>
@@ -339,7 +341,7 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
       {/* 2026-12-04 (루인 review of af6630f): with photos, 7 comparable rows + footnotes left too little height and the
           3rd card's text was cut. Page 4 is the price page; its three reasons are always text cards now (the layout
           루치오 approved on 12/2 for this page). Photos stay on pages 1·2·3·5·6. */}
-      <div className="dd-reason-three" style={{ gridTemplateColumns: equalColumns(p4ReasonCount) }}><GoldCard index={1} icon="chart" title="총액과 규모의 균형" copy={display(model.land.landAreaPyeong) ? `${display(model.land.landAreaPyeong)} 토지와 기존 건물을 함께 확보하는 구조를 검토합니다.` : '토지와 기존 건물을 함께 확보하는 구조를 검토합니다.'} /><GoldCard index={2} icon="pin" title="입지 프리미엄의 근거" copy={display(model.land.roadCondition)} field="도로조건" /><GoldCard index={3} icon="search" title="리스크의 투명성" copy={risks[0] || '공적자료·현장·권리관계를 확인해 가격 리스크를 투명하게 제시합니다.'} field="리스크" /></div>
+      <div className="dd-reason-three" style={{ gridTemplateColumns: equalColumns(p4ReasonCount) }}><GoldCard index={1} icon="chart" title="총액과 규모의 균형" copy={display(model.land.landAreaPyeong) ? `${display(model.land.landAreaPyeong)} 토지와 기존 건물을 함께 확보하는 구조를 검토합니다.` : '토지와 기존 건물을 함께 확보하는 구조를 검토합니다.'} /><GoldCard index={2} icon="pin" title={locationReasonTitle(comparablesChecked)} copy={display(model.land.roadCondition)} field="도로조건" /><GoldCard index={3} icon="search" title="리스크의 투명성" copy={risks[0] || '공적자료·현장·권리관계를 확인해 가격 리스크를 투명하게 제시합니다.'} field="리스크" /></div>
     </Page>}
 
     {shows(5) && <Page page={5} number={pageNumber(5)} eyebrow="VALUE CREATION SCENARIOS" title="가치 확장 시나리오" en="VALUE CREATION SCENARIOS" source="활용 제안은 인허가·구조·소방·주차 등 별도 검토가 필요합니다" subtitle="매입 후 바로 실행할 수 있는 세 가지 방향" snapshot={snapshot} model={model}>
@@ -369,7 +371,7 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
       <div className="dd-dd-grid"><GoldCard icon="pin" title="토지이용" meta="자료: 토지이용계획 · 계약 전 확인원 재발급" copy={joinPresent(' · ', display(model.land.zoning), display(model.land.roadCondition))} field="도로조건" /><GoldCard icon="building" title="건축물대장" meta="자료: 일반건축물대장 · 위반건축물 여부 확인" copy={joinPresent(' · ', display(model.building.totalFloorAreaSqm) && `연면적 ${display(model.building.totalFloorAreaSqm)}`, display(model.building.buildingAreaPyeong) && `건축면적 ${display(model.building.buildingAreaPyeong)}`, parkingOfficial && `공부상 주차 ${parkingOfficial}`)} /><GoldCard icon="document" title="권리·규제 확인" meta="계약 전 확인: 등기사항전부증명서 · 토지거래허가" copy={risks[0] || '등기·권리관계는 최신 등기사항전부증명서로 재확인합니다.'} wide={!has(occupancyParking)} field="리스크" />{has(occupancyParking) && <GoldCard icon="people" title="명도·현장 주차" meta="현장 확인: 명도 범위 계약서 특약 · 주차 실측" copy={occupancyParking} />}</div>
       <SectionBar>매수자 체크리스트</SectionBar>
       <ol className="dd-checklist"><li>최신 토지·건물 등기사항전부증명서 재발급</li><li>토지거래허가구역 적용 여부 및 매수인 요건 확인</li><li>대지 경계·접도 폭·현황도로·건축선 확인</li><li>주차·일조·높이·피난·내진 등 신축/대수선 사전검토</li><li>누수·균열·설비·전기용량·배수 등 현장실사</li><li>잔금일 기준 명도 및 인도 범위 계약서 명문화</li></ol>
-      <div className="dd-acquisition with-icon"><span className="dd-icon-badge large solid"><Icon name="edit" /></span><div><b>ACQUISITION CASE</b><p data-report-field="종합의견">{display(model.investment.overallOpinion, '확인된 토지·건물·입지·명도·권리 정보를 종합해 매입 판단 근거를 확정합니다.')}</p></div></div>
+      <div className="dd-acquisition with-icon"><span className="dd-icon-badge large solid"><Icon name="edit" /></span><div><b>ACQUISITION CASE</b><p data-report-field="종합의견">{display(model.investment.overallOpinion, acquisitionFallbackCopy(comparablesChecked))}</p></div></div>
       <div className="dd-contact-band"><div className="dd-contact-brand dd-contact-brand-image"><DaonLogoImage className="dd-contact-logo-img" /></div><div><b>{display(model.identity.managerName) || display(model.identity.companyName, 'DA:ON ASSET')}</b><p>{joinPresent('   ', `M ${display(model.identity.managerPhone) || OFFICE_PHONE}`, `E ${display(model.identity.managerEmail) || OFFICE_EMAIL}`)}</p></div><div className="dd-contact-cta"><b>{reportWording(model.identity.reportPurpose?.value).contactCta}</b><p>{display(model.identity.companyName, 'DA:ON ASSET')}</p></div></div>
     </Page>
   </div>;

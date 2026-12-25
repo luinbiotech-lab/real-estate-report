@@ -206,7 +206,9 @@ if (/'코너 입지'/.test(onePageSource)) fail('1P 도로 칩은 원문 또는 
 // Report purpose (owner decision 2026-11-05): analysis reports never print the exclusive-sale wording.
 const purpose = await importTs('src/domain/professionalReport/reportPurpose.ts');
 if (purpose.reportWording('analysis').titlePrefix.includes('전속') || purpose.reportWording('analysis').pageTag.includes('EXCLUSIVE')) fail('분석 보고서에 전속매각 문구가 남아 있습니다.');
-if (purpose.reportWording(undefined).titlePrefix !== '전속매각') fail('보고서 종류 기본값은 전속매각이어야 합니다.');
+// PROPOSAL (rehearsal 2026-12-24 item 5): an empty purpose is 'unset' → neutral wording; '전속매각' only when chosen.
+if (purpose.reportWording('exclusive_sale').titlePrefix !== '전속매각') fail('전속매각을 고르면 원래 전속매각 문구가 나와야 합니다.');
+for (const empty of [undefined, null, '']) { const w = purpose.reportWording(empty); if (Object.values(w).some((v) => /전속|EXCLUSIVE/.test(v))) fail('보고서 종류가 비어 있으면 전속매각 문구가 나오면 안 됩니다.'); }
 for (const file of ['src/components/professionalReport/DaonOnePageMaster.tsx', 'src/components/professionalReport/DaonDetail7PageMaster.tsx', 'src/components/professionalReport/DaonReportOpeningPage.tsx']) {
   const code = readFileSync(file, 'utf8');
   if (/>\s*전속매각|EXCLUSIVE SALE|전속매각 문의/.test(code.replace(/\/\*[\s\S]*?\*\//g, ''))) fail(`${file}: 전속매각 문구는 reportWording으로만 출력해야 합니다.`);
