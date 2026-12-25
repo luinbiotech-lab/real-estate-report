@@ -166,3 +166,19 @@ Before REMOTE AUTH is marked READY, verify against the dedicated backend:
 10. inactive profile cannot pass application access checks
 11. anon user cannot read `profiles`
 12. browser bundle contains no `service_role` or bootstrap secret
+
+## `login_status` — has an invited user logged in? (read-only, default OFF, 2026-12-25)
+
+Lets the platform-office OWNER (LUIN 운영) check whether invited users — e.g. the pilot broker — have signed in, without the Supabase Management token.
+
+- Default OFF: answers `404 not_found` unless this function's environment has `ADMIN_LOGIN_STATUS_ENABLED=1` (exact string `1`).
+- Caller JWT is verified server-side with Supabase Auth `getUser()`; missing/invalid → `401`.
+- Only an active `owner` profile in the `is_platform` office passes; anyone else (including other offices' owners) → `403`.
+- Per-caller limit 6 calls/minute (best-effort, per isolate) → `429`.
+- Response: `{ users: [{ emailMasked, lastSignInAt, invitedAt, confirmedAt }] }` for users with `invited_at` only (max 50). E-mail is masked (`k***@gmail.com`); no ids, tokens, phone or metadata.
+- Any lookup error → `503 login_status_unavailable`, no partial data, nothing logged.
+- Uses the service role this function already has. No Vercel endpoint and no new secret.
+- Note: Supabase records `last_sign_in_at` when the invite link itself is opened, so a non-null value means "opened the invite link or signed in", not necessarily a password login.
+
+Turn on (owner): Supabase Dashboard → Edge Functions → Secrets → add `ADMIN_LOGIN_STATUS_ENABLED` = `1`, then deploy this function from the reviewed branch (`supabase functions deploy remote-auth-admin`, JWT verification ON). Turn off: delete the secret (or set `0`).
+Guard: `node scripts/validate-admin-login-status.mjs`.

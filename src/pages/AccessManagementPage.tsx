@@ -10,7 +10,7 @@ import {
   type AccessProfile,
   type AccessRole,
 } from '../services/accessControlService';
-import { AUTH_PROVIDER_SUMMARIES, remoteAuthGateway, type AuthSession } from '../services/authProviderService';
+import { AUTH_PROVIDER_SUMMARIES, remoteAuthGateway, type AuthSession, type InvitedLoginStatus } from '../services/authProviderService';
 import { ownerChangeBlockReason } from '../domain/propertyDetail/ownerSafety';
 import type { RemoteAuthProfile } from '../services/supabaseRemoteAuthGateway';
 
@@ -154,6 +154,26 @@ export default function AccessManagementPage() {
     }
   };
 
+  // 2026-12-25 읽기 전용: 초대한 계정이 로그인했는지(이메일은 가림). 서버 플래그가 꺼져 있으면 404 → 안내만.
+  const [loginRows, setLoginRows] = useState<InvitedLoginStatus[] | null>(null);
+  const [loginNote, setLoginNote] = useState('');
+  const checkInvitedLogins = async () => {
+    if (remoteSession?.role !== 'owner') return;
+    setRemoteBusy(true); setLoginNote('');
+    try {
+      setLoginRows(await remoteAuthGateway.loginStatus());
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : '';
+      setLoginRows(null);
+      setLoginNote(/\(404\)/.test(message) ? '로그인 확인 기능이 꺼져 있습니다(서버 설정 필요).'
+        : /\(403\)/.test(message) ? '운영 사무소 관리자만 볼 수 있습니다.'
+          : /\(429\)/.test(message) ? '잠시 뒤 다시 눌러 주세요.'
+            : '로그인 여부를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+    } finally {
+      setRemoteBusy(false);
+    }
+  };
+
   const inviteRemoteUser = async () => {
     if (remoteSession?.role !== 'owner' || !remoteInviteEmail) return;
     setRemoteBusy(true); setError(''); setNotice('');
@@ -287,6 +307,16 @@ export default function AccessManagementPage() {
           <TextField size="small" label="대표 이름(선택)" value={officeOwnerName} onChange={(event) => setOfficeOwnerName(event.target.value)} />
           <Button variant="outlined" disabled={remoteBusy || !officeName.trim() || !officeEmail} onClick={() => void createRemoteOffice()}>사무소 만들고 초대</Button>
         </div>
+      </details>
+      <details data-testid="invited-login-status" style={{ marginBottom: 12, border: '1px dashed #c9d3df', borderRadius: 10, padding: '8px 10px' }}>
+        <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>초대한 계정 로그인 확인 (운영자 전용·읽기 전용)</summary>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '6px 0' }}>
+          <Button size="small" variant="outlined" disabled={remoteBusy} onClick={() => void checkInvitedLogins()}>로그인 여부 확인</Button>
+          {loginNote && <small style={{ color: '#b54708' }}>{loginNote}</small>}
+        </div>
+        {loginRows && (loginRows.length ? loginRows.map((row, index) => <div key={`${row.emailMasked}-${index}`} style={{ fontSize: 12, color: '#344054' }}>
+          {row.emailMasked} · {row.lastSignInAt ? `마지막 로그인 ${new Date(row.lastSignInAt).toLocaleString('ko-KR')}` : '아직 로그인 안 함'}{row.invitedAt ? ` · 초대 ${new Date(row.invitedAt).toLocaleDateString('ko-KR')}` : ''}
+        </div>) : <small style={{ color: '#7b8794' }}>초대한 계정이 없습니다.</small>)}
       </details>
       <div style={{ display: 'grid', gap: 8 }}>
         {remoteProfiles.map((profile) => <div key={profile.userId} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 8, alignItems: 'center', border: '1px solid #e7ebf0', borderRadius: 10, padding: 10 }}>

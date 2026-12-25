@@ -166,6 +166,9 @@ jobs:
       - name: Validate remote auth administration boundary
         run: node scripts/validate-remote-auth-admin.mjs
 
+      - name: Validate invited-user login status check (default off)
+        run: node scripts/validate-admin-login-status.mjs
+
       - name: Validate property data persistence and RLS boundary
         run: node scripts/validate-property-data-rls.mjs
 

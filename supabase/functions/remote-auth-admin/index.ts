@@ -3,6 +3,7 @@
 // Never deploy this function to GPS Tracker or Sports AI projects.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { handleLoginStatus } from './loginStatus.ts';
 
 type Json = Record<string, unknown>;
 type AccessRole = 'owner' | 'admin' | 'editor' | 'viewer';
@@ -302,6 +303,40 @@ async function listProfiles(req: Request, origin: string | null) {
   return json({ profiles: data ?? [] }, 200, origin);
 }
 
+// 2026-12-25 read-only login check for invited users (pilot broker). Default OFF (404) unless
+// ADMIN_LOGIN_STATUS_ENABLED === '1'. Platform-office OWNER only; masked e-mail + timestamps only. See loginStatus.ts.
+async function loginStatus(req: Request, origin: string | null) {
+  const result = await handleLoginStatus({
+    flag: Deno.env.get('ADMIN_LOGIN_STATUS_ENABLED'),
+    authenticate: async () => {
+      const authorization = req.headers.get('authorization') ?? '';
+      if (!authorization.toLowerCase().startsWith('bearer ')) return null;
+      const userClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        global: { headers: { Authorization: authorization } },
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data, error } = await userClient.auth.getUser();
+      return error || !data.user ? null : { id: data.user.id };
+    },
+    profileFor: async (userId) => {
+      const { data, error } = await admin.from('profiles').select('user_id,role,is_active,office_id').eq('user_id', userId).maybeSingle();
+      if (error) throw new Error('profile_lookup_failed');
+      return data ?? null;
+    },
+    isPlatformOffice: async (officeId) => {
+      const { data, error } = await admin.from('offices').select('is_platform').eq('id', officeId).maybeSingle();
+      if (error) throw new Error('office_lookup_failed');
+      return data?.is_platform === true;
+    },
+    listAuthUsers: async () => {
+      const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
+      if (error || !data) throw new Error('auth_users_unavailable');
+      return data.users;
+    },
+  });
+  return json(result.body, result.status, origin);
+}
+
 Deno.serve(async (req) => {
   let origin: string | null = null;
   try {
@@ -316,6 +351,7 @@ Deno.serve(async (req) => {
       case 'set_active': return await setActive(body, req, origin);
       case 'list_profiles': return await listProfiles(req, origin);
       case 'create_office': return await createOffice(body, req, origin);
+      case 'login_status': return await loginStatus(req, origin);
       default: return json({ error: 'unsupported_action' }, 400, origin);
     }
   } catch (reason) {

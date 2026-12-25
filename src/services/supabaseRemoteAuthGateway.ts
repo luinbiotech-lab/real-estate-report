@@ -1,5 +1,5 @@
 import type { AccessRole } from './accessControlService';
-import type { AuthSession, RemoteAuthGateway } from './authProviderService';
+import type { AuthSession, InvitedLoginStatus, RemoteAuthGateway } from './authProviderService';
 import { requireBrowserSafeSupabaseKey } from './supabaseBrowserCredential';
 import {
   browserSupportsPasskey,
@@ -341,6 +341,15 @@ export class SupabaseRemoteAuthGateway implements RemoteAuthGateway {
 
   async createOffice(officeName: string, email: string, displayName?: string): Promise<void> {
     await this.adminAction({ action: 'create_office', officeName: officeName.trim(), email: email.trim().toLowerCase(), displayName: displayName?.trim() ?? '' });
+  }
+
+  async loginStatus(): Promise<InvitedLoginStatus[]> {
+    const payload = jsonObject(await this.adminAction({ action: 'login_status' }));
+    const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
+    return Array.isArray(payload.users) ? payload.users.map((row) => {
+      const item = jsonObject(row);
+      return { emailMasked: text(item.emailMasked) ?? '***', lastSignInAt: text(item.lastSignInAt), invitedAt: text(item.invitedAt), confirmedAt: text(item.confirmedAt) };
+    }) : [];
   }
 
   async updateRole(userId: string, roleValue: AccessRole): Promise<void> {
