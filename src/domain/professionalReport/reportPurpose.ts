@@ -64,12 +64,12 @@ const PURCHASE_COPY: ReportFrameCopy = {
 
 const NEUTRAL_COPY: ReportFrameCopy = {
   coverNotice: '본 보고서는 수신인의 검토를 위해 작성되었으며, 작성자의 동의 없이 복제·배포할 수 없습니다.',
-  p1Subtitle: '검토 관점에서 보는 핵심 제안',
+  p1Subtitle: '자산 관점에서 보는 핵심 제안',
   p1PointsBar: '핵심 검토 포인트',
-  p1InsightTitle: '검토의 핵심은 “건물” 하나가 아니라 선택지입니다.',
+  p1InsightTitle: '자산의 핵심은 “건물” 하나가 아니라 선택지입니다.',
   p3Subtitle: '입지와 생활권 수요를 자산 가치로 연결하는 방법',
-  p4ReasonsBar: '가격을 판단 논리로 바꾸는 세 가지 포인트',
-  p5Subtitle: '현 상태에서 검토할 수 있는 세 가지 방향',
+  p4ReasonsBar: '가격 판단의 근거가 되는 세 가지 포인트',
+  p5Subtitle: '활용 측면에서 검토할 수 있는 세 가지 방향',
   p6DecisionBar: '건물 활용 의사결정 포인트',
   p7Subtitle: '권리·공적자료·인허가 체크와 검토 결론',
   // 'unset' gets a neutral English label, not the analysis type's own label (same rule as reportWording).

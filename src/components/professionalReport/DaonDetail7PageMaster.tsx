@@ -301,7 +301,7 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
       </>}
       {hasPhotos && !showLease && <SectionBar>공간에서 보이는 가능성</SectionBar>}
       {hasPhotos && !showLease && <div className={`dd-photo-three${model.building.floors.length ? '' : ' tall'}`}><ImageSlot src={imageAt(0)} caption="인접 주거환경" /><ImageSlot src={imageAt(1)} caption="생활권·주변 상권" /><ImageSlot src={imageAt(2)} caption="주변 상업·업무 환경" /></div>}
-      <Insight compact icon="building" title="현재 활용을 존중하면서 다음 용도를 설계할 수 있습니다." copy={display(model.investment.recommendedUse, '활용 방향은 용도지역별 허용 용도와 인허가·현장검토 후 확정합니다.')} field="추천용도" />
+      <Insight compact icon="building" title="현재 활용을 존중하면서 다음 용도를 설계할 수 있습니다." copy={display(model.investment.recommendedUse, '활용 방향은 용도지역별 허용 용도 확인과 인허가·현장검토 후 확정합니다.')} field="추천용도" />
     </Page>
 
     {shows(3) && <Page page={3} number={pageNumber(3)} eyebrow="LOCATION LEVERAGE" title="입지 분석" en="LOCATION LEVERAGE" source="입지표현: 공개 지도·현장 확인 기준" subtitle={frame.p3Subtitle} snapshot={snapshot} model={model}>

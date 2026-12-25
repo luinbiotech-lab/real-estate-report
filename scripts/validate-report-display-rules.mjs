@@ -311,7 +311,7 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   eq(reportFrameCopy(undefined).p7CaseLabel, 'REVIEW CASE', 'unset → neutral REVIEW CASE (not the analysis type label)');
   // Masters: no fixed purchase wording left in printed code; every slot is read from reportFrameCopy.
   const strip = (code) => code.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-  for (const file of ['src/components/professionalReport/DaonDetail7PageMaster.tsx', 'src/components/professionalReport/DaonOnePageMaster.tsx', 'src/components/professionalReport/DaonReportOpeningPage.tsx', 'src/components/professionalReport/DaonReportClosingPage.tsx']) {
+  for (const file of ['src/components/professionalReport/DaonDetail7PageMaster.tsx', 'src/components/professionalReport/DaonOnePageMaster.tsx', 'src/components/professionalReport/DaonReportOpeningPage.tsx', 'src/components/professionalReport/DaonReportClosingPage.tsx', 'src/domain/professionalReport/reportDisplayRules.ts']) {
     if (PURCHASE.test(strip(readFileSync(file, 'utf8')))) fail(`${file}: '매입'/'ACQUISITION' must come from reportFrameCopy (exclusive_sale only)`);
   }
   const d7 = readFileSync('src/components/professionalReport/DaonDetail7PageMaster.tsx', 'utf8');
@@ -320,7 +320,7 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   if (!readFileSync('src/components/professionalReport/DaonReportOpeningPage.tsx', 'utf8').includes('{reportFrameCopy(model.identity.reportPurpose?.value).coverNotice}')) fail('cover notice must come from reportFrameCopy');
   // Rehearsal v04 item 4: with 추천용도(C6) empty, page 2 must not list uses the data does not support (e.g. '주거' on a commercial lot).
   if (d7.includes("'사옥, 주거, 업무, 복합공간 등")) fail('7P page 2 default use line must not list fixed uses (주거 …) when 추천용도 is empty');
-  if (!d7.includes("display(model.investment.recommendedUse, '활용 방향은 용도지역별 허용 용도와 인허가·현장검토 후 확정합니다.')")) fail('7P page 2 default use line must be the neutral line');
+  if (!d7.includes("display(model.investment.recommendedUse, '활용 방향은 용도지역별 허용 용도 확인과 인허가·현장검토 후 확정합니다.')")) fail('7P page 2 default use line must be the neutral line');
   console.log('PASS 7P/cover: 매입·ACQUISITION copy only for exclusive_sale (analysis/empty → neutral); page 2 default lists no uses');
 }
 
