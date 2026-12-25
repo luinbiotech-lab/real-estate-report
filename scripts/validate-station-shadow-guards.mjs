@@ -1,0 +1,294 @@
+// 역 거리 shadow guards (카카오 대체 설계 v0.4 §2·§3·§6, station-dataset-review.md 권장안 A, 2026-12-25).
+// Code-only: no dataset download, no network, no DB. Fixtures under tests/fixtures/station are SAMPLE (fake names/coords).
+//  1. Flags default off (server env STATION_SHADOW_ENABLED, client STATION_SHADOW_ENABLED, shadow store).
+//  2. No STATION_DATASET_PATH → NOT_CONNECTED "데이터 미연결"; flag off → no file read.
+//  3. File loader: CSV/XLSX, required columns, WGS84 bounds check (rows outside dropped and counted), CRS-suspect file refused.
+//  4. Haversine nearest-N with name, line, metres, source, 기준연도.
+//  5. Path ②: origin coordinates only from an allowed public source; VWorld / commercial / unknown / missing → reason code,
+//     no file read, no value; the shadow store refuses distances derived from forbidden providers.
+//  6. No commercial map API reference and no network in the new code; no write outside the shadow store; contextFor,
+//     snapshot freshness and markReady unchanged.
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
+import XLSX from 'xlsx';
+import { importTs } from './lib/ts-module-loader.mjs';
+
+let passed = 0;
+const check = async (label, fn) => { await fn(); passed += 1; console.log(`PASS ${label}`); };
+const read = (path) => readFileSync(path, 'utf8');
+const codeOnly = (path) => path.endsWith('.ts')
+  ? ts.transpileModule(read(path), { compilerOptions: { removeComments: true, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText
+  : read(path).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/ \/\/ .*$/gm, '');
+const walk = (dir) => readdirSync(dir).flatMap((name) => { const path = join(dir, name); return statSync(path).isDirectory() ? walk(path) : /\.(ts|tsx|mjs|js)$/.test(name) ? [path] : []; });
+const FIX = 'tests/fixtures/station';
+const SERVER = 'api/_lib/stationDataset.mjs';
+const CLIENT = 'src/domain/addressResolutionShadow/stationShadow.ts';
+const COMMERCIAL = /kakao|daum\b|naver|google|\btmap/i; // map/geocoding providers that are not the public station file
+
+// No network at all while these checks run.
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input) => { throw new Error(`역 거리 검사 중 네트워크 요청: ${String(input)}`); };
+
+const station = await import(`../${SERVER}`);
+const shadowStore = await importTs('src/domain/addressResolutionShadow/shadowStore.ts');
+const stationShadow = await importTs(CLIENT);
+
+const ORIGIN = Object.freeze({ latitude: 35.0, longitude: 128.0, provider: 'juso-coordinate' });
+const ON = (path = `${FIX}/sample-stations.csv`) => ({ STATION_SHADOW_ENABLED: '1', STATION_DATASET_PATH: path });
+const spyFs = () => {
+  const reads = [];
+  return { reads, readFileImpl: async (path) => { reads.push(path); return readFileSync(path); }, statImpl: async (path) => { reads.push(`stat:${path}`); return statSync(path); } };
+};
+const resolve = async (env, origin = ORIGIN, n = 3) => {
+  station.clearStationDatasetCache();
+  const fs = spyFs();
+  const result = await station.resolveNearestStations({ origin, n, env, ...fs, now: () => '2026-12-25T00:00:00Z' });
+  return { result, reads: fs.reads };
+};
+
+// ---------------------------------------------------------------- 1. flags
+await check('플래그 기본 꺼짐: 서버 env·클라이언트 상수·shadow 저장소', () => {
+  assert.equal(station.stationShadowEnabled({}), false);
+  assert.equal(station.stationShadowEnabled({ STATION_SHADOW_ENABLED: 'true' }), false, '정확히 "1"만 켬');
+  assert.equal(station.stationShadowEnabled({ STATION_SHADOW_ENABLED: '1' }), true);
+  assert.equal(stationShadow.STATION_SHADOW_ENABLED, false, '클라이언트 플래그가 기본 켜짐');
+  assert.equal(shadowStore.ADDRESS_RESOLUTION_SHADOW_ENABLED, false, 'shadow 저장소가 기본 켜짐');
+  assert.equal(shadowStore.addressResolutionShadowStore.enabled, false);
+  assert.doesNotMatch(codeOnly(CLIENT), /import\.meta\.env|process\.env/, '클라이언트 플래그를 환경변수로 켤 수 없음');
+  for (const file of ['.env.example', 'vercel.json', 'scripts/production.mjs', 'server/env.mjs', 'server/proxy.mjs', 'Dockerfile', '.github/workflows/validate.yml']) {
+    if (existsSync(file)) assert.doesNotMatch(read(file), /STATION_SHADOW_ENABLED\s*[=:]\s*['"]?1/, `${file}에서 플래그를 켬`);
+  }
+  assert.deepEqual([...stationShadow.STATION_ORIGIN_ALLOWED], [...station.ALLOWED_ORIGIN_PROVIDERS], '서버·클라이언트 허용 출처 목록 불일치');
+});
+await check('플래그 꺼짐 → DISABLED, 경로가 있어도 파일을 읽지 않음', async () => {
+  const { result, reads } = await resolve({ STATION_DATASET_PATH: `${FIX}/sample-stations.csv` });
+  assert.equal(result.state, 'DISABLED'); assert.deepEqual(result.stations, []); assert.equal(reads.length, 0);
+});
+
+// ---------------------------------------------------------------- 2. not connected
+await check('STATION_DATASET_PATH 없음 → NOT_CONNECTED "데이터 미연결", 읽기 0회', async () => {
+  for (const env of [{ STATION_SHADOW_ENABLED: '1' }, { STATION_SHADOW_ENABLED: '1', STATION_DATASET_PATH: '   ' }]) {
+    const { result, reads } = await resolve(env);
+    assert.equal(result.state, 'NOT_CONNECTED'); assert.equal(result.label, '데이터 미연결');
+    assert.deepEqual(result.stations, []); assert.equal(reads.length, 0);
+  }
+  assert.equal((await resolve(ON(`${FIX}/does-not-exist.csv`))).result.state, 'ERROR', '없는 파일은 ERROR(값 없음)');
+  const dir = mkdtempSync(join(tmpdir(), 'daon-station-'));
+  try {
+    const path = join(dir, 'sample-euc-kr.csv');
+    writeFileSync(path, Buffer.from([0xbf, 0xaa, 0xbb, 0xe7, 0xb8, 0xed, 0x0a])); // "역사명" in EUC-KR bytes
+    const { result } = await resolve(ON(path));
+    assert.deepEqual([result.state, result.errorCode, result.stations], ['ERROR', 'FILE_NOT_PARSEABLE', []], 'UTF-8 아닌 CSV는 깨진 헤더 대신 오류');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+await check('경로 이름은 서버 전용: 브라우저 코드(src)에 STATION_DATASET_PATH 없음', () => {
+  assert.deepEqual(walk('src').filter((file) => /STATION_DATASET_PATH/.test(read(file))), []);
+});
+
+// ---------------------------------------------------------------- 3. loader
+await check('모든 fixture는 SAMPLE: 가짜 역명·README 표기', () => {
+  assert.match(read(`${FIX}/README.md`), /^# SAMPLE/);
+  for (const name of readdirSync(FIX).filter((file) => file.endsWith('.csv'))) {
+    assert.match(name, /^sample-/, name);
+    const wb = XLSX.read(readFileSync(`${FIX}/${name}`, 'utf8').replace(/^\uFEFF/, ''), { type: 'string' });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+    assert.ok(rows.length > 0, name);
+    for (const row of rows) assert.match(String(row['역사명']), /^SAMPLE-가상역-/, `${name}: 실제처럼 보이는 역명`);
+  }
+});
+await check('CSV 적재: 범위 밖(위도 33–39·경도 124–132) 행은 버리고 개수 기록, 빈 좌표도 버림', async () => {
+  const { result, reads } = await resolve(ON(), ORIGIN, 10);
+  assert.equal(result.state, 'OK');
+  assert.deepEqual(result.counts, { rows: 8, kept: 5, droppedOutOfBounds: 2, droppedInvalid: 1 });
+  assert.ok(reads.length >= 1);
+  assert.ok(result.stations.every((item) => !/범위밖|빈좌표/.test(item.name)));
+  assert.equal(result.stations.length, 5);
+});
+await check('WGS84 확인 실패(대부분 TM 값) → COORDINATE_SYSTEM_SUSPECT, 역 0건', async () => {
+  const { result } = await resolve(ON(`${FIX}/sample-stations-tm.csv`));
+  assert.equal(result.state, 'COORDINATE_SYSTEM_SUSPECT'); assert.deepEqual(result.stations, []);
+  assert.equal(result.counts.droppedOutOfBounds, 3);
+});
+await check('필수 컬럼 없음 → CONTRACT_MISMATCH, 역 0건', async () => {
+  const { result } = await resolve(ON(`${FIX}/sample-stations-bad-header.csv`));
+  assert.equal(result.state, 'CONTRACT_MISMATCH'); assert.deepEqual(result.stations, []);
+  assert.deepEqual(result.missingColumns, ['역위도', '역경도']);
+});
+await check('XLSX 적재(임시 SAMPLE 파일, 날짜 셀 포함)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'daon-station-'));
+  try {
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['역번호', '역사명', '노선명', '역위도', '역경도', '운영기관명', '데이터기준일자'],
+      ['X1', 'SAMPLE-가상역-X', 'SAMPLE-가상선-X', 35.0, 128.002, 'SAMPLE-가상운영기관', new Date(2099, 0, 1)],
+      ['X2', 'SAMPLE-가상역-Y', 'SAMPLE-가상선-X', '35.0200', '128.0000', 'SAMPLE-가상운영기관', '20990101'],
+    ], { cellDates: true });
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, sheet, 'SAMPLE');
+    const path = join(dir, 'sample-stations.xlsx');
+    writeFileSync(path, XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }));
+    const { result } = await resolve(ON(path), ORIGIN, 2);
+    assert.equal(result.state, 'OK');
+    assert.deepEqual(result.stations.map((item) => [item.name, item.basisDate, item.basisYear]), [['SAMPLE-가상역-X', '2099-01-01', 2099], ['SAMPLE-가상역-Y', '2099-01-01', 2099]]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+await check('정규화: 날짜 형식 오류·NaN 행은 버림(추정하지 않음)', () => {
+  const base = { 역사명: 'SAMPLE-가상역-Z', 노선명: 'SAMPLE-가상선-Z', 역위도: '35.0', 역경도: '128.0', 데이터기준일자: '2099-01-01' };
+  const out = station.normalizeStationRows([base, { ...base, 데이터기준일자: '미상' }, { ...base, 역위도: 'abc' }, { ...base, 노선명: '' }]);
+  assert.equal(out.state, 'COORDINATE_SYSTEM_SUSPECT', '절반 미만만 남으면 파일 전체 거부');
+  assert.deepEqual(out.counts, { rows: 4, kept: 1, droppedOutOfBounds: 0, droppedInvalid: 3 });
+  assert.equal(station.normalizeStationRows([]).state, 'CONTRACT_MISMATCH');
+});
+
+// ---------------------------------------------------------------- 4. haversine nearest N
+await check('하버사인 직선거리: 알려진 값(위도 0.01° ≈ 1112m)과 일치', () => {
+  assert.equal(Math.round(station.haversineMeters(35, 128, 35.01, 128)), 1112);
+  assert.equal(Math.round(station.haversineMeters(35, 128, 35, 128.01)), 911);
+  assert.equal(station.haversineMeters(35, 128, 35, 128), 0);
+});
+await check('가까운 N개: 이름·노선·m·출처·기준연도, 거리순, 환승역은 노선별 행', async () => {
+  const { result } = await resolve(ON(), ORIGIN, 4);
+  assert.equal(result.state, 'OK');
+  assert.deepEqual(result.stations.map((item) => [item.name, item.line, item.distanceMeters]), [
+    ['SAMPLE-가상역-B', 'SAMPLE-가상선-1', 911],
+    ['SAMPLE-가상역-A', 'SAMPLE-가상선-1', 1112],
+    ['SAMPLE-가상역-C', 'SAMPLE-가상선-2', Math.round(station.haversineMeters(35, 128, 35.03, 128.03))],
+    ['SAMPLE-가상역-C', 'SAMPLE-가상선-3', Math.round(station.haversineMeters(35, 128, 35.03, 128.031))],
+  ]);
+  for (const item of result.stations) {
+    assert.equal(item.source, '국가철도공단 전국도시철도역사정보표준데이터');
+    assert.equal(item.sourceRef, 'data.go.kr/data/15013205');
+    assert.equal(item.basisYear, 2099); assert.equal(item.basisDate, '2099-01-01');
+    assert.equal(item.distanceState, 'calculated'); assert.equal(item.distanceMethod, 'haversine_straight_line');
+  }
+  assert.equal((await resolve(ON(), ORIGIN, 99)).result.stations.length, 5, '상한 10, 남은 역 5');
+  assert.equal((await resolve(ON())).result.stations.length, 3, '기본 3개');
+});
+
+// ---------------------------------------------------------------- 5. path ② origin provenance
+await check('경로 ②: 허용되지 않은 좌표 출처는 사유 코드로 거부, 파일 읽기 0회', async () => {
+  const cases = [
+    [{ ...ORIGIN, provider: 'vworld-geocoder' }, 'VWORLD_DERIVED_NOT_STORABLE'],
+    [{ ...ORIGIN, provider: 'VWorld 지오코더' }, 'VWORLD_DERIVED_NOT_STORABLE'],
+    [{ ...ORIGIN, provider: 'kakao-local' }, 'COORDINATE_SOURCE_NOT_ALLOWED'],
+    [{ ...ORIGIN, provider: 'Kakao Local Address API' }, 'COORDINATE_SOURCE_NOT_ALLOWED'],
+    [{ ...ORIGIN, provider: 'naver-geocode' }, 'COORDINATE_SOURCE_NOT_ALLOWED'],
+    [{ ...ORIGIN, provider: 'manual' }, 'COORDINATE_SOURCE_NOT_ALLOWED'],
+    [{ latitude: 35, longitude: 128 }, 'MISSING_COORDINATE_PROVENANCE'],
+    [null, 'MISSING_ORIGIN'],
+    [{ ...ORIGIN, latitude: Number.NaN }, 'INVALID_COORDINATE'],
+    [{ ...ORIGIN, latitude: '35' }, 'INVALID_COORDINATE'],
+    [{ ...ORIGIN, latitude: 450000, longitude: 200000 }, 'COORDINATE_OUT_OF_BOUNDS'],
+  ];
+  for (const [origin, reason] of cases) {
+    const { result, reads } = await resolve(ON(), origin);
+    assert.equal(result.state, 'REJECTED', JSON.stringify(origin));
+    assert.equal(result.reason, reason, JSON.stringify(origin));
+    assert.deepEqual(result.stations, []); assert.equal(reads.length, 0, '거부된 좌표로 파일을 읽음');
+  }
+});
+let seq = 0;
+const okResult = async () => (await resolve(ON(), ORIGIN, 2)).result;
+await check('shadow 계획: 허용 출처만 값, 역명 actual·거리 calculated(derivedFrom·기준연도)', async () => {
+  const plan = stationShadow.planStationShadow('P', await okResult());
+  assert.deepEqual(plan.values.map((v) => [v.field, v.value, v.state]), [
+    ['nearestStation', 'SAMPLE-가상역-B (SAMPLE-가상선-1)', 'actual'], ['stationDistanceMeters', 911, 'calculated'],
+    ['nearestStation', 'SAMPLE-가상역-A (SAMPLE-가상선-1)', 'actual'], ['stationDistanceMeters', 1112, 'calculated'],
+  ]);
+  assert.ok(plan.values.every((v) => v.provider === 'metro-station-info' && v.basisYear === 2099 && /데이터기준일자 2099-01-01/.test(v.sourceRef)));
+  assert.ok(plan.values.filter((v) => v.field === 'stationDistanceMeters').every((v) => v.derivedFrom === 'juso-coordinate'));
+  assert.ok(!('patch' in plan));
+});
+await check('shadow 계획: OK라도 origin이 VWorld·상용·미상이면 값 0건, 실패 상태도 0건', async () => {
+  const ok = await okResult();
+  for (const provider of ['vworld-geocoder', 'kakao-local', '', 'manual']) {
+    assert.deepEqual(stationShadow.planStationShadow('P', { ...ok, origin: { ...ok.origin, provider } }).values, [], provider);
+  }
+  for (const state of ['DISABLED', 'NOT_CONNECTED', 'REJECTED', 'ERROR', 'CONTRACT_MISMATCH', 'COORDINATE_SYSTEM_SUSPECT', 'NO_RESULT']) {
+    assert.deepEqual(stationShadow.planStationShadow('P', { ...ok, state }).values, [], state);
+  }
+  assert.deepEqual(stationShadow.planStationShadow('P', { ...ok, stations: [{ ...ok.stations[0], distanceMeters: Number.NaN }] }).values, [], 'NaN 거리');
+  assert.deepEqual(stationShadow.planStationShadow('P', null).values, []);
+});
+await check('shadow 저장소: VWorld·상용 파생 거리, 출처 없는 거리는 켜져 있어도 거부', () => {
+  const store = shadowStore.createAddressResolutionShadowStore(true);
+  const distance = { propertyId: 'P', field: 'stationDistanceMeters', value: 500, provider: 'metro-station-info', state: 'calculated', sourceRef: 'x', retrievedAt: '2026-12-25T00:00:00Z', basisYear: 2099 };
+  for (const derivedFrom of ['vworld-geocoder', 'VWorld', 'kakao-local', 'Kakao Local Address API']) {
+    assert.deepEqual(store.recordValue({ ...distance, derivedFrom }), { written: false, reason: 'forbidden_provider' }, derivedFrom);
+  }
+  assert.deepEqual(store.recordValue(distance), { written: false, reason: 'invalid_value' }, 'derivedFrom 없는 거리');
+  assert.deepEqual(store.recordValue({ ...distance, derivedFrom: 'juso-coordinate' }), { written: true });
+  assert.equal(store.values('P').length, 1);
+});
+await check('쓰기: 플래그 꺼짐이면 0건, 켜면 shadow 저장소에만 추가(덮어쓰기 없음), 꺼진 저장소는 거부', async () => {
+  const plan = stationShadow.planStationShadow('P', await okResult());
+  const store = shadowStore.createAddressResolutionShadowStore(true);
+  assert.deepEqual(stationShadow.writeStationShadow(store, plan), [{ written: false, reason: 'disabled' }]);
+  assert.deepEqual(store.values('P'), []);
+  assert.ok(stationShadow.writeStationShadow(store, plan, true).every((r) => r.written === true));
+  const first = store.values('P');
+  stationShadow.writeStationShadow(store, plan, true);
+  assert.deepEqual(store.values('P').slice(0, first.length), first); assert.equal(store.values('P').length, first.length * 2);
+  assert.ok(stationShadow.writeStationShadow(shadowStore.createAddressResolutionShadowStore(), plan, true).every((r) => r.written === false));
+  assert.ok(stationShadow.writeStationShadow(shadowStore.addressResolutionShadowStore, plan, true).every((r) => r.written === false), '앱 기본 저장소는 꺼짐');
+});
+
+// ---------------------------------------------------------------- 6. no commercial API, no network, no write outside the shadow store
+await check('새 코드에 상용 지도 API 참조·네트워크·다운로드 없음', () => {
+  for (const file of [SERVER, CLIENT]) {
+    const code = codeOnly(file);
+    assert.doesNotMatch(code, COMMERCIAL, `${file}: 상용 지도 API 참조`);
+    assert.doesNotMatch(code, /fetch\(|from 'node:https?'|from 'https?'|XMLHttpRequest|axios|child_process|curl|wget/i, `${file}: 네트워크·다운로드`);
+  }
+  assert.match(read(SERVER), /^import \{ readFile, stat \} from 'node:fs\/promises';$/m, '파일 접근은 읽기(readFile·stat)뿐');
+  assert.doesNotMatch(codeOnly(SERVER), /writeFile|appendFile|createWriteStream|mkdir|rename|unlink|rmSync|copyFile/, '파일 쓰기 없음');
+});
+await check('shadow 밖 쓰기 없음: 클라이언트 모듈은 type import만, 저장소·Repository·DB 접근 없음', () => {
+  assert.doesNotMatch(read(CLIENT), /^import (?!type)/m, '런타임 import 없음');
+  assert.doesNotMatch(codeOnly(CLIENT), /indexedDB|openDB|supabase|localStorage|sessionStorage|Repository|fetch\(/i);
+  const allowed = new Set([SERVER, CLIENT]);
+  const users = ['src', 'api', 'server'].flatMap(walk).filter((file) => !allowed.has(file) && /stationShadow|stationDataset|STATION_SHADOW_ENABLED|STATION_DATASET_PATH/.test(read(file)));
+  assert.deepEqual(users, [], 'Property·Data Room·보고서·스냅샷 경로가 역 shadow를 참조함');
+  for (const file of ['src/domain/professionalReport/valuePolicy.ts', 'src/services/reportEngine/reportDataBuilder.ts', 'src/services/reportEngine/reportSnapshotService.ts',
+    'src/services/reportEngine/reportSnapshotFreshnessService.ts', 'src/services/publicPropertyDiscoveryService.ts', 'src/repositories/propertyDataRoomRepository.ts',
+    'src/components/professionalReport/DaonOnePageMaster.tsx', 'src/components/professionalReport/DaonDetail7PageMaster.tsx', 'api/property-discovery.mjs']) {
+    assert.doesNotMatch(read(file), /stationShadow|stationDataset|metro-station-info/, file);
+  }
+});
+const { reportValue } = await importTs('src/domain/professionalReport/valuePolicy.ts');
+await check('contextFor/reportValue 불변(역·거리 shadow 기록 뒤)', async () => {
+  const sources = [{ id: 'nearest-station:P', propertyId: 'P', fieldKey: 'nearbyStation', verificationStatus: 'confirmed', metadata: { explicitFields: ['nearbyStation', 'stationDistance'] } }];
+  const verifications = [];
+  const fields = ['nearbyStation', 'stationDistance', 'address'];
+  const before = fields.map((fieldKey) => reportValue('x', { fieldKey, sources, verifications }));
+  stationShadow.writeStationShadow(shadowStore.createAddressResolutionShadowStore(true), stationShadow.planStationShadow('P', await okResult()), true);
+  assert.deepEqual(fields.map((fieldKey) => reportValue('x', { fieldKey, sources, verifications })), before);
+  assert.equal(sources.length, 1); assert.equal(verifications.length, 0);
+});
+await check('스냅샷 freshness 불변', async () => {
+  const compiled = ts.transpileModule(read('src/services/reportEngine/reportSnapshotFreshnessService.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const module = { exports: {} };
+  const imports = {
+    '../../repositories/propertyDataRoomRepository': { propertyDataRoomRepository: { getBundle: async () => ({ dataSources: [], verificationCandidates: [], reportSnapshots: [] }) } },
+    '../../repositories/propertyRepository': { propertyRepository: { getById: async () => ({ id: 'P', updatedAt: '2026-10-01T00:00:00Z' }) } },
+    '../../repositories/spatialMediaRepository': { spatialMediaRepository: { getBundle: async () => ({ spaces: [] }) } },
+  };
+  runInNewContext(`(function(require, module, exports) { ${compiled}\n})`, { Date })((name) => {
+    if (!Object.hasOwn(imports, name)) throw new Error(`Unexpected runtime import: ${name}`);
+    return imports[name];
+  }, module, module.exports);
+  const evaluate = () => module.exports.reportSnapshotFreshnessService.evaluate({ id: 'S', propertyId: 'P', generatedAt: '2026-10-02T00:00:00Z' });
+  const before = await evaluate();
+  stationShadow.writeStationShadow(shadowStore.createAddressResolutionShadowStore(true), stationShadow.planStationShadow('P', await okResult()), true);
+  assert.equal(before.isStale, false); assert.deepEqual(await evaluate(), before);
+});
+await check('markReady 차단 조건 그대로', () => {
+  const service = read('src/services/reportEngine/reportSnapshotService.ts');
+  assert.match(service, /const unresolvedCandidates = bundle\.verificationCandidates\.some\(\n\s+\(candidate\) => candidate\.decisionStatus === 'pending' \|\| candidate\.decisionStatus === 'held',/);
+  assert.match(service, /const freshness = await reportSnapshotFreshnessService\.evaluate\(current\);/);
+});
+
+globalThis.fetch = realFetch;
+console.log(`PASS validate-station-shadow-guards ${passed}/${passed}`);

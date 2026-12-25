@@ -49,6 +49,8 @@ export interface ShadowValue {
   retrievedAt: string;
   /** Data reference year for yearly datasets (역사정보). */
   basisYear?: number;
+  /** Provider of the input a calculated value was derived from (e.g. the origin coordinate of a station distance). */
+  derivedFrom?: string;
 }
 
 export type ShadowReviewReason =
@@ -89,6 +91,8 @@ export function createAddressResolutionShadowStore(enabled: boolean = ADDRESS_RE
     recordValue(value) {
       if (!enabled) return { written: false, reason: 'disabled' };
       if (forbidden(String(value.provider))) return { written: false, reason: 'forbidden_provider' };
+      if (value.derivedFrom !== undefined && forbidden(String(value.derivedFrom))) return { written: false, reason: 'forbidden_provider' };
+      if (value.field === 'stationDistanceMeters' && !String(value.derivedFrom ?? '').trim()) return { written: false, reason: 'invalid_value' };
       if (!value.propertyId || !FIELDS.has(value.field) || !validValue(value.value) || !value.sourceRef || !value.retrievedAt) return { written: false, reason: 'invalid_value' };
       values.push({ ...value });
       return { written: true };

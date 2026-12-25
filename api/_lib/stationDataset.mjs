@@ -1,0 +1,177 @@
+/*
+ * 역 거리 shadow adapter — replaces the commercial station search with a public file (카카오 대체 설계 v0.4 §1·§2·§7,
+ * station-dataset-review.md 권장안 A, 2026-12-25).
+ *
+ * Source: 국가철도공단 「전국도시철도역사정보표준데이터」 (data.go.kr/data/15013205, 이용허락범위 제한 없음, 연간 갱신).
+ * It is a file, not an API. This module only reads a local copy whose path is the server env STATION_DATASET_PATH; it
+ * never downloads anything and makes no network request.
+ *
+ * Rules:
+ *  - Flag: STATION_SHADOW_ENABLED must be exactly "1" (default off). Off → DISABLED, the file is not even read.
+ *  - No STATION_DATASET_PATH → NOT_CONNECTED ("데이터 미연결").
+ *  - Column headers (역사명, 노선명, 역위도, 역경도, 데이터기준일자) are ASSUMPTION from the standard's item list; a file
+ *    without them is CONTRACT_MISMATCH. The file has not been opened yet (download is an owner action).
+ *  - Coordinate system is UNVERIFIED. Values are taken as WGS84 only after a bounds check (lat 33–39, lng 124–132): rows
+ *    outside are dropped and counted, and if fewer than half the rows pass, the whole file is COORDINATE_SYSTEM_SUSPECT
+ *    (probably TM/UTM-K, not 위경도) and no station is returned.
+ *  - Design §2 path ②: a distance is only computed from an origin coordinate whose provenance is an allowed public source
+ *    (ALLOWED_ORIGIN_PROVIDERS). VWorld geocoder coordinates, and any other or missing provenance, are rejected with a
+ *    reason code before the file is read, so no distance derived from them exists to be stored.
+ *  - Distance = straight-line haversine between the origin and the station's representative point, in metres (계산값,
+ *    도보거리 아님). Each station carries the source name and 기준연도 (from 데이터기준일자).
+ *  - The result is returned to the caller only. Nothing here writes a file, Property, Data Room row, report or snapshot.
+ */
+import { readFile, stat } from 'node:fs/promises';
+
+export const STATION_PROVIDER = 'metro-station-info';
+export const STATION_SOURCE_LABEL = '국가철도공단 전국도시철도역사정보표준데이터';
+export const STATION_SOURCE_REF = 'data.go.kr/data/15013205';
+export const NOT_CONNECTED_LABEL = '데이터 미연결';
+/** Origin providers whose coordinates may produce a stored distance (design §2 path ①; juso 좌표 저장 허용은 ASSUMPTION). */
+export const ALLOWED_ORIGIN_PROVIDERS = Object.freeze(['juso-coordinate']);
+export const KOREA_BOUNDS = Object.freeze({ minLat: 33, maxLat: 39, minLng: 124, maxLng: 132 });
+export const MIN_VALID_ROW_RATIO = 0.5;
+export const MAX_NEAREST = 10;
+export const EARTH_RADIUS_M = 6371008.8; // IUGG mean radius
+export const COLUMNS = Object.freeze({ name: '역사명', line: '노선명', latitude: '역위도', longitude: '역경도', basisDate: '데이터기준일자', operator: '운영기관명', stationNo: '역번호' });
+const REQUIRED_COLUMNS = ['name', 'line', 'latitude', 'longitude', 'basisDate'];
+
+/** Server flag. Off unless the environment says exactly "1". */
+export const stationShadowEnabled = (env = process.env) => String(env.STATION_SHADOW_ENABLED ?? '').trim() === '1';
+const datasetPath = (env = process.env) => String(env.STATION_DATASET_PATH ?? '').trim();
+export const stationDatasetConfigured = (env = process.env) => Boolean(datasetPath(env));
+
+export const inKoreaBounds = (latitude, longitude) => Number.isFinite(latitude) && Number.isFinite(longitude)
+  && latitude >= KOREA_BOUNDS.minLat && latitude <= KOREA_BOUNDS.maxLat && longitude >= KOREA_BOUNDS.minLng && longitude <= KOREA_BOUNDS.maxLng;
+
+export function haversineMeters(lat1, lng1, lat2, lng2) {
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLng = (lng2 - lng1) * rad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+/** Check the caller's origin coordinate and its provenance. Returns null when allowed, otherwise a reason code. */
+export function originRejection(origin) {
+  if (!origin || typeof origin !== 'object') return 'MISSING_ORIGIN';
+  const provider = String(origin.provider ?? '').trim();
+  if (!provider) return 'MISSING_COORDINATE_PROVENANCE';
+  if (/vworld/i.test(provider)) return 'VWORLD_DERIVED_NOT_STORABLE';
+  if (!ALLOWED_ORIGIN_PROVIDERS.includes(provider)) return 'COORDINATE_SOURCE_NOT_ALLOWED';
+  const latitude = typeof origin.latitude === 'number' ? origin.latitude : Number.NaN;
+  const longitude = typeof origin.longitude === 'number' ? origin.longitude : Number.NaN;
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return 'INVALID_COORDINATE';
+  if (!inKoreaBounds(latitude, longitude)) return 'COORDINATE_OUT_OF_BOUNDS';
+  return null;
+}
+
+const text = (value) => String(value ?? '').trim();
+const number = (value) => {
+  if (typeof value === 'number') return value;
+  const raw = text(value);
+  return raw === '' ? Number.NaN : Number(raw);
+};
+const pad = (n) => String(n).padStart(2, '0');
+/** 데이터기준일자 → YYYY-MM-DD. Accepts a Date (xlsx cellDates), YYYY-MM-DD / YYYY.MM.DD / YYYYMMDD text. */
+function basisDateOf(value) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+  const raw = text(value);
+  const match = raw.match(/^(\d{4})[-./]?(\d{1,2})[-./]?(\d{1,2})$/);
+  if (!match) return null;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  if (year < 1990 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return `${year}-${pad(month)}-${pad(day)}`;
+}
+
+/** Normalize parsed sheet rows. Pure: exported for tests. */
+export function normalizeStationRows(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const headers = new Set(list.flatMap((row) => Object.keys(row ?? {}).map((key) => key.replace(/^\uFEFF/, '').trim())));
+  const missing = REQUIRED_COLUMNS.filter((key) => !headers.has(COLUMNS[key]));
+  if (missing.length) return { state: 'CONTRACT_MISMATCH', missingColumns: missing.map((key) => COLUMNS[key]), stations: [], counts: { rows: list.length, kept: 0, droppedOutOfBounds: 0, droppedInvalid: 0 } };
+  const stations = [];
+  let droppedOutOfBounds = 0;
+  let droppedInvalid = 0;
+  for (const source of list) {
+    const row = Object.fromEntries(Object.entries(source ?? {}).map(([key, value]) => [key.replace(/^\uFEFF/, '').trim(), value]));
+    const name = text(row[COLUMNS.name]);
+    const line = text(row[COLUMNS.line]);
+    const latitude = number(row[COLUMNS.latitude]);
+    const longitude = number(row[COLUMNS.longitude]);
+    const basisDate = basisDateOf(row[COLUMNS.basisDate]);
+    if (!name || !line || !Number.isFinite(latitude) || !Number.isFinite(longitude) || !basisDate) { droppedInvalid += 1; continue; }
+    if (!inKoreaBounds(latitude, longitude)) { droppedOutOfBounds += 1; continue; }
+    stations.push({ name, line, latitude, longitude, basisDate, basisYear: Number(basisDate.slice(0, 4)), operator: text(row[COLUMNS.operator]) || undefined, stationNo: text(row[COLUMNS.stationNo]) || undefined });
+  }
+  const counts = { rows: list.length, kept: stations.length, droppedOutOfBounds, droppedInvalid };
+  if (!list.length) return { state: 'NO_RESULT', stations: [], counts };
+  // Too many rows fail the 위경도 bounds → the file is probably not WGS84; refuse it whole rather than keep the few that pass.
+  if (stations.length < list.length * MIN_VALID_ROW_RATIO) return { state: 'COORDINATE_SYSTEM_SUSPECT', stations: [], counts };
+  return { state: 'OK', stations, counts };
+}
+
+let cache = null; // { key, dataset }
+async function parseFile(path, buffer) {
+  const module = await import('xlsx');
+  const XLSX = module.default ?? module;
+  // CSV must be UTF-8 (BOM optional); an EUC-KR file fails here (FILE_NOT_PARSEABLE) instead of producing garbled headers.
+  const workbook = /\.csv$/i.test(path)
+    ? XLSX.read(new TextDecoder('utf-8', { fatal: true }).decode(buffer).replace(/^\uFEFF/, ''), { type: 'string', cellDates: true, dense: true })
+    : XLSX.read(buffer, { type: 'buffer', cellDates: true, dense: true });
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  return sheet ? XLSX.utils.sheet_to_json(sheet, { raw: true, defval: '' }) : [];
+}
+
+/** Load and normalize the local dataset file (CSV UTF-8 / XLSX). Cached per path + mtime + size. */
+export async function loadStationDataset({ env = process.env, readFileImpl = readFile, statImpl = stat } = {}) {
+  const path = datasetPath(env);
+  if (!path) return { state: 'NOT_CONNECTED', label: NOT_CONNECTED_LABEL, stations: [] };
+  let info;
+  try { info = await statImpl(path); } catch { return { state: 'ERROR', errorCode: 'FILE_NOT_READABLE', stations: [] }; }
+  const key = `${path}|${info.mtimeMs}|${info.size}`;
+  if (cache?.key === key) return cache.dataset;
+  let rows;
+  try { rows = await parseFile(path, await readFileImpl(path)); } catch { return { state: 'ERROR', errorCode: 'FILE_NOT_PARSEABLE', stations: [] }; }
+  const dataset = normalizeStationRows(rows);
+  cache = { key, dataset };
+  return dataset;
+}
+export const clearStationDatasetCache = () => { cache = null; };
+
+/** Nearest N stations (by straight-line distance) to an allowed origin. Pure: exported for tests. */
+export function nearestStations(stations, origin, n = 3) {
+  const count = Math.max(1, Math.min(MAX_NEAREST, Number.isSafeInteger(n) ? n : 3));
+  return stations
+    .map((station) => ({ station, meters: haversineMeters(origin.latitude, origin.longitude, station.latitude, station.longitude) }))
+    .sort((a, b) => a.meters - b.meters || a.station.name.localeCompare(b.station.name) || a.station.line.localeCompare(b.station.line))
+    .slice(0, count)
+    .map(({ station, meters }) => ({
+      name: station.name,
+      line: station.line,
+      distanceMeters: Math.round(meters),
+      distanceState: 'calculated',
+      distanceMethod: 'haversine_straight_line',
+      source: STATION_SOURCE_LABEL,
+      sourceRef: STATION_SOURCE_REF,
+      basisYear: station.basisYear,
+      basisDate: station.basisDate,
+      ...(station.operator ? { operator: station.operator } : {}),
+    }));
+}
+
+/**
+ * Entry point. `origin` = { latitude, longitude, provider } supplied by the caller.
+ * Order: flag → origin provenance → dataset path → file. A rejected origin never causes a file read.
+ */
+export async function resolveNearestStations({ origin, n = 3, env = process.env, readFileImpl, statImpl, now = () => new Date().toISOString() } = {}) {
+  const base = { provider: STATION_PROVIDER, retrievedAt: now(), stations: [] };
+  if (!stationShadowEnabled(env)) return { ...base, state: 'DISABLED' };
+  const rejection = originRejection(origin);
+  if (rejection) return { ...base, state: 'REJECTED', reason: rejection, originProvider: String(origin?.provider ?? '') || undefined };
+  const dataset = await loadStationDataset({ env, readFileImpl, statImpl });
+  const { stations, ...meta } = dataset;
+  const originInfo = { provider: origin.provider, latitude: origin.latitude, longitude: origin.longitude };
+  if (dataset.state !== 'OK') return { ...base, ...meta, origin: originInfo };
+  return { ...base, ...meta, origin: originInfo, stations: nearestStations(stations, origin, n) };
+}
