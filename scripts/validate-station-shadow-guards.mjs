@@ -139,8 +139,60 @@ await check('XLSX 적재(임시 SAMPLE 파일, 날짜 셀 포함)', async () => 
 await check('정규화: 날짜 형식 오류·NaN 행은 버림(추정하지 않음)', () => {
   const base = { 역사명: 'SAMPLE-가상역-Z', 노선명: 'SAMPLE-가상선-Z', 역위도: '35.0', 역경도: '128.0', 데이터기준일자: '2099-01-01' };
   const out = station.normalizeStationRows([base, { ...base, 데이터기준일자: '미상' }, { ...base, 역위도: 'abc' }, { ...base, 노선명: '' }]);
-  assert.equal(out.state, 'COORDINATE_SYSTEM_SUSPECT', '절반 미만만 남으면 파일 전체 거부');
+  assert.equal(out.state, 'CONTRACT_MISMATCH', '절반 미만만 남으면 파일 전체 거부(좌표계 문제로 부르지 않음)');
+  assert.equal(out.reason, 'INVALID_ROWS_MAJORITY'); assert.deepEqual(out.stations, []);
   assert.deepEqual(out.counts, { rows: 4, kept: 1, droppedOutOfBounds: 0, droppedInvalid: 3 });
+});
+await check('COORDINATE_SYSTEM_SUSPECT 비율은 범위 밖 행만 센다(날짜·이름 오류 행은 좌표계 근거 아님)', () => {
+  const base = { 역사명: 'SAMPLE-가상역-Z', 노선명: 'SAMPLE-가상선-Z', 역위도: '35.0', 역경도: '128.0', 데이터기준일자: '2099-01-01' };
+  // 3 good + 2 bad-date (40% invalid, below the date threshold) + 0 out of bounds → not a CRS problem.
+  const fewBad = station.normalizeStationRows([base, base, base, { ...base, 데이터기준일자: '2099.01.01' }, { ...base, 데이터기준일자: '2099.01.02' }]);
+  assert.equal(fewBad.state, 'OK_WITH_DROPPED_ROWS'); assert.equal(fewBad.counts.droppedInvalid, 2);
+  // 2 good + 1 out of bounds + 2 invalid names: kept 2 of 3 parsed → not a CRS problem (old rule called it suspect);
+  // still refused whole because most rows are unusable, but as CONTRACT_MISMATCH / INVALID_ROWS_MAJORITY.
+  const mixed = station.normalizeStationRows([base, base, { ...base, 역위도: '450000.0' }, { ...base, 역사명: '' }, { ...base, 노선명: '' }]);
+  assert.equal(mixed.state, 'CONTRACT_MISMATCH', '이름 누락 행이 좌표계 의심 비율을 끌어올리면 안 됨');
+  assert.equal(mixed.reason, 'INVALID_ROWS_MAJORITY'); assert.deepEqual(mixed.stations, []);
+  assert.deepEqual(mixed.counts, { rows: 5, kept: 2, droppedOutOfBounds: 1, droppedInvalid: 2 });
+  // 4 good + 1 out of bounds + 1 blank name → kept 4 of 6: OK_WITH_DROPPED_ROWS (both drop kinds counted, file kept).
+  const minor = station.normalizeStationRows([base, base, base, base, { ...base, 역경도: '200.0' }, { ...base, 역사명: '' }]);
+  assert.equal(minor.state, 'OK_WITH_DROPPED_ROWS'); assert.deepEqual(minor.warnings, ['DROPPED_OUT_OF_BOUNDS:1', 'DROPPED_INVALID:1']);
+  // Out-of-bounds majority of parsed rows → suspect even when invalid rows also exist.
+  const tm = station.normalizeStationRows([base, { ...base, 역위도: '450000.0' }, { ...base, 역위도: '451000.0' }, { ...base, 역사명: '' }]);
+  assert.equal(tm.state, 'COORDINATE_SYSTEM_SUSPECT'); assert.deepEqual(tm.stations, []);
+});
+await check('점 구분 날짜(2099.01.01) 파일 → BASIS_DATE_FORMAT_MISMATCH(좌표계 의심 아님), 역 0건, shadow 값 0건', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'daon-station-dotdate-'));
+  try {
+    const rows = ['역사명,노선명,역위도,역경도,데이터기준일자', 'SAMPLE-가상역-D1,SAMPLE-가상선-D,35.0,128.0,2099.01.01', 'SAMPLE-가상역-D2,SAMPLE-가상선-D,35.01,128.0,2099.01.01',
+      'SAMPLE-가상역-D3,SAMPLE-가상선-D,35.02,128.0,2099.01.01', 'SAMPLE-가상역-D4,SAMPLE-가상선-D,35.03,128.0,2099-01-01'];
+    const path = join(dir, 'sample-dotted-dates.csv'); writeFileSync(path, rows.join('\n'));
+    const { result } = await resolve(ON(path), ORIGIN, 10);
+    assert.equal(result.state, 'BASIS_DATE_FORMAT_MISMATCH', '날짜 형식 문제를 좌표계 문제로 보고하면 안 됨');
+    assert.notEqual(result.state, 'COORDINATE_SYSTEM_SUSPECT');
+    assert.equal(result.reason, 'INVALID_BASIS_DATE_MAJORITY'); assert.equal(result.invalidBasisDateRows, 3);
+    assert.deepEqual(result.stations, []); assert.deepEqual(result.counts, { rows: 4, kept: 1, droppedOutOfBounds: 0, droppedInvalid: 3 });
+    assert.deepEqual(stationShadow.planStationShadow('P', result), { values: [], skipped: 'BASIS_DATE_FORMAT_MISMATCH' });
+    const store = { recordValue: () => { throw new Error('store touched'); } };
+    assert.deepEqual(stationShadow.writeStationShadow(store, stationShadow.planStationShadow('P', result), true), []);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+  // Exactly half invalid dates is enough (≥ 50%); and a TM file with dotted dates is reported as the date problem.
+  const base = { 역사명: 'SAMPLE-가상역-Z', 노선명: 'SAMPLE-가상선-Z', 역위도: '35.0', 역경도: '128.0', 데이터기준일자: '2099-01-01' };
+  assert.equal(station.normalizeStationRows([base, { ...base, 데이터기준일자: '2099.01.01' }]).state, 'BASIS_DATE_FORMAT_MISMATCH');
+  assert.equal(station.normalizeStationRows([{ ...base, 역위도: '450000.0', 데이터기준일자: '2099.01.01' }, { ...base, 역위도: '451000.0', 데이터기준일자: '2099.01.01' }]).state, 'BASIS_DATE_FORMAT_MISMATCH');
+});
+await check("좌표 엄격 파싱: '0x23'·'1e1'·'Infinity'·공백·쉼표는 좌표 아님(Number() 우회 금지)", () => {
+  const of = station.coordinateOf;
+  for (const [raw, want] of [['35.0', 35], ['+35.5', 35.5], ['-1.25', -1.25], ['128', 128], [' 37.5 ', 37.5], [127.1, 127.1]]) assert.equal(of(raw), want, String(raw));
+  for (const bad of ['0x23', '0X23', '1e1', '3.5E1', 'Infinity', '-Infinity', 'NaN', '', ' ', '35.', '.5', '35,0', '0b1', '0o7', '35.0.1', '١٢', null, undefined, Infinity, Number.NaN]) {
+    assert.ok(Number.isNaN(of(bad)), String(bad));
+  }
+  // '0x23' = 35 and '1e2'... with Number(): the hex/exponent rows must be dropped as invalid, not kept as coordinates.
+  const base = { 역사명: 'SAMPLE-가상역-H', 노선명: 'SAMPLE-가상선-H', 역위도: '35.0', 역경도: '128.0', 데이터기준일자: '2099-01-01' };
+  const out = station.normalizeStationRows([base, base, base, { ...base, 역사명: 'SAMPLE-가상역-HEX', 역위도: '0x23' }, { ...base, 역사명: 'SAMPLE-가상역-EXP', 역위도: '3.5e1' }]);
+  assert.equal(out.state, 'OK_WITH_DROPPED_ROWS'); assert.equal(out.counts.droppedInvalid, 2); assert.equal(out.counts.droppedOutOfBounds, 0);
+  assert.ok(out.stations.every((item) => !/HEX|EXP/.test(item.name)));
+  assert.doesNotMatch(codeOnly(SERVER), /Number\(raw\)\s*;?\s*\n\s*\};\s*\nconst pad/, 'old lenient number() parse removed');
 });
 await check('빈 파일 → NO_RESULT(헤더 계약 검사보다 먼저)', async () => {
   assert.equal(station.normalizeStationRows([]).state, 'NO_RESULT');
@@ -268,7 +320,7 @@ await check('shadow 계획: OK라도 origin이 VWorld·상용·미상이면 값 
   for (const provider of ['vworld-geocoder', 'kakao-local', '', 'manual']) {
     assert.deepEqual(stationShadow.planStationShadow('P', { ...ok, origin: { ...ok.origin, provider } }).values, [], provider);
   }
-  for (const state of ['OK_WITH_DROPPED_ROWS', 'DISABLED', 'NOT_CONNECTED', 'REJECTED', 'ERROR', 'CONTRACT_MISMATCH', 'COORDINATE_SYSTEM_SUSPECT', 'NO_RESULT']) {
+  for (const state of ['OK_WITH_DROPPED_ROWS', 'DISABLED', 'NOT_CONNECTED', 'REJECTED', 'ERROR', 'CONTRACT_MISMATCH', 'COORDINATE_SYSTEM_SUSPECT', 'BASIS_DATE_FORMAT_MISMATCH', 'NO_RESULT']) {
     assert.deepEqual(stationShadow.planStationShadow('P', { ...ok, state }).values, [], state);
   }
   assert.deepEqual(stationShadow.planStationShadow('P', { ...ok, stations: [{ ...ok.stations[0], distanceMeters: Number.NaN }] }).values, [], 'NaN 거리');

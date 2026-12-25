@@ -12,8 +12,14 @@
  *  - Column headers (역사명, 노선명, 역위도, 역경도, 데이터기준일자) are ASSUMPTION from the standard's item list; a file
  *    without them is CONTRACT_MISMATCH. The file has not been opened yet (download is an owner action).
  *  - Coordinate system is UNVERIFIED. Values are taken as WGS84 only after a bounds check (lat 33–39, lng 124–132): rows
- *    outside are dropped and counted, and if fewer than half the rows pass, the whole file is COORDINATE_SYSTEM_SUSPECT
- *    (probably TM/UTM-K, not 위경도) and no station is returned.
+ *    outside are dropped and counted, and if fewer than half of the otherwise valid rows (kept + droppedOutOfBounds) pass,
+ *    the whole file is COORDINATE_SYSTEM_SUSPECT (probably TM/UTM-K, not 위경도) and no station is returned. Rows dropped
+ *    for other reasons (bad date, blank name, unparseable number) do not count toward that ratio.
+ *  - Coordinates must be plain decimal text (optional sign, digits, optional fraction) or a finite number cell. Number()
+ *    would also accept '0x23', '1e1', 'Infinity' or '' → those are invalid rows, never coordinates.
+ *  - If half or more of the rows have an invalid 데이터기준일자, the file is BASIS_DATE_FORMAT_MISMATCH (e.g. written
+ *    2026.12.25): a date-format problem, not a coordinate one. If half or more of the rows are invalid for any mix of other
+ *    reasons, the file is CONTRACT_MISMATCH with reason INVALID_ROWS_MAJORITY. Both return no station.
  *  - Any dropped row (out of bounds or invalid) makes the state OK_WITH_DROPPED_ROWS with a `warnings` array and the drop
  *    counts, never plain OK: the nearest station may be one of the dropped rows, so the result is not clean. The client
  *    shadow writer stores nothing for that state (fail-closed).
@@ -81,10 +87,12 @@ export function originRejection(origin) {
 }
 
 const text = (value) => String(value ?? '').trim();
-const number = (value) => {
-  if (typeof value === 'number') return value;
+const DECIMAL = /^[+-]?\d+(\.\d+)?$/;
+/** Strict coordinate parse: a finite number cell, or decimal text only (no hex, exponent, Infinity, blank). */
+export const coordinateOf = (value) => {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : Number.NaN;
   const raw = text(value);
-  return raw === '' ? Number.NaN : Number(raw);
+  return DECIMAL.test(raw) ? Number(raw) : Number.NaN;
 };
 const pad = (n) => String(n).padStart(2, '0');
 /**
@@ -118,20 +126,32 @@ export function normalizeStationRows(rows) {
   const stations = [];
   let droppedOutOfBounds = 0;
   let droppedInvalid = 0;
+  let invalidBasisDates = 0;
   for (const source of list) {
     const row = Object.fromEntries(Object.entries(source ?? {}).map(([key, value]) => [key.replace(/^\uFEFF/, '').trim(), value]));
     const name = text(row[COLUMNS.name]);
     const line = text(row[COLUMNS.line]);
-    const latitude = number(row[COLUMNS.latitude]);
-    const longitude = number(row[COLUMNS.longitude]);
+    const latitude = coordinateOf(row[COLUMNS.latitude]);
+    const longitude = coordinateOf(row[COLUMNS.longitude]);
     const basisDate = basisDateOf(row[COLUMNS.basisDate]);
+    if (!basisDate) invalidBasisDates += 1;
     if (!name || !line || !Number.isFinite(latitude) || !Number.isFinite(longitude) || !basisDate) { droppedInvalid += 1; continue; }
     if (!inKoreaBounds(latitude, longitude)) { droppedOutOfBounds += 1; continue; }
     stations.push({ name, line, latitude, longitude, basisDate, basisYear: Number(basisDate.slice(0, 4)), operator: text(row[COLUMNS.operator]) || undefined, stationNo: text(row[COLUMNS.stationNo]) || undefined });
   }
   const counts = { rows: list.length, kept: stations.length, droppedOutOfBounds, droppedInvalid };
-  // Too many rows fail the 위경도 bounds → the file is probably not WGS84; refuse it whole rather than keep the few that pass.
-  if (stations.length < list.length * MIN_VALID_ROW_RATIO) return { state: 'COORDINATE_SYSTEM_SUSPECT', stations: [], counts };
+  // Most rows carry a date that is not YYYYMMDD / YYYY-MM-DD → a date-format contract problem (not a coordinate one).
+  if (invalidBasisDates >= list.length * MIN_VALID_ROW_RATIO) {
+    return { state: 'BASIS_DATE_FORMAT_MISMATCH', reason: 'INVALID_BASIS_DATE_MAJORITY', invalidBasisDateRows: invalidBasisDates, stations: [], counts };
+  }
+  // Too many otherwise valid rows fail the 위경도 bounds → the file is probably not WGS84; refuse it whole.
+  // Only droppedOutOfBounds counts here: rows dropped for other reasons say nothing about the coordinate system.
+  const parsed = stations.length + droppedOutOfBounds;
+  if (droppedOutOfBounds > 0 && stations.length < parsed * MIN_VALID_ROW_RATIO) return { state: 'COORDINATE_SYSTEM_SUSPECT', stations: [], counts };
+  // Most rows unusable for a mix of other reasons → refuse the file as a contract mismatch rather than keep the few left.
+  if (stations.length < list.length * MIN_VALID_ROW_RATIO) {
+    return { state: 'CONTRACT_MISMATCH', reason: 'INVALID_ROWS_MAJORITY', stations: [], counts };
+  }
   const warnings = [
     ...(droppedOutOfBounds ? [`DROPPED_OUT_OF_BOUNDS:${droppedOutOfBounds}`] : []),
     ...(droppedInvalid ? [`DROPPED_INVALID:${droppedInvalid}`] : []),

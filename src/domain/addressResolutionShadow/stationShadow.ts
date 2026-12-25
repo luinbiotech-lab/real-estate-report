@@ -13,7 +13,8 @@
  * metres (state 'calculated', 도보거리 아님). Both keep the dataset 기준연도 and 데이터기준일자 in basisYear / sourceRef.
  *
  * Fail-closed: only state 'OK' with zero dropped rows and no warnings is planned. OK_WITH_DROPPED_ROWS (the file had rows
- * dropped as out of bounds or invalid, so a dropped row could have been the nearest station) plans nothing.
+ * dropped as out of bounds or invalid, so a dropped row could have been the nearest station) plans nothing, and so do
+ * BASIS_DATE_FORMAT_MISMATCH, CONTRACT_MISMATCH and COORDINATE_SYSTEM_SUSPECT (file refused whole).
  *
  * PROVENANCE LIMIT: result.origin.provider is a label the server copied from its caller; it is not proof of origin. No
  * juso-coordinate adapter exists yet, so nothing can produce an allowed origin and this writer is inert. Proof of origin
@@ -32,7 +33,7 @@ export interface StationShadowStation {
 }
 export interface StationShadowResult {
   provider: 'metro-station-info';
-  state: 'OK' | 'OK_WITH_DROPPED_ROWS' | 'DISABLED' | 'NOT_CONNECTED' | 'REJECTED' | 'ERROR' | 'CONTRACT_MISMATCH' | 'COORDINATE_SYSTEM_SUSPECT' | 'NO_RESULT';
+  state: 'OK' | 'OK_WITH_DROPPED_ROWS' | 'DISABLED' | 'NOT_CONNECTED' | 'REJECTED' | 'ERROR' | 'CONTRACT_MISMATCH' | 'COORDINATE_SYSTEM_SUSPECT' | 'BASIS_DATE_FORMAT_MISMATCH' | 'NO_RESULT';
   reason?: string;
   retrievedAt: string;
   origin?: { provider: string; latitude: number; longitude: number };
