@@ -14,6 +14,7 @@
  * Review items never copy the current (카카오 유래) Property value: currentValue stays '' and the reviewer compares
  * against the live Property at review time. Nothing is written for NOT_CONNECTED / ERROR / TIMEOUT / NO_RESULT, and there
  * is no 카카오 fallback.
+ * Privacy: nothing written to the store carries the user's raw search text (shadow.query); see sourceRef below.
  */
 import type { AddressResolutionShadowStore, ShadowReviewItem, ShadowValue, ShadowWriteResult } from './shadowStore';
 
@@ -57,7 +58,9 @@ export function planJusoShadow(
     return { values: [], reviews: [review('lotAddress', candidates.map((item) => item.lotAddress || lotKey(item)).join(' | '), 'multiple_matches')] };
   }
   const [match] = candidates;
-  const sourceRef = `juso:addrLinkApi?keyword=${shadow.query} · 법정동코드 ${match.legalDongCode} · 지번 ${lotKey(match)}`;
+  // The raw user-typed search text (shadow.query) is NOT persisted: it can hold personal or free-form input. The stored
+  // reference names the matched 법정동코드 and 지번 only, which is enough to trace the value back to the juso row.
+  const sourceRef = `juso:addrLinkApi · 법정동코드 ${match.legalDongCode} · 지번 ${lotKey(match)}`;
   const value = (field: ShadowValue['field'], v: string): ShadowValue => ({ propertyId, field, value: v, provider: 'juso-road-address', state: 'actual', sourceRef, retrievedAt: at });
   const values: ShadowValue[] = [value('legalDongCode', match.legalDongCode)];
   if (match.lotAddress) values.push(value('lotAddress', match.lotAddress));
