@@ -53,7 +53,7 @@ export default function MarketPositionPanel({ property, sources, compact = false
 
     {position.count > 0 && <>
       <dl className="market-position-stats">
-        <div><dt>대상 평당가 <small>계산값</small></dt><dd>{position.subjectUnitPrice ? formatUnitPricePerPyeong(position.subjectUnitPrice) : '계산 불가'}</dd></div>
+        <div><dt>대상 평당가 <small>계산값</small></dt><dd>{position.subjectUnitPrice ? formatUnitPricePerPyeong(position.subjectUnitPrice) : '미입력'}</dd></div>
         <div><dt>비교 중앙값</dt><dd>{formatUnitPricePerPyeong(position.median)}</dd></div>
         <div><dt>비교 범위</dt><dd>{formatUnitPricePerPyeong(position.min).replace('만/평', '')}~{formatUnitPricePerPyeong(position.max)}</dd></div>
         <div><dt>최근 거래일</dt><dd>{position.latestTradeDate}</dd></div>

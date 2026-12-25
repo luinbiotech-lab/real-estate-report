@@ -1,4 +1,5 @@
 import type { Property } from '../types';
+import { discoveryFillEmpty, discoveryPatchFrom, recapPropertyFields, recapVerificationCandidates, titleOnlyBuilding } from '../domain/propertyDiscovery/discoveryPatch';
 import { propertyDataRoomRepository } from '../repositories/propertyDataRoomRepository';
 import { ACHIEVABLE_PRICE_SOURCE_PREFIX, type AchievablePriceEstimate } from '../domain/professionalReport/priceLayerView';
 
@@ -17,6 +18,15 @@ export interface DiscoveredBuilding {
   registerKind?: string; detailUse?: string; dongName?: string;
   /** Register fields recorded as 0/blank — shown as 미기재, never as a measured 0. */
   unrecordedFields?: string[];
+  /** Per-field source when a value did not come from the 표제부 itself (e.g. '총괄표제부'). */
+  fieldSources?: Record<string, string>;
+  /** Present when 총괄표제부 filled a field the 표제부 left 미기재. */
+  recapTitle?: {
+    rawPk: string | number; filledFields: string[]; source: string;
+    /** The 표제부's own pre-merge values for the filled fields (0/blank = 미기재). */
+    titleOnly?: Record<string, unknown> & { unrecordedFields?: string[] };
+    counts?: { mainBldCnt: number | null; atchBldCnt: number | null; bylotCnt: number | null };
+  };
 }
 export type DiscoveredPropertyType = 'land' | 'apartment' | 'row_house' | 'officetel' | 'detached' | 'commercial_office' | 'factory_warehouse' | 'mixed' | 'unconfirmed';
 export interface PropertyTypeClassification {
@@ -121,17 +131,9 @@ export interface PropertyDiscoveryResult {
   kakaoPoiEvidence?: KakaoPoiEvidence;
   /** Nearest subway station from Kakao Local (straight-line distance from the parcel point). */
   nearestStation?: { name: string; distanceMeters?: number; basis: string } | null;
-  providerStatus?: Record<string, { ok: boolean; error?: string }>;
+  providerStatus?: Record<string, { ok: boolean; error?: string; note?: string }>;
   sources?: Record<string,string>; collectedAt?: string;
 }
-
-const AUTO_FILL_LABELS: Record<string, string> = {
-  name: '물건명', address: '주소', buildingName: '건물명', landAreaSqm: '대지면적', buildingAreaPyeong: '건축면적', totalFloorAreaSqm: '연면적',
-  buildingCoverageRate: '건폐율', floorAreaRatio: '용적률', structure: '구조', mainUse: '주용도', groundFloors: '지상층', basementFloors: '지하층',
-  completionDate: '준공일', parkingOfficial: '공부상 주차대수', elevator: '승강기', officialLandPricePerSqm: '개별공시지가', estimatedOfficialLandValue: '공시지가 총액',
-  officialLandPriceYear: '공시지가 기준연도', landCategory: '지목', landUseSituation: '토지이용상황', zoning: '용도지역', roadCondition: '도로조건',
-  nearbyStation: '인근역', stationDistance: '역 거리',
-};
 
 const fieldList = [
   'address','buildingName','latitude','longitude','landAreaSqm','landAreaPyeong','buildingAreaPyeong',
@@ -139,6 +141,8 @@ const fieldList = [
   'groundFloors','basementFloors','completionDate','parkingOfficial','parkingSpaces','elevator',
   'officialLandPricePerSqm','estimatedOfficialLandValue','officialLandPriceYear','landCategory','landUseSituation','zoning'
 ];
+
+export { recapPropertyFields, recapVerificationCandidates, titleOnlyBuilding };
 
 export const publicPropertyDiscoveryService = {
   async discover(query: string): Promise<PropertyDiscoveryResult> {
@@ -149,70 +153,7 @@ export const publicPropertyDiscoveryService = {
   },
 
   patchFrom(result: PropertyDiscoveryResult): Partial<Property> {
-    const address = result.address;
-    const building = result.building;
-    const landProfile = result.landProfile;
-    if (!address) return {};
-
-    const patch: Partial<Property> = {
-      name: building?.buildingName || address.lotAddress || address.officialAddress,
-      address: address.officialAddress || address.lotAddress,
-      latitude: address.latitude,
-      longitude: address.longitude,
-    };
-
-    if (building) {
-      if (building.buildingName?.trim()) patch.buildingName = building.buildingName.trim();
-      if (building.landAreaSqm) {
-        patch.landAreaSqm = building.landAreaSqm;
-        patch.landAreaPyeong = Math.round((building.landAreaSqm / 3.3058) * 100) / 100;
-      }
-      if (building.buildingAreaPyeong) patch.buildingAreaPyeong = building.buildingAreaPyeong;
-      if (building.totalFloorAreaSqm) patch.totalFloorAreaSqm = building.totalFloorAreaSqm;
-      if (building.totalFloorAreaPyeong) patch.totalFloorAreaPyeong = building.totalFloorAreaPyeong;
-      // A register that leaves 건폐율·용적률 blank reports 0; 0 is 미기재, never a real ratio (2026-12-20, 방배동 815-11).
-      const recorded = (key: 'buildingCoverageRate' | 'floorAreaRatio') => !building.unrecordedFields?.includes(key) && Number(building[key]) > 0;
-      if (recorded('buildingCoverageRate')) patch.buildingCoverageRate = building.buildingCoverageRate;
-      if (recorded('floorAreaRatio')) patch.floorAreaRatio = building.floorAreaRatio;
-      if (building.structure) patch.structure = building.structure;
-      if (building.mainUse) patch.mainUse = building.mainUse;
-      if (building.groundFloors) patch.groundFloors = building.groundFloors;
-      if (building.basementFloors) patch.basementFloors = building.basementFloors;
-      if (building.completionDate) patch.completionDate = building.completionDate;
-      // A register 0 is "not recorded" (api normalizeTitle); never turn it into a printed '0대'.
-      if (typeof building.parkingOfficial === 'number' && building.parkingOfficial > 0) {
-        patch.parkingOfficial = building.parkingOfficial;
-        patch.parkingSpaces = building.parkingOfficial;
-      }
-      if (typeof building.elevatorCount === 'number' && building.elevatorCount > 0) patch.elevator = String(building.elevatorCount);
-    }
-
-    if (!patch.landAreaSqm && landProfile?.landAreaSqm) {
-      patch.landAreaSqm = landProfile.landAreaSqm;
-      patch.landAreaPyeong = Math.round((landProfile.landAreaSqm / 3.3058) * 100) / 100;
-    }
-    if (landProfile?.officialLandPricePerSqm) patch.officialLandPricePerSqm = landProfile.officialLandPricePerSqm;
-    if (landProfile?.estimatedOfficialLandValue) patch.estimatedOfficialLandValue = landProfile.estimatedOfficialLandValue;
-    if (landProfile?.standardYear) patch.officialLandPriceYear = landProfile.standardYear;
-    if (landProfile?.landCategory) patch.landCategory = landProfile.landCategory;
-    if (landProfile?.landUseSituation) patch.landUseSituation = landProfile.landUseSituation;
-
-    // landProfile.useZones mixes the zoning district with every overlay (구역·지구·권역), so it must not become the
-    // Property zoning; the primary district comes first (found by the 2026-11-05 owner test, 여의도동 14-26).
-    const zoning = (result.landUseZones || []).map((zone) => zone.name).filter(Boolean).join(', ')
-      || landProfile?.primaryUseZone
-      || (landProfile?.useZones || []).filter((zone) => /지역$/.test(zone) && !/^도시지역$/.test(zone)).join(', ')
-      || '';
-    if (zoning) patch.zoning = zoning;
-    // VWorld 토지특성 도로접면 (e.g. 세로각지(가)) is the official road-contact class of the parcel.
-    if (landProfile?.roadSide) patch.roadCondition = `도로접면 ${landProfile.roadSide} (토지특성)`;
-    const station = result.nearestStation;
-    if (station?.name) {
-      patch.nearbyStation = station.name;
-      if (station.distanceMeters != null) patch.stationDistance = `${Math.round(station.distanceMeters).toLocaleString('ko-KR')}m (직선)`;
-    }
-
-    return patch;
+    return discoveryPatchFrom(result);
   },
 
   /**
@@ -220,29 +161,11 @@ export const publicPropertyDiscoveryService = {
    * Values already typed are never overwritten; the explicit '공적정보 적용' buttons still replace them.
    */
   fillEmpty(property: Property, result: PropertyDiscoveryResult): { patch: Partial<Property>; filled: string[] } {
-    const full = this.patchFrom(result);
-    // 공부상 주차(parkingOfficial) is not the on-site count (parkingSpaces); only an explicit '적용' copies it there.
-    delete full.parkingSpaces;
-    // 대지면적 ㎡/평 travel together: never fill one half next to a typed other half.
-    const typed = (value: unknown) => value != null && value !== '' && value !== 0;
-    if (typed(property.landAreaSqm) || typed(property.landAreaPyeong)) { delete full.landAreaSqm; delete full.landAreaPyeong; }
-    const patch: Partial<Property> = {};
-    const filled: string[] = [];
-    const record = property as unknown as Record<string, unknown>;
-    for (const [key, value] of Object.entries(full) as [keyof Property, unknown][]) {
-      if (value == null || value === '') continue;
-      const current = record[key as string];
-      const empty = current == null || current === '' || current === 0;
-      if (!empty || value === current) continue;
-      (patch as Record<string, unknown>)[key as string] = value;
-      const label = AUTO_FILL_LABELS[key as string];
-      if (label && !filled.includes(label)) filled.push(label);
-    }
-    return { patch, filled };
+    return discoveryFillEmpty(property, result);
   },
 
   async refreshExisting(property: Property, result: PropertyDiscoveryResult) {
-    await this.persist(property.id, result);
+    await this.persist(property.id, result, property);
     const patch = this.patchFrom(result);
     const existingCandidates = await propertyDataRoomRepository.getVerificationCandidates(property.id);
     const created = [];
@@ -308,7 +231,7 @@ export const publicPropertyDiscoveryService = {
     return { persisted: true, candidateCount: created.length, candidates: created };
   },
 
-  async persist(propertyId: string, result: PropertyDiscoveryResult) {
+  async persist(propertyId: string, result: PropertyDiscoveryResult, current?: Partial<Property>) {
     if (!result.address) return;
     const now = result.collectedAt || new Date().toISOString();
     await propertyDataRoomRepository.saveDataSource({
@@ -362,13 +285,30 @@ export const publicPropertyDiscoveryService = {
       });
     }
     if (result.building) {
+      // Fields that 총괄표제부 filled are attributed to their own source, not to the 표제부 (2026-12-24, G1).
+      const recapFields = recapPropertyFields(result);
       await propertyDataRoomRepository.saveDataSource({
         id: `building-register:${propertyId}`, propertyId, resourceType: 'building_register_title',
         sourceType: 'public_api', sourceName: result.sources?.building || '국토교통부 건축HUB 건축물대장정보',
         sourceReference: result.building.rawPk || result.address.lotAddress, collectedAt: now,
         verificationStatus: 'confirmed',
-        metadata: { building: result.building, floors: result.floors || [], landUseZones: result.landUseZones || [], explicitFields: fieldList }, createdAt: now,
+        metadata: { building: titleOnlyBuilding(result.building), floors: result.floors || [], landUseZones: result.landUseZones || [], explicitFields: fieldList.filter((key) => !recapFields.includes(key)) }, createdAt: now,
       });
+      if (result.building.recapTitle && recapFields.length) {
+        await propertyDataRoomRepository.saveDataSource({
+          id: `building-register-recap:${propertyId}`, propertyId, resourceType: 'building_register_recap_title',
+          sourceType: 'public_api', sourceName: result.sources?.buildingRecap || '국토교통부 건축HUB 건축물대장 총괄표제부',
+          sourceReference: String(result.building.recapTitle.rawPk || result.address.lotAddress), collectedAt: now,
+          // A 총괄표제부 value is a register value pending human verification, never printed as a verified fact.
+          verificationStatus: 'unverified',
+          metadata: { recapTitle: result.building.recapTitle, needsHumanVerification: true, recapValues: Object.fromEntries(result.building.recapTitle.filledFields.map((key) => [key, (result.building as unknown as Record<string, unknown>)[key] ?? null])), fieldSources: result.building.fieldSources || {}, explicitFields: recapFields, semantics: 'register_recap_value_not_calculated' },
+          createdAt: now,
+        });
+      }
+      const existing = await propertyDataRoomRepository.getVerificationCandidates(propertyId);
+      for (const candidate of recapVerificationCandidates(propertyId, result, current, existing, now, () => crypto.randomUUID())) {
+        await propertyDataRoomRepository.saveVerificationCandidate(candidate);
+      }
     }
     if ((result.market?.commercial.length || 0) + (result.market?.land.length || 0) > 0) {
       await propertyDataRoomRepository.saveDataSource({

@@ -27,11 +27,18 @@ export const formatWonShort = (value: number) => {
 };
 export const perPyeongFromPerSqm = (perSqm: number) => (Number.isFinite(perSqm) && perSqm > 0 ? Math.round(perSqm * SQM_PER_PYEONG) : 0);
 
-/** Register value for display: positive numbers formatted, recorded-as-0 → 미기재, missing → 미확인. */
+export const RECAP_CANDIDATE_MARK = '(총괄표제부·후보)';
+/**
+ * Register value for display: positive numbers formatted, recorded-as-0 → 미기재, missing → 미확인. A value that
+ * 총괄표제부 filled (fieldSources) is marked as a candidate, never shown as the 표제부's own value.
+ */
 export function registerValue(building: DiscoveredBuilding | null | undefined, key: keyof DiscoveredBuilding, unit = '㎡') {
   if (!building) return '미확인';
   const value = building[key];
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return `${fmtNumber(value)}${unit}`;
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    const recap = building.fieldSources?.[String(key)] === '총괄표제부';
+    return `${fmtNumber(value)}${unit}${recap ? ` ${RECAP_CANDIDATE_MARK}` : ''}`;
+  }
   if (building.unrecordedFields?.includes(String(key)) || value === 0) return '미기재';
   return '미확인';
 }
@@ -44,7 +51,7 @@ export function buildDiscoverySummary(result: PropertyDiscoveryResult): Discover
   const facts: DiscoveryFact[] = [];
 
   const landArea = land?.landAreaSqm && land.landAreaSqm > 0 ? land.landAreaSqm : building?.landAreaSqm && building.landAreaSqm > 0 ? building.landAreaSqm : 0;
-  facts.push({ label: '토지면적', value: landArea ? `${fmtNumber(landArea)}㎡ (${fmtNumber(landArea / SQM_PER_PYEONG)}평)` : '미확인', note: land?.landAreaSqm ? 'VWorld 토지특성' : building?.landAreaSqm ? '건축물대장' : undefined });
+  facts.push({ label: '토지면적', value: landArea ? `${fmtNumber(landArea)}㎡ (${fmtNumber(landArea / SQM_PER_PYEONG)}평)` : '미확인', note: land?.landAreaSqm ? 'VWorld 토지특성' : building?.fieldSources?.landAreaSqm === '총괄표제부' ? '총괄표제부 · 확인 전 후보' : building?.landAreaSqm ? '건축물대장' : undefined });
   if (building) facts.push({ label: '연면적', value: registerValue(building, 'totalFloorAreaSqm'), note: '건축물대장' });
   if (land?.officialLandPricePerSqm) {
     facts.push({ label: '개별공시지가', value: `${formatWonShort(perPyeongFromPerSqm(land.officialLandPricePerSqm))}/평`, note: `${land.standardYear || ''} 공시 · 시세 아님`.trim() });
@@ -56,6 +63,7 @@ export function buildDiscoverySummary(result: PropertyDiscoveryResult): Discover
   if (land?.estimatedOfficialLandValue) cautions.push('공시지가 기준 토지가액은 공시지가×면적 계산값이며 매매 시세·감정가가 아닙니다.');
   if (!building && result.publicDataConfigured) cautions.push('건축물대장 표제부가 조회되지 않았습니다. 건물이 없다는 뜻이 아니라 미확인입니다.');
   if (building?.unrecordedFields?.length) cautions.push(`건축물대장에 기재되지 않은 항목이 있습니다(${building.unrecordedFields.length}개). 0이 아니라 미기재로 표시합니다.`);
+  if (building?.recapTitle) cautions.push('표제부 미기재 칸 일부는 총괄표제부 값으로 보완한 후보입니다. 검증 후보에서 사람이 확인해야 물건 정보에 반영됩니다.');
   if (type?.multipleBuildings) cautions.push('이 지번에 건축물대장 표제부가 여러 건 있습니다. 대상 건물을 선택해야 합니다(호실은 추정하지 않습니다).');
   if (market && market.totalCandidates > 0) {
     cautions.push(market.exactLotCount > 0

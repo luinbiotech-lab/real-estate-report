@@ -37,7 +37,7 @@ assert.ok(mixedDates.points.every((p) => Number.isFinite(Date.parse(p.tradeDate)
 // 2. Missing inputs never become 0 or a fake position.
 const noPrice = mp.marketPosition({ id: 'p-1', landAreaPyeong: 100 }, sources);
 assert.equal(noPrice.subjectUnitPrice, null); assert.equal(noPrice.deltaPct, null); assert.equal(noPrice.band, 'unknown');
-assert.match(noPrice.headline, /계산 불가/);
+assert.match(noPrice.headline, /대상 평당가 미입력/);
 const none = mp.marketPosition(subject, [ds('other', [row('x', '2026-01-01', 1)])]);
 assert.equal(none.count, 0); assert.equal(none.band, 'unknown'); assert.match(none.headline, /비교거래 미연결/);
 assert.equal(mp.marketPosition({ ...subject, salePrice: 9_000_000_000 }, sources).band, 'above');

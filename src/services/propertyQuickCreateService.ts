@@ -24,7 +24,7 @@ export function buildQuickProperty(result: PropertyDiscoveryResult, now: string,
 export async function createPropertyFromDiscovery(result: PropertyDiscoveryResult): Promise<Property> {
   const data = buildQuickProperty(result, new Date().toISOString(), () => crypto.randomUUID());
   await propertyRepository.create(data);
-  await publicPropertyDiscoveryService.persist(data.id, result);
+  await publicPropertyDiscoveryService.persist(data.id, result, data);
   await marketPresenceService.persist(data);
   await streetViewProvenanceService.ensure(data);
   return data;

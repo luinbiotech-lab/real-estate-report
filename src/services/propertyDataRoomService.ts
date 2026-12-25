@@ -1,5 +1,5 @@
 import { REQUIRED_DOCUMENT_TYPES } from '../domain/propertyDataRoom/labels';
-import { isVerificationFieldKey } from '../domain/propertyDataRoom/verificationFieldRegistry';
+import { approvedCandidatePatch, isVerificationFieldKey } from '../domain/propertyDataRoom/verificationFieldRegistry';
 import type { DataRoomBundle, DataRoomSummary, DataSourceType, DocumentExtractionMethod, DocumentExtractionStatus, DocumentType, MediaCategory, PropertyDocument, PropertyMedia, PropertyVerificationCandidate, VerificationDecisionStatus } from '../domain/propertyDataRoom/types';
 import { propertyDataRoomRepository } from '../repositories/propertyDataRoomRepository';
 import { spatialMediaRepository } from '../repositories/spatialMediaRepository';
@@ -221,7 +221,8 @@ export const propertyDataRoomService = {
       if (!isVerificationFieldKey(candidate.fieldKey)) throw new Error(`승인할 수 없는 필드입니다: ${candidate.fieldKey}`);
       const property = await propertyRepository.getById(candidate.propertyId);
       if (!property) throw new Error('검증 후보를 반영할 물건을 찾을 수 없습니다.');
-      const updatedProperty = { ...property, [candidate.fieldKey]: candidate.candidateValue, updatedAt: now } as Property;
+      const approvedPatch = approvedCandidatePatch(candidate.fieldKey, candidate.candidateValue);
+      const updatedProperty = { ...property, ...approvedPatch, updatedAt: now } as Property;
       return propertyDataRoomRepository.approveVerificationCandidate({
         property: updatedProperty,
         candidate: updatedCandidate,
@@ -232,7 +233,7 @@ export const propertyDataRoomService = {
         dataSource: {
           id: crypto.randomUUID(), propertyId: candidate.propertyId, fieldKey: candidate.fieldKey, sourceType: candidate.sourceType,
           sourceName: candidate.sourceName, sourceReference: candidate.sourceReference, collectedAt: now, sourceDate: candidate.sourceDate,
-          confidence: candidate.confidence, verificationStatus: 'verified', metadata: { verificationCandidateId: candidate.id }, createdAt: now,
+          confidence: candidate.confidence, verificationStatus: 'verified', metadata: { verificationCandidateId: candidate.id, explicitFields: Object.keys(approvedPatch) }, createdAt: now,
         },
       });
     }
