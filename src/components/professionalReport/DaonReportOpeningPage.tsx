@@ -1,5 +1,5 @@
 import type { ProfessionalReportViewModel } from '../../domain/professionalReport/types';
-import { reportPurposeOf, reportWording } from '../../domain/professionalReport/reportPurpose';
+import { reportFrameCopy, reportPurposeOf, reportWording } from '../../domain/professionalReport/reportPurpose';
 import { DaonLogoImage } from '../brand/DaonLogoImage';
 import { koreaDateLabel } from '../../domain/professionalReport/reportDisplayRules';
 
@@ -51,7 +51,8 @@ export function DaonReportOpeningPage({ model }: { model: ProfessionalReportView
         {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>}
     </div>
-    <p className="dcs-notice">본 보고서는 수신인의 매입 검토를 위해 작성되었으며, 작성자의 동의 없이 복제·배포할 수 없습니다.</p>
+    {/* Rehearsal v04 item 3 (PROPOSAL): '매입 검토' only for exclusive_sale. */}
+    <p className="dcs-notice">{reportFrameCopy(model.identity.reportPurpose?.value).coverNotice}</p>
     <footer className="dcs-foot"><b>{company}</b><span>고객의 가치를 먼저 생각하는 든든한 부동산 파트너</span></footer>
   </article>;
 }
