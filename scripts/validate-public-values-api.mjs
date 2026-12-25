@@ -1,8 +1,10 @@
 // Guard for GET /api/public-values (api/public-values.mjs). Part of `npm run validate:discovery`.
 // Fails on any kakao / place_id / URL / secret-shaped key or value in the output, on keys outside the whitelist,
-// on a wrong 만원 → 원 conversion, and if the endpoint does any work while its server flag is off.
-// The input below is a SAMPLE built for this check (not a real provider response). Live E2E: NOT_TESTED.
+// on a non-exact source, on unverified / estimated / sample values, on a wrong 만원 → 원 conversion, on an
+// unchecked reason code, and if the endpoint does any work while its flag, shared secret or rate limit is missing.
+// Inputs below are SAMPLE values built for this check (not provider responses). Live E2E: NOT_TESTED.
 import { readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import * as api from '../api/public-values.mjs';
 
@@ -11,7 +13,7 @@ const source = read('api/public-values.mjs');
 let passed = 0;
 const check = (ok, label) => { assert.ok(ok, label); passed += 1; };
 
-// Independent leak scan (not the endpoint's own function), so a bug in the endpoint guard cannot hide itself.
+// Independent leak scan (not the endpoint's own function).
 const KAKAO = /kakao/i, PLACE_ID = /place[_-]?id/i, URLISH = /https?:|:\/\/|www\.|\.(com|net|kr|co|io)\b/i;
 function leaks(value, path = '$') {
   const out = [];
@@ -22,41 +24,46 @@ function leaks(value, path = '$') {
 }
 check(leaks({ a: { KakaoX: 1 } }).length === 1 && leaks({ b: ['https://x.kr'] }).length === 1 && leaks({ c: { place_id: 1 } }).length === 1 && leaks({ d: 'kakaomap://x' }).length === 1, 'guard scanner itself catches kakao key, URL value, place_id key, kakao value');
 
+const V = { verificationStatus: 'verified' };
+const BLD = '국토교통부 건축HUB 건축물대장정보', VW = '국토교통부 VWorld NED 토지정보', NRG = '국토교통부 상업업무용 부동산 매매 실거래가', LT = '국토교통부 토지 매매 실거래가';
+const trade = (extra = {}) => ({ ...V, source: LT, asOf: '2026-12-01', matchLevel: 'same_dong_candidate', dealDate: '2026-09-01', dealAmountSourceUnit: '만원', sourceDealAmountTenThousandWon: 5, ...extra });
 const SAMPLE = {
-  recordClass: 'sample',
+  recordClass: 'operational',
   propertyId: 'CANARY_PROPERTY_ID', ownerName: 'CANARY_OWNER', address: 'CANARY 서울 서초구 방배동 815-11',
   kakaoPoiEvidence: [{ place_id: '123', place_url: 'https://place.map.kakao.com/123', name: 'CANARY_SHOP' }],
   sources: { address: 'Kakao Local Address API' },
   buildingRegister: {
-    source: '국토교통부 건축HUB 건축물대장정보', asOf: '2026-12-01',
-    mainUse: '제2종근린생활시설', structure: '철근콘크리트구조', groundFloors: 5, basementFloors: 1,
+    ...V, source: BLD, asOf: '2026-12-01',
+    mainUse: '제2종근린생활시설', structure: '철근콘크리트구조', groundFloors: 5, ugrndFlrCnt: '1', basementFloors: 9,
     totalFloorAreaSqm: 812.4, buildingAreaSqm: 0, completionDate: '1998-04-02',
     buildingName: 'CANARY_BUILDING', lotAddress: 'CANARY_LOT', roadAddress: 'CANARY_ROAD', rawPk: 'CANARY_PK', kakaoPlaceId: '999',
   },
-  land: { source: '국토교통부 VWorld NED 토지정보', asOf: '2026-01-01', landCategory: '대', landAreaSqm: 330.1, primaryUseZone: '제2종일반주거지역', pnu: 'CANARY_PNU', raw: { x: 'CANARY_RAW' } },
-  officialLandPrice: { source: '국토교통부 VWorld NED 토지정보', asOf: '2026-01-01', officialLandPricePerSqm: 9_870_000, standardYear: '2026', estimatedOfficialLandValue: 1 },
+  land: { ...V, source: VW, asOf: '2026-01-01', landCategory: '대', landAreaSqm: 330.1, primaryUseZone: '제2종일반주거지역', pnu: 'CANARY_PNU', raw: { x: 'CANARY_RAW' } },
+  officialLandPrice: { ...V, source: VW, asOf: '2026-01-01', officialLandPricePerSqm: 9_870_000, standardYear: '2026', estimatedOfficialLandValue: 1 },
   trades: [
-    { source: '국토교통부 상업업무용 부동산 매매 실거래가', asOf: '2026-12-01', type: 'commercial', matchLevel: 'same_dong_candidate', dealDate: '2026-10-03', dealAmount: 123456 * 10000, sourceDealAmountTenThousandWon: 123456, dealAmountSourceUnit: '만원', currency: 'KRW', buildingUse: '근린생활', buildingAreaSqm: 500, landAreaSqm: 200, jibun: 'CANARY_JIBUN', buildingName: 'CANARY_TRADE_BLDG', raw: { dealAmount: '123,456' } },
-    { source: '국토교통부 토지 매매 실거래가', asOf: '2026-12-01', type: 'land', matchLevel: 'regional_candidate', dealDate: '2026-09-01', dealAmount: 100, sourceDealAmountTenThousandWon: 100, dealAmountSourceUnit: '만원' },
-    { source: '국토교통부 토지 매매 실거래가', asOf: '2026-12-01', matchLevel: 'confirmed_same_building', dealDate: '2026-09-01', sourceDealAmountTenThousandWon: 5, dealAmountSourceUnit: '만원' },
-    { source: '국토교통부 토지 매매 실거래가', asOf: '2026-12-01', matchLevel: 'exact_lot', dealDate: '2026-08-01', sourceDealAmountTenThousandWon: 5, dealAmountSourceUnit: '만원', comparableExclusion: 'share_deal' },
-    { source: 'Kakao Local Category Search', asOf: '2026-12-01', matchLevel: 'exact_lot', dealDate: '2026-08-01', sourceDealAmountTenThousandWon: 5, dealAmountSourceUnit: '만원' },
-    { source: '국토교통부 토지 매매 실거래가', matchLevel: 'exact_lot', dealDate: '2026-08-01', sourceDealAmountTenThousandWon: 5, dealAmountSourceUnit: '만원' },
+    trade({ source: NRG, dealDate: '2026-10-03', dealAmount: 123456 * 10000, sourceDealAmountTenThousandWon: 123456, currency: 'KRW', buildingUse: '근린생활', buildingAreaSqm: 500, landAreaSqm: 200, jibun: 'CANARY_JIBUN', buildingName: 'CANARY_TRADE_BLDG', raw: { dealAmount: '123,456' } }),
+    trade({ matchLevel: 'regional_candidate', dealAmount: 100, sourceDealAmountTenThousandWon: 100 }),
+    trade({ matchLevel: 'confirmed_same_building' }),
+    trade({ matchLevel: 'exact_lot' }),
+    trade({ matchLevel: 'masked_address_candidate' }),
+    trade({ comparableExclusion: 'share_deal' }),
+    trade({ source: 'Kakao Local Category Search' }),
+    trade({ asOf: undefined }),
+    trade({ verificationStatus: 'unverified' }),
   ],
 };
 const before = JSON.stringify(SAMPLE);
 const out = api.buildPublicValues(SAMPLE);
 check(JSON.stringify(SAMPLE) === before, 'buildPublicValues does not mutate its input');
 
-// 1) No kakao / place_id / URL / canary anywhere, by both the independent scanner and the endpoint guard.
+// 1) No kakao / place_id / URL / canary anywhere.
 const found = leaks(out);
-check(found.length === 0 && api.publicValuesLeaks(out).length === 0, `no kakao key/value, place_id, URL or private canary in output ${found.join(' ')}`);
-check(!/CANARY/.test(JSON.stringify(out)), 'no private Property field (id, owner, address, lot, building name, raw) in output');
+check(found.length === 0 && api.publicValuesLeaks(out).length === 0 && !/CANARY/.test(JSON.stringify(out)), `no kakao, place_id, URL or private canary in output ${found.join(' ')}`);
 
 // 2) Exact whitelist.
 const TOP = ['status', 'recordClass', 'buildingRegister', 'land', 'officialLandPrice', 'transactionCandidates'];
 const SEC = {
-  buildingRegister: ['source', 'asOf', 'mainUse', 'structure', 'groundFloors', 'undergroundFloors', 'totalFloorAreaSqm', 'buildingAreaSqm', 'approvalDate'],
+  buildingRegister: ['source', 'asOf', 'mainUse', 'structure', 'groundFloors', 'undergroundFloors', 'undergroundFloorsNote', 'totalFloorAreaSqm', 'buildingAreaSqm', 'approvalDate'],
   land: ['source', 'asOf', 'landCategory', 'landAreaSqm', 'useZone'],
   officialLandPrice: ['source', 'asOf', 'pricePerSqmKrw', 'baseYear'],
 };
@@ -67,66 +74,113 @@ const extra = [
   ...out.transactionCandidates.flatMap((t) => Object.keys(t).filter((k) => !TRADE.includes(k))),
 ];
 check(extra.length === 0, `only whitelisted keys ${extra.join(',')}`);
+check(out.buildingRegister && out.land && out.officialLandPrice && out.recordClass === 'operational', 'verified operational sections survive');
+check(out.buildingRegister.undergroundFloors === 1 && out.buildingRegister.undergroundFloorsNote === undefined && out.buildingRegister.approvalDate === '1998-04-02' && out.buildingRegister.buildingAreaSqm === undefined && out.land.useZone === '제2종일반주거지역' && out.officialLandPrice.pricePerSqmKrw === 9_870_000 && out.officialLandPrice.baseYear === 2026,
+  'RER names mapped to contract names; raw ugrndFlrCnt preferred over normalized basementFloors; register 0 area dropped');
 
-// 3) Every section carries a public source and a YYYY-MM-DD 기준일; a kakao-sourced or undated section is dropped whole.
-const groups = [out.buildingRegister, out.land, out.officialLandPrice, ...out.transactionCandidates];
-check(groups.every((g) => g && /국토교통부/.test(g.source) && /^\d{4}-\d{2}-\d{2}$/.test(g.asOf)), 'every section has a public source and asOf');
-check(out.buildingRegister.undergroundFloors === 1 && out.buildingRegister.approvalDate === '1998-04-02' && out.buildingRegister.buildingAreaSqm === undefined && out.land.useZone === '제2종일반주거지역' && out.officialLandPrice.pricePerSqmKrw === 9_870_000 && out.officialLandPrice.baseYear === 2026,
-  'RER names mapped to contract names (basementFloors→undergroundFloors, completionDate→approvalDate, primaryUseZone→useZone, officialLandPricePerSqm→pricePerSqmKrw, standardYear→baseYear); register 0 = 미기재 is dropped');
+// 3) Exact source IDs only, real dates, verified facts only.
+const bld = (extraFields) => api.buildPublicValues({ recordClass: 'operational', buildingRegister: { ...V, source: BLD, asOf: '2026-12-01', mainUse: '업무시설', ...extraFields } }).buildingRegister;
+const nearMisses = [`${BLD} AI 추정`, `${BLD} `, ` ${BLD}`, '국토교통부', '국토교통부 건축HUB', 'AI 추정 국토교통부 건축HUB 건축물대장정보', VW, 'Kakao Local Address API', '건축물대장'];
+check(bld({}) !== undefined && nearMisses.every((s) => bld({ source: s }) === undefined), `only exact allowed source IDs pass (${nearMisses.length} near misses dropped)`);
+check(api.buildPublicValues({ recordClass: 'operational', land: { ...V, source: BLD, asOf: '2026-01-01', landCategory: '대' } }).land === undefined, 'a source allowed for one section does not pass for another');
+const badDates = ['2026-02-31', '2026-02-29', '2026-13-01', '2026-00-10', '2026-04-31', '1899-12-31', '2026-1-01', '20261201', ''];
+check(bld({ asOf: '2024-02-29' }) !== undefined && badDates.every((d) => bld({ asOf: d }) === undefined) && badDates.every((d) => api.realDate(d) === undefined) && bld({ approvalDate: '2026-02-31' })?.approvalDate === undefined, `calendar-checked dates: ${badDates.join(',')} rejected, 2024-02-29 accepted`);
+const nonFacts = [{ verificationStatus: 'unverified' }, { verificationStatus: undefined }, { verificationStatus: 'pending' }, { estimated: true }, { aiInference: true }, { calculated: true }, { valueBasis: 'estimated' }, { basis: 'ai_inference' }, { valueBasis: 'needs_on_site_verification' }];
+check(nonFacts.every((f) => bld(f) === undefined), `unverified / estimated / calculated / AI-inferred sections dropped (${nonFacts.length})`);
 
-// 4) Trades: candidates only, 4 match levels, KRW = 만원 × 10000, mismatched amount dropped.
+// 4) recordClass: only operational is public; sample / qa_fixture / unknown / missing → null (no values).
+check(['sample', 'qa_fixture', 'unknown', undefined, '', 'OPERATIONAL'].every((rc) => api.buildPublicValues({ ...SAMPLE, recordClass: rc }) === null) && api.buildPublicValues(null) === null && api.buildPublicValues([]) === null, 'non-operational / unknown recordClass → no public values');
+
+// 5) Trades: candidates only, default levels same_dong + regional, KRW = 만원 × 10000, mismatched amount dropped, cap 20.
 const [t1, t2] = out.transactionCandidates;
-check(out.transactionCandidates.length === 2, `only 2 trade candidates survive (unknown level, excluded deal, kakao source, missing asOf dropped): ${out.transactionCandidates.length}`);
+check(out.transactionCandidates.length === 2 && out.transactionCandidates.every((t) => api.PUBLIC_TRADE_LEVELS.includes(t.matchLevel)), `only same_dong / regional verified candidates survive (exact_lot, masked, unknown level, excluded, kakao source, no asOf, unverified dropped): ${out.transactionCandidates.length}`);
+check(JSON.stringify(api.PUBLIC_TRADE_LEVELS) === JSON.stringify(['same_dong_candidate', 'regional_candidate']), 'exact_lot and masked_address_candidate are off by default');
 check(t1.matchLevel === 'same_dong_candidate' && t1.dealAmount === 1_234_560_000 && t1.sourceDealAmountTenThousandWon === 123456 && t1.dealAmountSourceUnit === '만원' && t1.currency === 'KRW', 'dealAmount KRW = 만원 × 10000, source value and unit kept');
-check(t2.matchLevel === 'regional_candidate' && t2.dealAmount === undefined && t2.sourceDealAmountTenThousandWon === undefined && t2.dealDate === '2026-09-01', 'normalized dealAmount that disagrees with 만원 × 10000 → amount dropped, not guessed');
-const one = (extraFields) => api.buildPublicValues({ trades: [{ source: '국토교통부 토지 매매 실거래가', asOf: '2026-12-01', matchLevel: 'exact_lot', dealDate: '2026-01-01', dealAmountSourceUnit: '만원', ...extraFields }] }).transactionCandidates[0];
+check(t2.matchLevel === 'regional_candidate' && t2.dealAmount === undefined && t2.sourceDealAmountTenThousandWon === undefined && t2.dealDate === '2026-09-01', 'normalized dealAmount that disagrees with 만원 × 10000 → amount dropped');
+const one = (f) => api.buildPublicValues({ recordClass: 'operational', trades: [trade(f)] }).transactionCandidates[0];
 check(one({ sourceDealAmountTenThousandWon: 1 })?.dealAmount === 10000 && one({ sourceDealAmountTenThousandWon: 1, dealAmount: 10000, currency: 'KRW' })?.dealAmount === 10000, 'boundary 1만원 = 10,000원');
 const maxManwon = Math.floor(Number.MAX_SAFE_INTEGER / 10000);
-const bad = [0, -5, 1.5, NaN, Infinity, maxManwon + 1, 1e15];
-check(bad.every((v) => api.manwonToKrw(v) === undefined && one({ sourceDealAmountTenThousandWon: v })?.dealAmount === undefined) && api.manwonToKrw(maxManwon) === maxManwon * 10000, 'bad 만원 values never become an amount (no 0원), max safe value passes');
+check([0, -5, 1.5, NaN, Infinity, maxManwon + 1, 1e15].every((v) => api.manwonToKrw(v) === undefined && one({ sourceDealAmountTenThousandWon: v })?.dealAmount === undefined) && api.manwonToKrw(maxManwon) === maxManwon * 10000, 'bad 만원 values never become an amount (no 0원)');
 check(one({ sourceDealAmountTenThousandWon: 100, currency: 'USD' })?.dealAmount === undefined && one({ sourceDealAmountTenThousandWon: 100, dealAmountSourceUnit: '원' })?.dealAmount === undefined, 'non-KRW currency or non-만원 unit → amount dropped');
+const many = api.buildPublicValues({ recordClass: 'operational', trades: Array.from({ length: 25 }, (_, i) => trade({ dealDate: `2026-01-${String(i + 1).padStart(2, '0')}` })) });
+check(api.MAX_TRADE_CANDIDATES === 20 && many.transactionCandidates.length === 20 && many.transactionCandidates[19].dealDate === '2026-01-20', `trade candidates capped at 20 (${many.transactionCandidates.length})`);
 
-// 5) Kakao / URL / secret variants placed inside whitelisted keys never pass.
+// 6) Basement floors: a stated 0 shows as 0 with '0 또는 미기재'.
+check(bld({ ugrndFlrCnt: '0' })?.undergroundFloors === 0 && bld({ ugrndFlrCnt: '0' })?.undergroundFloorsNote === '0 또는 미기재' && bld({ basementFloors: 0 })?.undergroundFloorsNote === '0 또는 미기재' && bld({ ugrndFlrCnt: '2' })?.undergroundFloorsNote === undefined && bld({ ugrndFlrCnt: '' })?.undergroundFloors === undefined && bld({ ugrndFlrCnt: -1 })?.undergroundFloors === undefined,
+  "basement 0 kept as 0 and labelled '0 또는 미기재'; blank / negative dropped");
+
+// 7) Kakao / URL / secret variants inside whitelisted values never pass; the output guard throws on leaks.
 const variants = ['KAKAO', 'KaKao맵', 'https://place.map.kakao.com/1', 'kakaomap://place?id=1', 'place_id=1', 'www.example.com', 'placeId 99', 'serviceKey=abc', 'Bearer abc', 'eyJhbGciOiJIUzI1NiJ9.x'];
-const vs = variants.map((v) => api.buildPublicValues({ buildingRegister: { source: '국토교통부 건축HUB 건축물대장정보', asOf: '2026-12-01', mainUse: v, structure: '조적조' } }));
-check(vs.every((x) => x.buildingRegister && x.buildingRegister.mainUse === undefined && leaks(x).length === 0), `kakao/URL/secret variants in a whitelisted value are dropped (${variants.length})`);
-check(api.buildPublicValues({ buildingRegister: { source: 'Kakao Local Address API', asOf: '2026-12-01', mainUse: '업무시설' } }).buildingRegister === undefined, 'kakao as source → whole section dropped');
+check(variants.every((v) => { const x = bld({ mainUse: v, structure: '조적조' }); return x && x.mainUse === undefined && leaks(x).length === 0; }), `kakao/URL/secret variants in a whitelisted value are dropped (${variants.length})`);
 assert.throws(() => api.assertPublicValuesClean({ status: 'OK', kakao: 1 })); assert.throws(() => api.assertPublicValuesClean({ a: 'https://x.kr' })); passed += 1;
 
-// 6) HTTP: flag off does no work at all.
+// 8) HTTP: fail closed.
 const res = () => { const r = { statusCode: 0, headers: {}, body: '' }; r.setHeader = (k, v) => { r.headers[k.toLowerCase()] = v; }; r.end = (b) => { r.body = b; }; return r; };
 const trap = new Proxy({}, { get() { throw new Error('request touched while disabled'); } });
 let resolveCalls = 0; const spy = async () => { resolveCalls += 1; return SAMPLE; };
+let limitCalls = 0; const allow = async () => { limitCalls += 1; return true; };
 const realFetch = globalThis.fetch; let netCalls = 0; globalThis.fetch = async () => { netCalls += 1; return new Response('{}'); };
-const offEnvs = [{}, { PUBLIC_VALUES_API_ENABLED: '1' }, { PUBLIC_VALUES_API_ENABLED: 'TRUE' }, { PUBLIC_VALUES_API_ENABLED: 'false' }];
-for (const env of offEnvs) {
-  const r = res(); await api.createPublicValuesHandler({ env, resolve: spy })(trap, r);
-  const body = JSON.parse(r.body);
-  check(r.statusCode === 404 && body.status === 'NOT_CONNECTED' && body.message === '데이터 미연결' && body.reason === 'disabled', `flag off (${JSON.stringify(env)}) → 404 NOT_CONNECTED`);
-}
-check(resolveCalls === 0 && netCalls === 0, 'flag off → request not read, resolver not called, no network');
+const SECRET = randomBytes(24).toString('hex'); // generated per run, never stored
+const run = async (opts, request) => { const r = res(); await api.createPublicValuesHandler(opts)(request, r); return { http: r.statusCode, headers: r.headers, ...JSON.parse(r.body) }; };
 
-// 7) HTTP with the flag on.
-const on = { PUBLIC_VALUES_API_ENABLED: 'true' };
-const call = async (url, { method = 'GET', resolve = spy } = {}) => { const r = res(); await api.createPublicValuesHandler({ env: on, resolve })({ method, url, headers: {} }, r); return { http: r.statusCode, headers: r.headers, ...JSON.parse(r.body) }; };
+for (const env of [{}, { PUBLIC_VALUES_API_ENABLED: '1' }, { PUBLIC_VALUES_API_ENABLED: 'TRUE' }, { PUBLIC_VALUES_API_ENABLED: 'false' }, { PUBLIC_VALUES_SHARED_SECRET: SECRET }]) {
+  const b = await run({ env, resolve: spy, rateLimit: allow }, trap);
+  check(b.http === 404 && b.status === 'NOT_CONNECTED' && b.message === '데이터 미연결' && b.reason === 'disabled', `flag off (${Object.keys(env).join(',') || 'empty'}) → 404 NOT_CONNECTED, request untouched`);
+}
+const guardCases = [
+  [{ PUBLIC_VALUES_API_ENABLED: 'true' }, allow],
+  [{ PUBLIC_VALUES_API_ENABLED: 'true', PUBLIC_VALUES_SHARED_SECRET: 'short' }, allow],
+  [{ PUBLIC_VALUES_API_ENABLED: 'true', PUBLIC_VALUES_SHARED_SECRET: SECRET }, undefined],
+  [{ PUBLIC_VALUES_API_ENABLED: 'true', PUBLIC_VALUES_SHARED_SECRET: SECRET }, 'yes'],
+];
+for (const [env, rateLimit] of guardCases) {
+  const b = await run({ env, resolve: spy, rateLimit }, trap);
+  check(b.http === 503 && b.reason === 'guard_missing', 'flag on without shared secret (≥32) or rate limiter → 503 guard_missing, request untouched');
+}
+check(resolveCalls === 0 && limitCalls === 0 && netCalls === 0, 'disabled / guard missing → resolver, limiter and network never called');
+const defaultHandler = res(); await api.default(trap, defaultHandler);
+check(defaultHandler.statusCode === 404 || defaultHandler.statusCode === 503, 'default export has no rate limiter and stays closed');
+
+const on = { PUBLIC_VALUES_API_ENABLED: 'true', PUBLIC_VALUES_SHARED_SECRET: SECRET };
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-const post = await call(`/api/public-values?ref=${ID}`, { method: 'POST' });
-const bads = await Promise.all(['', '?ref=', '?ref=abc', '?ref=../x', `?ref=${ID}x`, '?query=서울 서초구 방배동 815-11', '?ref=PROPERTY-0001'].map((q) => call(`/api/public-values${q}`)));
-check(post.http === 405 && bads.every((b) => b.http === 404 && b.reason === 'not_found') && resolveCalls === 0, 'non-GET 405; missing/non-UUID ref or an address query → 404 not_found, resolver not called');
-const stub = await call(`/api/public-values?ref=${ID}`, { resolve: api.resolvePublishedPublicValues });
-check(stub.http === 503 && stub.status === 'NOT_CONNECTED' && stub.reason === 'resolver_not_connected' && stub.headers['cache-control'] === 'no-store', 'default resolver is a stub: 503 NOT_CONNECTED (DB not connected), never 200');
-const unknown = await call(`/api/public-values?ref=${ID}`, { resolve: async () => null });
-const thrown = await call(`/api/public-values?ref=${ID}`, { resolve: async () => { throw new Error('db down'); } });
-check(unknown.http === 404 && unknown.reason === 'not_found' && thrown.http === 503 && thrown.reason === 'upstream_error', 'unknown / unpublished / withdrawn id → same 404 as a bad ref; resolver error → 503');
-const ok = await call(`/api/public-values?ref=${ID.toUpperCase()}`);
-check(ok.http === 200 && ok.status === 'OK' && leaks(ok).length === 0 && resolveCalls === 1, 'mock resolver → 200 with sanitized body only');
+const req = (q = `?ref=${ID}`, { method = 'GET', key = SECRET, ip = '203.0.113.9' } = {}) => ({ method, url: `/api/public-values${q}`, headers: { ...(key === null ? {} : { 'x-public-values-key': key }), ...(ip ? { 'x-forwarded-for': ip } : {}) } });
+const H = (extraOpts = {}) => ({ env: on, resolve: spy, rateLimit: allow, ...extraOpts });
+
+const post = await run(H(), req(undefined, { method: 'POST' }));
+const auth = await Promise.all([null, '', 'wrong', SECRET.slice(0, -1), `${SECRET}x`, SECRET.toUpperCase()].map((key) => run(H(), req(undefined, { key }))));
+check(post.http === 405 && auth.every((b) => b.http === 401 && b.reason === 'unauthorized') && resolveCalls === 0 && limitCalls === 0, 'non-GET 405; missing / wrong shared key → 401 before rate limit and resolver');
+const limited = await run(H({ rateLimit: async () => false }), req());
+const limitThrows = await run(H({ rateLimit: async () => { throw new Error('x'); } }), req());
+const noIp = await run(H(), req(undefined, { ip: '' }));
+const truthy = await run(H({ rateLimit: async () => 1 }), req());
+check([limited, limitThrows, noIp, truthy].every((b) => b.http === 429 && b.reason === 'rate_limited') && resolveCalls === 0, 'limiter false / error / non-true / no client IP → 429, resolver not called');
+const bads = await Promise.all(['', '?ref=', '?ref=abc', '?ref=../x', `?ref=${ID}x`, '?query=서울 서초구 방배동 815-11', '?ref=PROPERTY-0001'].map((q) => run(H(), req(q))));
+check(bads.every((b) => b.http === 404 && b.reason === 'not_found') && resolveCalls === 0, 'missing / non-UUID ref or an address query → 404 not_found, resolver not called');
+
+const stub = await run(H({ resolve: api.resolvePublishedPublicValues }), req());
+check(stub.http === 503 && stub.status === 'NOT_CONNECTED' && stub.reason === 'resolver_not_connected' && stub.headers['cache-control'] === 'no-store', 'default resolver is a stub: 503 NOT_CONNECTED, never 200');
+const unknown = await run(H({ resolve: async () => null }), req());
+const thrown = await run(H({ resolve: async () => { throw new Error('db down'); } }), req());
+const sample = await run(H({ resolve: async () => ({ ...SAMPLE, recordClass: 'sample' }) }), req());
+check(unknown.http === 404 && unknown.reason === 'not_found' && thrown.http === 503 && thrown.reason === 'upstream_error' && sample.http === 404 && sample.reason === 'not_found' && !('buildingRegister' in sample), 'unknown / unpublished id and sample listing → same 404 with no values; resolver error → 503');
+const odd = ['https://evil.example/kakao', 'secret-token-xyz', 'guard_missing', 'disabled', 42, undefined];
+const oddOut = await Promise.all(odd.map((reason) => run(H({ resolve: async () => ({ status: 'NOT_CONNECTED', reason }) }), req())));
+check(oddOut.every((b) => b.http === 503 && b.reason === 'not_connected') && odd.every((r) => api.notConnected(r).reason === 'not_connected' || api.REASON_CODES.includes(r)) && api.notConnected('https://x.kr').reason === 'not_connected', 'resolver reason not on the resolver allow-list → not_connected (never echoed)');
+
+const leakyBuild = await run(H({ build: () => ({ status: 'OK', recordClass: 'operational', transactionCandidates: [], kakaoPlaceId: '1' }) }), req());
+check(leakyBuild.http === 500 && leakyBuild.reason === 'guard_blocked' && !JSON.stringify(leakyBuild).includes('kakaoPlaceId'), 'output guard runs on every 200 body: a leaking body → 500 guard_blocked');
+const callsBefore = resolveCalls;
+const ok = await run(H(), req(`?ref=${ID.toUpperCase()}`));
+check(ok.http === 200 && ok.status === 'OK' && leaks(ok).length === 0 && resolveCalls === callsBefore + 1 && limitCalls >= 1, 'all guards satisfied + mock resolver → 200 with sanitized body only');
 globalThis.fetch = realFetch;
 check(netCalls === 0, 'endpoint never calls the network itself');
 
-// 8) Static: no provider code, no Kakao call, no secret env, no logging; flag is the only env read.
+// 9) Static: no provider code, no Kakao call, no secret value, no logging; resolver spec note present.
 const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-check(!/^\s*import\s/m.test(code) && !/property-discovery|providerProxy|dapi\.|KAKAO_(REST|JS|API|ADMIN)|process\.env\.KAKAO|DATA_GO_KR|VWORLD_API_KEY|SUPABASE|SERVICE_ROLE|console\.|fetch\(/.test(code), 'endpoint imports nothing, calls no provider, reads no secret, does not log');
-check(!/process\.env\s*(\.|\[)/.test(code) && /env\?\.\[PUBLIC_VALUES_FLAG\]/.test(code) && /PUBLIC_VALUES_FLAG = 'PUBLIC_VALUES_API_ENABLED'/.test(code) && /=== 'true'/.test(code), 'only the server flag is read from env, and only the exact string true enables it');
-check(!/PUBLIC_VALUES_API_ENABLED/.test(read('vercel.json')) && !/VITE_PUBLIC_VALUES/.test(source), 'flag not set in vercel.json and not a browser (VITE_) variable');
+const imports = [...code.matchAll(/^\s*import\s.*from\s+'([^']+)'/gm)].map((m) => m[1]);
+check(imports.join() === 'node:crypto' && !/property-discovery|providerProxy|dapi\.|KAKAO_(REST|JS|API|ADMIN)|process\.env\.KAKAO|DATA_GO_KR|VWORLD_API_KEY|SUPABASE|SERVICE_ROLE|console\.|fetch\(/.test(code), 'endpoint imports only node:crypto, calls no provider, reads no provider secret, does not log');
+check(!/process\.env\s*(\.|\[)/.test(code) && /env\?\.\[PUBLIC_VALUES_FLAG\] === 'true'/.test(code), 'env read only through the flag / secret constants; exact string true enables');
+check(!/PUBLIC_VALUES_(API_ENABLED|SHARED_SECRET)/.test(read('vercel.json')) && !/VITE_PUBLIC_VALUES/.test(source), 'flag / secret not set in vercel.json and not a browser (VITE_) variable');
+check(/status = 'published'/.test(source) && /단일 조회/.test(source) && /같은 시간/.test(source), "resolver spec note: one query filtered on status='published', same timing for unknown and unpublished ids");
 
 console.log(`public-values API guard: ${passed} checks passed`);
