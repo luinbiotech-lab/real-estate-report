@@ -45,6 +45,7 @@ assert.match(cover, /\.filter\(\(\[, value\]\) => value && value\.trim\(\)\);[\s
 assert.match(cover, /reportFrameCopy\([^)]*\)\.coverNotice/, 'cover prints the purpose-aware notice');
 const purposeSrc = readFileSync(new URL('../src/domain/professionalReport/reportPurpose.ts', import.meta.url), 'utf8');
 const notices = [...purposeSrc.matchAll(/coverNotice: '([^']*)'/g)].map((m) => m[1]);
+assert.equal(notices.length, (purposeSrc.match(/coverNotice\s*:/g) || []).length - 1, 'every coverNotice value is a checkable single-quoted string (minus the interface field)');
 assert.ok(notices.length >= 2 && notices.every((n) => /복제·배포할 수 없습니다/.test(n)), 'cover confidentiality line');
 assert.doesNotMatch(cover, /mainImage|<img/, 'cover stays photo-free (2026-11-05 decision)');
 console.log('PASS rent roll + cover: rent-only yield excludes 관리비, blank/none paths, guards, labels, cover figures');
