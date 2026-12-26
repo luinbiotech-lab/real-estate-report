@@ -149,7 +149,42 @@ export function scenarioEvidence(title: string, facts: ScenarioFacts): string[] 
 }
 
 /*
- * 3. "확인된" comparables wording (rehearsal 2026-12-24 item 9, PROPOSAL awaiting 루치오's approval): 7P says "확인된"
+ * 3. Numbered cards (rehearsal B1, 2026-12-24): numbers follow the cards that actually print. A hidden empty card never
+ *    leaves a gap, so the list always starts at 01.
+ */
+export function numberVisible<T extends { copy: string }>(items: T[]): Array<T & { index: number }> {
+  return items.filter((item) => (item.copy ?? '').trim()).map((item, i) => ({ ...item, index: i + 1 }));
+}
+
+/*
+ * 4. Page source line (rehearsal B3, 2026-12-24): "현장 확인" is printed only when the Data Room records an on-site check
+ *    (spatial verificationStatus 'field_checked'). Otherwise the page cites the register alone, never an unperformed check.
+ */
+type FieldCheckRows = Array<{ verificationStatus?: string | null }> | undefined;
+export function hasFieldCheckRecord(spatial: { floorPlans?: FieldCheckRows; spaces?: FieldCheckRows; media?: FieldCheckRows } | null | undefined): boolean {
+  if (!spatial) return false;
+  return [spatial.floorPlans, spatial.spaces, spatial.media].some((rows) => (rows ?? []).some((row) => row?.verificationStatus === 'field_checked'));
+}
+
+export function profileSourceLine(fieldChecked: boolean): string {
+  return fieldChecked ? '자료기준: 건축물대장·현장 확인' : '자료기준: 건축물대장';
+}
+
+/*
+ * Page 3 location source: only a field check of the surroundings counts, i.e. a field_checked spatial media item whose
+ * type is location evidence (roadview / map / drone). Floor plans, spaces and plain photos (which may be interior) do not.
+ */
+const LOCATION_MEDIA_TYPES = new Set(['roadview_capture', 'map_capture', 'drone_image']);
+export function hasLocationFieldCheckRecord(spatial: { media?: Array<{ mediaType?: string | null; verificationStatus?: string | null }> } | null | undefined): boolean {
+  return (spatial?.media ?? []).some((row) => row?.verificationStatus === 'field_checked' && LOCATION_MEDIA_TYPES.has(String(row?.mediaType ?? '')));
+}
+
+export function locationSourceLine(fieldChecked: boolean): string {
+  return fieldChecked ? '입지표현: 공개 지도·현장 확인 기준' : '입지표현: 공개 지도 기준';
+}
+
+/*
+ * 5. "확인된" comparables wording (rehearsal 2026-12-24 item 9, PROPOSAL awaiting 루치오's approval): 7P says "확인된"
  *    (page 4 footer and price-position text, page 7 acquisition fallback) and "입지 프리미엄" only when every comparable is
  *    'verified'. 'confirmed' is NOT enough: comparableTransactionService marks a set 'confirmed' after transcription from
  *    the provider text ("독립 공식 원천 검증 미완료"). Whether 'confirmed' should also count is the owner's call.

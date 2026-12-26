@@ -2,7 +2,7 @@ import { detailPagePlan, equalColumns, type DetailPageId } from '../../domain/pr
 import { askingPosition, estimateScopeLabel, formatEok, officialMultipleLine, priceLayerCells, PRICE_ESTIMATE_METHOD_NOTE } from '../../domain/professionalReport/priceLayerView';
 import type { ReactNode } from 'react';
 import { DaonLogoImage } from '../brand/DaonLogoImage';
-import { acquisitionFallbackCopy, buildingAgeDisplay, comparableSourceLine, comparablesVerified, comparableUnitDisplay, coverageDisplay, floorAreaRatioDisplay, koreaDateLabel, locationReasonTitle, priceBasisCopy, scenarioEvidence, shortOrFirstLine } from '../../domain/professionalReport/reportDisplayRules';
+import { acquisitionFallbackCopy, buildingAgeDisplay, comparableSourceLine, comparablesVerified, comparableUnitDisplay, coverageDisplay, floorAreaRatioDisplay, hasFieldCheckRecord, hasLocationFieldCheckRecord, koreaDateLabel, locationReasonTitle, locationSourceLine, numberVisible, priceBasisCopy, profileSourceLine, scenarioEvidence, shortOrFirstLine } from '../../domain/professionalReport/reportDisplayRules';
 import { reportFrameCopy, reportWording } from '../../domain/professionalReport/reportPurpose';
 import { formatManwon } from '../../domain/lease/leaseRoll';
 import type { ReportSnapshot } from '../../domain/propertyDataRoom/types';
@@ -259,6 +259,18 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
     ['확장성', firstOf(model.investment.developmentPlan), 'chart'],
     ['검증', joinPresent(' · ', display(model.land.zoning), display(model.building.completionDate) && `사용승인 ${display(model.building.completionDate)}`, '건축물대장·토지이용계획 기준, 계약 전 재확인'), 'search'],
   ] as Array<[string, string, DetailIconName]>).filter(([, text]) => has(text));
+  // Rehearsal B3 (2026-12-24): '현장 확인' wording only when the Data Room records a field check.
+  const fieldChecked = hasFieldCheckRecord(model.spatial);
+  // Rehearsal B1 (2026-12-24): numbers follow the printed cards, so an empty first card never leaves the list starting at 02.
+  const p1SidePoints = numberVisible([
+    { title: '즉시 활용성', copy: display(model.pricing.occupancyStatus), field: '명도상태' },
+    { title: '도로·접근 조건', copy: display(model.land.roadCondition), field: '도로조건' },
+  ]);
+  const p5RoadmapPoints = numberVisible<{ title: string; copy: string; field: string; icon: DetailIconName }>([
+    { icon: 'building', title: '즉시 사용', copy: display(model.pricing.occupancyStatus), field: '명도상태' },
+    { icon: 'chart', title: '리포지셔닝', copy: display(model.investment.features, '파사드·동선·공간 재구성 검토'), field: '특징' },
+    { icon: 'edit', title: '중장기 검토', copy: display(model.investment.developmentPlan, '리노베이션 또는 신축 여부 검토'), field: '개발계획' },
+  ]);
   const occupancyParking = joinPresent(' · ', display(model.pricing.occupancyStatus), parkingField && `현장 주차 ${parkingField}${parkingFieldNote}`);
 
   return <div className="daon-detail-master" data-template-id={DAON_DETAIL_MASTER_TEMPLATE_ID} data-template-version={DAON_DETAIL_MASTER_TEMPLATE_VERSION}>
@@ -267,8 +279,7 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
         <div className="dd-p1-hero"><ImageSlot src={hero} caption="대표 외관" /><div className="dd-hero-copy"><b>{heroStatement}</b><span>실사용 + 리포지셔닝 + 장기 가치</span></div>{!hero && p1Facts.length > 1 && <div className="dd-p1-facts">{p1Facts.map(([label, value]) => <div key={label}><small>{label}</small><b>{value}</b></div>)}</div>}</div>
         <div className="dd-p1-side" style={{ gridTemplateRows: display(model.pricing.salePrice) ? (p1SideCount ? `34mm ${equalColumns(p1SideCount)}` : '34mm') : equalColumns(Math.max(p1SideCount, 1)) }}>
           {display(model.pricing.salePrice) && <section className="dd-price-card"><small>희망매매가</small><strong>{display(model.pricing.salePrice)}</strong><span>{model.identity.address.display}</span></section>}
-          <NumberedPoint index={1} title="즉시 활용성" copy={display(model.pricing.occupancyStatus)} field="명도상태" />
-          <NumberedPoint index={2} title={'도로·접근 조건'} copy={display(model.land.roadCondition)} field="도로조건" />
+          {p1SidePoints.map((point) => <NumberedPoint key={point.field} index={point.index} title={point.title} copy={point.copy} field={point.field} />)}
         </div>
       </div>
       {p1Basis.length >= 3 && <SectionBar right="KEY INVESTMENT POINTS">{frame.p1PointsBar}</SectionBar>}
@@ -278,7 +289,7 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
       <Insight icon="building" title={frame.p1InsightTitle} copy={display(model.investment.overallOpinion, '현재 활용, 리포지셔닝, 장기 보유가치를 함께 검토할 수 있도록 자료를 확정합니다.')} field="종합의견" />
     </Page>
 
-    <Page page={2} number={pageNumber(2)} eyebrow="PROPERTY PROFILE" title="물건 개요 및 층별 구성" en="PROPERTY PROFILE" source="자료기준: 건축물대장·현장 확인" subtitle="공적자료와 현장 이용을 함께 보는 자산 구성" snapshot={snapshot} model={model}>
+    <Page page={2} number={pageNumber(2)} eyebrow="PROPERTY PROFILE" title="물건 개요 및 층별 구성" en="PROPERTY PROFILE" source={profileSourceLine(fieldChecked)} subtitle="공적자료와 현장 이용을 함께 보는 자산 구성" snapshot={snapshot} model={model}>
       <SectionBar>자산 개요</SectionBar>
       <div className={`dd-profile-grid${hero ? '' : ' no-photo'}`}><ImageSlot src={hero} caption="본건 외관" /><div className="dd-info-table">{visibleFacts.map(([label, value]) => <InfoRow key={label} label={label} value={value} />)}</div></div>
       {leaseRows.length > 0 && <>
@@ -304,7 +315,7 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
       <Insight compact icon="building" title="현재 활용을 존중하면서 다음 용도를 설계할 수 있습니다." copy={display(model.investment.recommendedUse, '활용 방향은 용도지역별 허용 용도 확인과 인허가·현장검토 후 확정합니다.')} field="추천용도" />
     </Page>
 
-    {shows(3) && <Page page={3} number={pageNumber(3)} eyebrow="LOCATION LEVERAGE" title="입지 분석" en="LOCATION LEVERAGE" source="입지표현: 공개 지도·현장 확인 기준" subtitle={frame.p3Subtitle} snapshot={snapshot} model={model}>
+    {shows(3) && <Page page={3} number={pageNumber(3)} eyebrow="LOCATION LEVERAGE" title="입지 분석" en="LOCATION LEVERAGE" source={locationSourceLine(hasLocationFieldCheckRecord(model.spatial))} subtitle={frame.p3Subtitle} snapshot={snapshot} model={model}>
       <SectionBar right="LOCATION MAP">입지의 핵심 구조</SectionBar>
       {/* 2026-12-16 루치오: "지도를 표시하는 공간이 너무 작다" → the map spans the full page width, the cards sit in one row below. */}
       <div className={`dd-location-grid${map ? ' map-wide' : ' no-map'}`}><div className="dd-map-wrap"><ImageSlot src={map} caption="입지 지도" className={autoMap ? 'map auto-map' : 'map'} /></div><div className="dd-location-cards" style={map ? { gridTemplateColumns: equalColumns(p3CardCount) } : { gridTemplateRows: equalColumns(p3CardCount) }}><GoldCard icon="pin" title={'도로 접근성'} copy={display(model.land.roadCondition)} field="도로조건" /><GoldCard icon="people" title="생활권 안의 목적형 자산" copy={display(model.location.locationAnalysis)} field="입지분석" /><GoldCard icon="chart" title="실사용 매수자에게 맞는 규모" copy={joinPresent(' ', display(model.land.landAreaPyeong), '토지 규모와 기존 건물 활용성을 함께 검토합니다.')} /></div></div>
@@ -348,7 +359,7 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
 
     {shows(5) && <Page page={5} number={pageNumber(5)} eyebrow="VALUE CREATION SCENARIOS" title="가치 확장 시나리오" en="VALUE CREATION SCENARIOS" source="활용 제안은 인허가·구조·소방·주차 등 별도 검토가 필요합니다" subtitle={frame.p5Subtitle} snapshot={snapshot} model={model}>
       <SectionBar right="VALUE CREATION ROADMAP">가치 확장 로드맵</SectionBar>
-      <div className="dd-roadmap" style={{ gridTemplateColumns: equalColumns(p5RoadmapCount) }}><NumberedPoint icon="building" index={1} title="즉시 사용" copy={display(model.pricing.occupancyStatus)} field="명도상태" /><NumberedPoint icon="chart" index={2} title="리포지셔닝" copy={display(model.investment.features, '파사드·동선·공간 재구성 검토')} field="특징" /><NumberedPoint icon="edit" index={3} title="중장기 검토" copy={display(model.investment.developmentPlan, '리노베이션 또는 신축 여부 검토')} field="개발계획" /></div>
+      <div className="dd-roadmap" style={{ gridTemplateColumns: equalColumns(p5RoadmapCount) }}>{p5RoadmapPoints.map((point) => <NumberedPoint key={point.field} icon={point.icon} index={point.index} title={point.title} copy={point.copy} field={point.field} />)}</div>
       {scenarios.length > 0 && <SectionBar right="USE CASE SCENARIOS">활용 시나리오</SectionBar>}
       {scenarios.length > 0 && <div className={`dd-scenarios${hasPhotos ? '' : ' no-photo'}`} style={{ gridTemplateColumns: equalColumns(scenarios.length) }}>{scenarios.map((line, i) => { const { label, text } = splitLabel(line); const title = label || `활용안 ${i + 1}`; const evidence = label ? [] : scenarioEvidence(text, scenarioFacts); return <article key={i} className={evidence.length ? 'has-evidence' : undefined}>{hasPhotos && <ImageSlot src={imageAt(i)} caption={title} />}<h3>{title}</h3><p data-report-field="추천용도">{text}</p>{evidence.length > 0 && <ul className="dd-scenario-evidence">{evidence.map((item) => <li key={item}>{item}</li>)}</ul>}</article>; })}</div>}
       {!hasPhotos && useBasis.length > 1 && <><SectionBar right="USE BASIS">활용 판단 기준 (건축물대장)</SectionBar><div className="dd-info-table dd-use-basis">{useBasis.map(([label, value]) => <InfoRow key={label} label={label} value={value} />)}</div></>}

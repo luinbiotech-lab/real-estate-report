@@ -230,6 +230,42 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   console.log('PASS 1P hero: field photo > VWorld aerial > none, Property-scoped');
 }
 
+// Rehearsal 2026-12-24 B1: 7P numbered cards are numbered by what prints (empty '즉시 활용성' must not leave '02' first).
+{
+  const { numberVisible } = rules;
+  const pts = numberVisible([{ title: '즉시 활용성', copy: '' }, { title: '도로·접근 조건', copy: '광대세각' }]);
+  eq(pts.length, 1, 'empty card is dropped');
+  eq(pts[0].index, 1, 'first visible card is numbered 01');
+  eq(numberVisible([{ copy: 'a' }, { copy: '  ' }, { copy: 'c' }]).map((p) => p.index).join(','), '1,2', 'numbers stay consecutive');
+  const src = readFileSync('src/components/professionalReport/DaonDetail7PageMaster.tsx', 'utf8');
+  if (/<NumberedPoint[^>]*index=\{\d+\}/.test(src)) fail('7P NumberedPoint must not use a fixed index; number visible cards with numberVisible()');
+  if (!src.includes('p1SidePoints.map(') || !src.includes('p5RoadmapPoints.map(')) fail('7P page 1 side / page 5 roadmap must render numberVisible() cards');
+  console.log('PASS 7P numbered cards: visible cards only, 01 first');
+}
+
+// Rehearsal 2026-12-24 B3: page 2 footer cites '현장 확인' only when the Data Room records a field check.
+{
+  const { hasFieldCheckRecord, profileSourceLine } = rules;
+  eq(hasFieldCheckRecord(undefined), false, 'no spatial data → no field check');
+  eq(hasFieldCheckRecord({ floorPlans: [{ verificationStatus: 'source_provided' }], spaces: [{ verificationStatus: 'document_verified' }], media: [] }), false, 'document/source status is not a field check');
+  eq(hasFieldCheckRecord({ spaces: [{ verificationStatus: 'field_checked' }] }), true, 'field_checked space counts');
+  eq(profileSourceLine(false).includes('현장 확인'), false, 'no field check → footer must not claim 현장 확인');
+  eq(profileSourceLine(true), '자료기준: 건축물대장·현장 확인', 'field check → original footer');
+  const src = readFileSync('src/components/professionalReport/DaonDetail7PageMaster.tsx', 'utf8');
+  if (src.includes('source="자료기준: 건축물대장·현장 확인"')) fail('7P page 2 footer must not print a fixed 현장 확인');
+  if (!src.includes('const fieldChecked = hasFieldCheckRecord(model.spatial);') || !src.includes('source={profileSourceLine(fieldChecked)}')) fail('7P page 2 footer must use profileSourceLine(hasFieldCheckRecord(model.spatial))');
+  const { locationSourceLine, hasLocationFieldCheckRecord } = rules;
+  eq(hasLocationFieldCheckRecord({ floorPlans: [{ verificationStatus: 'field_checked' }], spaces: [{ verificationStatus: 'field_checked' }], media: [{ mediaType: 'photo', verificationStatus: 'field_checked' }] }), false, 'floor plan / space / plain photo field check is not a location check');
+  eq(hasLocationFieldCheckRecord({ media: [{ mediaType: 'roadview_capture', verificationStatus: 'document_verified' }] }), false, 'location media without field_checked does not count');
+  eq(hasLocationFieldCheckRecord({ media: [{ mediaType: 'roadview_capture', verificationStatus: 'field_checked' }] }), true, 'field_checked roadview counts');
+  eq(locationSourceLine(false).includes('현장'), false, 'no field check → page 3 source must not cite 현장 확인');
+  eq(locationSourceLine(true), '입지표현: 공개 지도·현장 확인 기준', 'field check → original page 3 source');
+  for (const text of [profileSourceLine(false), locationSourceLine(false)]) if (/확인 필요/.test(text)) fail(`fallback must not use 확인 필요: ${text}`);
+  if (src.includes('source="입지표현: 공개 지도·현장 확인 기준"')) fail('7P page 3 source must not print a fixed 현장 확인');
+  if (!src.includes('source={locationSourceLine(hasLocationFieldCheckRecord(model.spatial))}')) fail('7P page 3 source must use the location field-check rule');
+  console.log('PASS 7P page 2 footer + page 3 source: 현장 확인 only with a field_checked record');
+}
+
 // Rehearsal 2026-12-24 item 5 (PROPOSAL): '전속매각 / EXCLUSIVE SALE' only when the purpose is set to exclusive_sale.
 {
   const { reportWording, reportPurposeOf } = await importTs('src/domain/professionalReport/reportPurpose.ts');
