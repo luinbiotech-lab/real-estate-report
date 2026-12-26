@@ -1,7 +1,7 @@
 {
   "registryId": "daon.report-draft.forbidden-terms",
-  "version": "1.0.0",
-  "source": "설계 v0.2 §3.5 ② (초안 금지 표현), §3.8 ④ (렌더 금지어는 조건에서 끌어냄), PR #143·#144 조건부 MASTER 문구 · 독립 검토(2026-12-26) 반영: '프리미엄'(#143 locationReasonTitle)·'검증된' 렌더 목록 추가, '검증됨·검증된'은 검증 기록 조건으로 분리",
+  "version": "1.1.0",
+  "source": "설계 v0.2 §3.5 ② (초안 금지 표현), §3.8 ④ (렌더 금지어는 조건에서 끌어냄), PR #143·#144 조건부 MASTER 문구 · 독립 검토(2026-12-26) 반영: '프리미엄'(#143 locationReasonTitle)·'검증된' 렌더 목록 추가, '검증됨·검증된'은 검증 기록 조건으로 분리 · 1.1.0(2026-12-26): humanizer 규칙을 한국어 상투어로 옮긴 13개 추가(AI 티 점검)",
   "draft": {
     "always": [
       {
@@ -47,6 +47,58 @@
       {
         "term": "…",
         "why": "말줄임 금지(원문을 줄이지 않음)"
+      },
+      {
+        "term": "탁월",
+        "why": "humanizer(blader/humanizer 772ddef, MIT) 패턴 #13 의미 부풀리기"
+      },
+      {
+        "term": "최적의",
+        "why": "humanizer(blader/humanizer 772ddef, MIT) 패턴 #13 의미 부풀리기"
+      },
+      {
+        "term": "핵심 입지",
+        "why": "humanizer(blader/humanizer 772ddef, MIT) 패턴 #13 의미 부풀리기"
+      },
+      {
+        "term": "랜드마크",
+        "why": "humanizer(blader/humanizer 772ddef, MIT) 패턴 #13 의미 부풀리기"
+      },
+      {
+        "term": "주목할 만한",
+        "why": "humanizer(blader/humanizer 772ddef, MIT) 패턴 #13 의미 부풀리기"
+      },
+      {
+        "term": "기대됩니다",
+        "why": "humanizer(blader/humanizer 772ddef, MIT) 패턴 #13·#23 근거 없는 전망"
+      },
+      {
+        "term": "희소성",
+        "why": "humanizer(blader/humanizer 772ddef, MIT) 패턴 #16 영업 문구"
+      },
+      {
+        "term": "놓칠 수 없는",
+        "why": "humanizer(blader/humanizer 772ddef, MIT) 패턴 #16 영업 문구"
+      },
+      {
+        "term": "황금",
+        "why": "humanizer(blader/humanizer 772ddef, MIT) 패턴 #16 영업 문구"
+      },
+      {
+        "term": "전문가들은",
+        "why": "humanizer(blader/humanizer 772ddef, MIT) 패턴 #17 빌려온 권위"
+      },
+      {
+        "term": "평가받",
+        "why": "humanizer(blader/humanizer 772ddef, MIT) 패턴 #17 빌려온 권위"
+      },
+      {
+        "term": "뿐만 아니라",
+        "why": "humanizer(blader/humanizer 772ddef, MIT) 패턴 #1 대구 과장"
+      },
+      {
+        "term": "라고 할 수 있",
+        "why": "humanizer(blader/humanizer 772ddef, MIT) 패턴 #9 겹친 단서"
       }
     ],
     "whenNotExclusiveSale": [
