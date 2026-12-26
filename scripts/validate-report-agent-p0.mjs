@@ -67,9 +67,10 @@ await check('fixture: _fixture.status=SAMPLE/REPLAY, Kakao POI items removed (co
 
 // ===== 2. report #1 replay end to end =====
 let main;
-await check('replay run: SHEET_READY, verdict PASS, checker PASS, K11 PASS 19/19 + 3 intended, 0 network', async () => {
+await check('replay run: WARNINGS_READY (P1 final state without render), verdict PASS, checker PASS, K11 PASS 19/19 + 3 intended, 0 network', async () => {
   main = await runAgent({ query: QUERY, replay: FIXTURE, out: outDir(), commit: 'guard0000000' });
-  assert.equal(main.state, 'SHEET_READY');
+  assert.equal(main.state, 'WARNINGS_READY'); // P1: SHEET_READY → (S7) WARNINGS_READY; render is off in the guard
+  assert.ok(main.log.transitions.some((t) => t.state === 'SHEET_READY'));
   assert.deepEqual(main.failures, []);
   assert.equal(main.k11.pass, true, main.k11.failures.join('; '));
   assert.equal(main.k11.compared, 19); assert.equal(main.k11.passed, 19);
@@ -317,7 +318,7 @@ await check('C10: every 포함/저촉 row kept with raw wording, 가축사육제
   const p = clone(main.pkg); for (const l of cell(p, 'C10').value) delete l.reviewFlag;
   assert.equal(checkK11(p, expected).pass, false);
 });
-await check('P0 drafts off: C1–C9, C11, C12 blank (DRAFT_DEFERRED_P1), no sentence generated', () => {
+await check('P0 package shape (buildPackage without drafts:true): C1–C9, C11, C12 blank (DRAFT_DEFERRED_P1), no sentence generated', () => {
   for (const id of ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9', 'C11', 'C12']) {
     const c = cell(pkg0, id); assert.equal(c.value, null, id); assert.equal(c.connection, 'DRAFT_DEFERRED_P1', id); assert.equal(c.label, LABELS.draft, id);
   }
@@ -341,7 +342,7 @@ await check('Bangbae 815-11 (isBangbae81511 from the app) → photo cells note �
   m.building.lotAddress = '서울특별시 서초구 방배동 815-11번지'; m.building.roadAddress = '서울특별시 서초구 동광로18길 7 (방배동)';
   m.buildingCandidates = [m.building];
   const r = await replayRun(m, '서울특별시 서초구 동광로18길 7');
-  assert.equal(r.state, 'SHEET_READY');
+  assert.equal(r.state, 'WARNINGS_READY');
   assert.ok(cell(r.pkg, 'D2').notes.some((x) => /실내 사진 금지/.test(x)));
   assert.ok(!cell(pkg0, 'D2').notes.some((x) => /실내 사진 금지/.test(x)));
 });
@@ -454,7 +455,7 @@ const realisticUnconfigured = () => {
 };
 await check('R8 realistic publicDataConfigured:false (building:null) → sheet with register check NOT_CONNECTED; realistic both-core failure → BLOCKED_CORE sheet', async () => {
   const r = await replayRun(realisticUnconfigured());
-  assert.equal(r.state, 'SHEET_READY'); assert.equal(r.pkg.address.registerCheck, 'NOT_CONNECTED');
+  assert.equal(r.state, 'WARNINGS_READY'); assert.equal(r.pkg.address.registerCheck, 'NOT_CONNECTED');
   assert.match(readFileSync(path.join(r.dir, '입력표.md'), 'utf8'), /건축물대장 미연결/);
   assert.equal(cell(r.pkg, 'A1').connection, 'NOT_CONNECTED'); assert.equal(cell(r.pkg, 'A4').value, 1423.7);
   const b = clone(fixtureRaw);
@@ -514,7 +515,7 @@ await check('static: no DB/IndexedDB/verify/markReady/publish/model/Supabase pat
   const dir = path.join(REPO_ROOT, 'scripts/lib/report-draft');
   const files = [...readdirSync(dir).map((f) => path.join(dir, f)), path.join(REPO_ROOT, 'scripts/report-draft-agent.mjs')];
   const forbidden = /markReady|decideVerificationCandidate|createVerificationCandidate|persist\(|@supabase|supabase\.from|createClient\(|indexedDB|from ['"]idb['"]|localBackupService|publish\w*\(|anthropic|openai|api\.anthropic|workers\.ai|env\.AI|AI\.run|generativelanguage|ollama|XMLHttpRequest|WebSocket/i;
-  const allowedImports = new Set(['node:crypto', 'node:fs', 'node:path', 'node:url', 'node:child_process', './core.mjs', './check.mjs', './sheet.mjs', './live.mjs', '../ts-module-loader.mjs', './lib/report-draft/run.mjs']);
+  const allowedImports = new Set(['node:crypto', 'node:fs', 'node:path', 'node:url', 'node:child_process', './core.mjs', './check.mjs', './sheet.mjs', './live.mjs', '../ts-module-loader.mjs', './lib/report-draft/run.mjs', './drafts.mjs', './forbidden.mjs', './fixtures.mjs', './warnings.mjs', './render-checks.mjs']);
   for (const file of files) {
     const text = readFileSync(file, 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
     const hit = text.match(forbidden); assert.ok(!hit, `${path.basename(file)}: ${hit?.[0]}`);

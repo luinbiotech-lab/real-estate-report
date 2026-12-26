@@ -1,0 +1,106 @@
+{
+  "registryId": "daon.report-draft.draft-templates",
+  "version": "1.0.0",
+  "source": "report1-fill-sheet-v0.3.md §2 C1–C9·C11·C12 문장 형식 · 설계 v0.2 §3.5 (P0–P2 규칙 템플릿만, 모델 호출 0)",
+  "rules": [
+    "슬롯 {A15}=칸 display, {A7.mainUse}=칸 value의 키, {$name}=공식 원문에서 만든 파생 슬롯(근거 경로를 남김). 템플릿 고정 낱말에는 숫자를 쓰지 않음(숫자는 모두 칸·원문에서 옴)",
+    "문장(줄)마다 variants 중 슬롯이 모두 찬 첫 번째를 씀. 하나도 안 차면 그 줄은 뺌(지어내지 않음)",
+    "requiresHumanConfirmed 칸이 사람 확인 전이면 그 줄은 쓰지 않음(1호 v0.3: 교통 줄은 A17 확정 뒤에만). 에이전트는 확인을 하지 않으므로 항상 '조건 미충족'으로 남음",
+    "propertyTypes가 있으면 discovery propertyType.type이 그 안에 있을 때만(R8). 맞는 템플릿이 없으면 칸을 비움",
+    "모든 문장은 숫자 대조·고유명사 대조·금지어·활동 흔적 규칙을 통과해야 남음(§3.5 ①~⑥). 실패한 문장은 버리고, 남은 문장이 없으면 칸을 비움",
+    "라벨은 항상 '초안(사람 확인 필요)', draftKind 'template'. 사실(공식 사실)로 올리지 않음"
+  ],
+  "devPlanTerms": ["지구단위계획", "건축선", "대공방어협조구역", "고도", "경관", "정비구역", "개발제한구역", "문화재", "역사문화환경", "비행안전"],
+  "officeUsePattern": "사무|업무",
+  "cells": {
+    "C1": {
+      "templateId": "C1.headline@1",
+      "lines": [
+        { "id": "C1.1", "variants": [
+          { "text": "{A15} 대지 {A4p} {A7.mainUse} 빌딩", "propertyTypes": ["commercial_office"] },
+          { "text": "{A15} 대지 {A4p} {A7.mainUse}" }
+        ] }
+      ]
+    },
+    "C2": {
+      "templateId": "C2.points@1",
+      "lines": [
+        { "id": "C2.land", "variants": [
+          { "text": "토지: {A15} · 대지 {A4}({A4p}) · 지목 {A13}" },
+          { "text": "토지: {A15} · 대지 {A4}({A4p})" }
+        ] },
+        { "id": "C2.building", "variants": [
+          { "text": "건물: 지상 {A8.groundFloors}층·지하 {A8.basementFloors}층 · 연면적 {A5}({A5p})" },
+          { "text": "건물: 지상 {A8.groundFloors}층 · 연면적 {A5}({A5p})" }
+        ] },
+        { "id": "C2.transport", "requiresHumanConfirmed": ["A17", "A18"], "variants": [
+          { "text": "교통: {A17}까지 {A18}" }
+        ] },
+        { "id": "C2.road", "variants": [
+          { "text": "도로: 토지특성상 도로접면 {$roadSide}" }
+        ] }
+      ]
+    },
+    "C3": {
+      "templateId": "C3.features@1",
+      "lines": [
+        { "id": "C3.1", "variants": [ { "text": "공부상 {$groundUses}" } ] }
+      ]
+    },
+    "C4": {
+      "templateId": "C4.location@1",
+      "lines": [
+        { "id": "C4.transport", "requiresHumanConfirmed": ["A17", "A18"], "variants": [
+          { "text": "{A17}까지 {A18}(보행거리 아님)." }
+        ] },
+        { "id": "C4.zoning", "variants": [
+          { "text": "{A15}, 토지특성상 도로접면 {$roadSide}." },
+          { "text": "{A15}." }
+        ] }
+      ]
+    },
+    "C5": {
+      "templateId": "C5.roadChip@1",
+      "lines": [ { "id": "C5.1", "variants": [ { "text": "도로접면 {$roadSide}" } ] } ]
+    },
+    "C6": {
+      "templateId": "C6.use@1",
+      "lines": [
+        { "id": "C6.hq", "variants": [ { "text": "사옥: 공부상 {$primaryUseFloors} {$primaryGroundUse} 용도 기준으로 직접 사용 검토", "propertyTypes": ["commercial_office"], "requires": ["$officePrimaryUse"] } ] },
+        { "id": "C6.lease", "variants": [ { "text": "임대형 업무: 층별 {$primaryGroundUse} 용도 기준 임대 운영 검토", "propertyTypes": ["commercial_office"], "requires": ["$officePrimaryUse"] } ] }
+      ]
+    },
+    "C7": {
+      "templateId": "C7.useChip@1",
+      "lines": [ { "id": "C7.1", "variants": [ { "text": "사옥·임대형 업무 검토", "requiresCells": ["C6"] } ] } ]
+    },
+    "C8": {
+      "templateId": "C8.development@1",
+      "lines": [ { "id": "C8.1", "variants": [ { "text": "증축·신축은 {$devPlanRows} 조건을 사전 검토한 뒤 판단" } ] } ]
+    },
+    "C9": {
+      "templateId": "C9.devChip@1",
+      "lines": [ { "id": "C9.1", "variants": [ { "text": "신축·증축 별도 검토", "requiresCells": ["C8"] } ] } ]
+    },
+    "C11": {
+      "templateId": "C11.opinion@1",
+      "lines": [
+        { "id": "C11.facts", "variants": [
+          { "text": "공공자료 기준 {A15} 대지 {A4p}, 연면적 {A5p}의 {$completionYear}년 사용승인 {A7.mainUse}입니다." },
+          { "text": "공공자료 기준 {A15} 대지 {A4p}의 {A7.mainUse}입니다." }
+        ] },
+        { "id": "C11.human", "variants": [ { "text": "가격·임대·명도·건물 상태는 대표 자료와 현장 확인을 거쳐 정합니다.", "requiresCells": ["@C11.facts"] } ] }
+      ]
+    },
+    "C12": {
+      "templateId": "C12.nearbyHeld@1",
+      "held": true,
+      "lines": [
+        { "id": "C12.summary", "variants": [ { "text": "{$tradeDong} 공개 실거래 후보(국토부, 계약일 {$tradeDateRange}) {$tradeTotal}건, 같은 지번 {$tradeExactLot}건." } ] },
+        { "id": "C12.rows", "variants": [ { "text": "취소·지분·집합 거래를 빼면 후보 {$comparableCount}건: {$comparableRows}." } ] },
+        { "id": "C12.cancel", "variants": [ { "text": "같은 지번·면적에 취소 기록이 있는 후보: {$cancelSiblings}." } ] },
+        { "id": "C12.caution", "variants": [ { "text": "모두 후보이며 사람이 원문과 대조하기 전에는 비교거래로 쓰지 않습니다.", "requiresCells": ["@C12.summary"] } ] }
+      ]
+    }
+  }
+}

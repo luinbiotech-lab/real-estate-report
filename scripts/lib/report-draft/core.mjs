@@ -2,6 +2,7 @@
 // Design: 보고서-초안-에이전트-설계-v0.2 §3.2 S2 (state-wise schema), §3.1 S1 gate (P0 subset), §3.3 S3, §3.4 S4, §3.6 S6, §4.2.
 // Nothing here writes to Property, IndexedDB, Supabase or the Data Room, and nothing marks a value verified/confirmed.
 import { createHash } from 'node:crypto';
+import { applyDrafts } from './drafts.mjs';
 
 export const LABELS = Object.freeze({
   fact: '공식 사실', calc: '계산값', draft: '초안(사람 확인 필요)', owner: '대표 입력 필요', field: '현장 확인 필요',
@@ -9,7 +10,7 @@ export const LABELS = Object.freeze({
 export const LABEL_LIST = Object.freeze(Object.values(LABELS));
 export const CONNECTIONS = Object.freeze([
   'OK', 'NOT_CONNECTED', 'UNKNOWN_EMPTY', 'NO_PUBLIC_RECORD', 'CONTRACT_MISMATCH', 'CONFLICT',
-  'HUMAN_INPUT', 'AWAITING_INPUT', 'DRAFT_DEFERRED_P1',
+  'HUMAN_INPUT', 'AWAITING_INPUT', 'DRAFT_DEFERRED_P1', 'DRAFT_HELD', 'DRAFT_REJECTED',
 ]);
 export const DRAFT_KINDS = Object.freeze(['template', 'ai', 'external_unverified', 'conflict', 'recap_candidate']);
 export const MATCH_LEVELS = Object.freeze(['exact_lot', 'masked_address_candidate', 'same_dong_candidate', 'regional_candidate']);
@@ -587,7 +588,7 @@ function deriveHuman(fieldDef, raw, ctx) {
   return blank('HUMAN_INPUT', notes);
 }
 
-export function buildPackage({ registry, raw, input, mode, rawSha256, registrySha256, responseKind, bangbae = false, appPatch = null, receivedAt = null, addressCheck = null }) {
+export function buildPackage({ registry, raw, input, mode, rawSha256, registrySha256, responseKind, bangbae = false, appPatch = null, receivedAt = null, addressCheck = null, drafts = false }) {
   const providers = providerConnections(raw, responseKind);
   const ctx = { registry, providers, title: titleOnly(raw), cells: {}, bangbae, classification: null, receivedAt };
   ctx.classification = classifyTrades(raw, providers);
@@ -630,6 +631,9 @@ export function buildPackage({ registry, raw, input, mode, rawSha256, registrySh
       }
     }
   }
+  // P1 S5: rule-template drafts (no model). Off unless asked, so the P0 package shape stays reproducible.
+  // The agent has no Data Room access, so it never sees a verified comparable (verifiedComparables=false).
+  const draftSummary = drafts ? applyDrafts(cells, { cells: ctx.cells, raw, providers, classification: ctx.classification, registry, reportPurpose: ctx.cells.B6?.value, verifiedComparables: false }) : null;
   const labelCounts = Object.fromEntries(LABEL_LIST.map((l) => [l, cells.filter((c) => c.label === l).map((c) => c.id)]));
   const core = ['buildingTitle', 'vworldLandProfile'].every((p) => providers[p].connection !== 'OK');
   return {
@@ -647,6 +651,7 @@ export function buildPackage({ registry, raw, input, mode, rawSha256, registrySh
     providers,
     classification: ctx.classification,
     appCrossCheck,
+    ...(draftSummary ? { drafts: draftSummary } : {}),
     cells,
     labelCounts,
   };

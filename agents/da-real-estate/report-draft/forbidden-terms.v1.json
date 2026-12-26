@@ -1,0 +1,56 @@
+{
+  "registryId": "daon.report-draft.forbidden-terms",
+  "version": "1.0.0",
+  "source": "설계 v0.2 §3.5 ② (초안 금지 표현), §3.8 ④ (렌더 금지어는 조건에서 끌어냄), PR #143·#144 조건부 MASTER 문구",
+  "draft": {
+    "always": [
+      { "term": "확정", "why": "초안은 사실을 확정하지 않음" },
+      { "term": "보장", "why": "수익·가격 보장 표현 금지" },
+      { "term": "시세", "why": "후보 거래를 시세 근거로 읽히게 하지 않음" },
+      { "term": "프리미엄", "why": "근거 없는 가치 표현" },
+      { "term": "수익률", "why": "임대 자료(대표 입력) 없이 수익을 쓰지 않음" },
+      { "term": "유망", "why": "근거 없는 전망 표현" },
+      { "term": "임차 중", "why": "점유·임차를 확정하는 표현(활동 흔적은 점유 확정이 아님)" },
+      { "term": "공실 없음", "why": "점유를 확정하는 표현" },
+      { "term": "전속", "why": "위임(B5) 근거는 대표 입력. 초안은 위임을 주장하지 않음" },
+      { "term": "계산 불가", "why": "값 없는 칸은 숨김(PR #141)" },
+      { "term": "…", "why": "말줄임 금지(원문을 줄이지 않음)" }
+    ],
+    "whenNotExclusiveSale": [
+      { "term": "매입", "why": "reportPurpose≠exclusive_sale (PR #144)" },
+      { "term": "ACQUISITION", "why": "reportPurpose≠exclusive_sale (PR #144)" },
+      { "term": "EXCLUSIVE SALE", "why": "reportPurpose≠exclusive_sale (PR #143)" }
+    ],
+    "whenNoVerifiedComparables": [
+      { "term": "확인된", "why": "verified 비교거래 0건 (PR #143 comparablesVerified)" },
+      { "term": "검증됨", "why": "사람 검증 기록 없음(공식 사실은 사람 검증이 아님)" },
+      { "term": "검증된", "why": "사람 검증 기록 없음" }
+    ]
+  },
+  "render": {
+    "always": [
+      { "term": "계산 불가", "why": "값 없는 칸은 숨김이어야 함(PR #141 '미입력')" },
+      { "term": "…", "why": "말줄임 0 (qa-report-pdf-text.mjs와 같은 규칙)" }
+    ],
+    "whenNotExclusiveSale": [
+      { "term": "전속", "why": "reportPurpose≠exclusive_sale, 위임 확인 전 (PR #143)" },
+      { "term": "EXCLUSIVE SALE", "why": "reportPurpose≠exclusive_sale (PR #143)" },
+      { "term": "매입", "why": "reportPurpose≠exclusive_sale (PR #144)" },
+      { "term": "ACQUISITION", "why": "reportPurpose≠exclusive_sale (PR #144)" }
+    ],
+    "whenNoVerifiedComparables": [
+      { "term": "확인된", "why": "verified 비교거래 0건 (PR #143 comparablesVerified)" },
+      { "term": "검증됨", "why": "사람 검증 기록 없음" }
+    ],
+    "placeholderWholeValue": {
+      "why": "자리표시(REPORT_PLACEHOLDER_PATTERN)는 칸 값·줄 전체가 자리표시뿐일 때만 금지. 앱 정상 문구 scenarioEvidence의 '…확인 필요'(reportDisplayRules.ts)는 허용",
+      "allowLinePatterns": ["업무 사용 시 용도변경 확인 필요", "업종별 허용 여부 확인 필요"]
+    }
+  },
+  "activity": {
+    "sourcePrefixes": ["usageEvidence", "operatingBusinessEvidence", "kakaoPoiEvidence"],
+    "mentionTerms": ["전기 사용", "가스 사용", "에너지 사용", "업소", "영업"],
+    "mustContain": "흔적",
+    "assertTerms": ["영업 중", "영업중", "임차 중", "임차중", "입주", "사용 중", "사용중", "점유", "공실 없음", "만실"]
+  }
+}

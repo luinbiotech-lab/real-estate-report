@@ -1,4 +1,4 @@
-// DA:ON report-draft agent — P0 fill sheet (입력표.md) in the report #1 v0.3 layout (§2 sections A–F, 53 rows, one label each).
+// DA:ON report-draft agent — fill sheet (P0 layout + P1 drafts) (입력표.md) in the report #1 v0.3 layout (§2 sections A–F, 53 rows, one label each).
 import { LABELS, LABEL_LIST } from './core.mjs';
 
 const HEADERS = {
@@ -12,18 +12,21 @@ const HEADERS = {
 const CONNECTION_KO = {
   OK: '연결 OK', NOT_CONNECTED: '데이터 미연결', UNKNOWN_EMPTY: '0건 또는 조회 실패(구분 불가)', NO_PUBLIC_RECORD: '공부상 미기재',
   CONTRACT_MISMATCH: '공급원 계약 불일치', CONFLICT: '출처 충돌(사람이 정함)', HUMAN_INPUT: '사람 입력', AWAITING_INPUT: '입력 대기',
-  DRAFT_DEFERRED_P1: 'P1에서 초안 생성', PARTIAL: '일부 공급원 미연결',
+  DRAFT_DEFERRED_P1: 'P1에서 초안 생성', PARTIAL: '일부 공급원 미연결', DRAFT_HELD: '보류(넣지 않음 권고)', DRAFT_REJECTED: '초안 문장이 모두 검사 실패 — 비움',
 };
 const esc = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, '<br>');
 
 function valueText(c) {
   if (c.id === 'C10' && Array.isArray(c.value)) return c.value.map((l) => `\`${esc(l.text)}\`${l.reviewFlag ? ` ⚑${l.reviewFlag}` : ''}`).join('<br>');
+  if (c.value == null && c.heldDraft) return `**보류: 입력하지 않음** (${esc(c.recommendation || '넣지 않음 권고')}). 보류한 초안: ${c.heldDraft.split('\n').map((l) => `\`${esc(l)}\``).join('<br>')}`;
   if (c.value == null) return c.recommendation ? `(비움 — ${esc(c.recommendation)})` : '(비움)';
+  if (c.sentences) return c.value.split('\n').map((l) => `\`${esc(l)}\``).join('<br>');
   return esc(c.display);
 }
 function sourceText(c) {
   const tags = [`[${CONNECTION_KO[c.connection] || c.connection}]`];
   if (c.draftKind) tags.push(`[draftKind: ${c.draftKind}]`);
+  if (c.templateId) tags.push(`[템플릿 ${c.templateId}]`);
   const parts = [tags.join(' ')];
   const src = [c.sourceName, c.sourceDate].filter(Boolean).join(' · ');
   if (src) parts.push(esc(src));
@@ -39,10 +42,11 @@ export function renderFillSheet(pkg, { registry, runInfo }) {
   const banner = pkg._meta.status === 'SAMPLE/REPLAY'
     ? '> **SAMPLE/REPLAY** — 저장된 공공조회 응답을 재생해 만든 입력표입니다. 실데이터 E2E가 아니고 발행본이 아닙니다.'
     : '> **LIVE_READ/UNVERIFIED** — 운영 공공조회를 1회 읽어 만든 입력표입니다. 사람 검증 전이며 발행본이 아닙니다.';
-  L.push(`# 보고서 입력표 (자동 생성, P0) — ${pkg.input.query}`, '', banner, '');
-  L.push(`- 생성: report-draft agent P0 · 등록부 \`${pkg.registry.id}@${pkg.registry.version}\` (sha256 ${pkg.registry.sha256.slice(0, 12)}) · 코드 ${runInfo.commit || 'unknown'}`);
+  L.push(`# 보고서 입력표 (자동 생성, P1) — ${pkg.input.query}`, '', banner, '');
+  L.push(`- 생성: report-draft agent P1 · 등록부 \`${pkg.registry.id}@${pkg.registry.version}\` (sha256 ${pkg.registry.sha256.slice(0, 12)}) · 코드 ${runInfo.commit || 'unknown'}`);
   L.push(`- 원본 응답: sha256 ${pkg.raw.sha256.slice(0, 12)} · 응답 종류 \`${pkg.raw.kind}\` · 조회 ${pkg.raw.collectedAt || '(collectedAt 없음 — 수신 시각 기록)'} · 실행 상태 \`${pkg.state}\``);
-  L.push(`- P0 범위: 공공조회(S2, ${pkg.input.mode === 'live' ? '운영 GET 1회' : '저장 응답 재생'}) · 후보 분류(S3) · 계산값(S4) · 입력표(S6). 서술 초안(S5)·경고(S7)·리허설 렌더(S8)·검증 큐(S9)는 만들지 않았습니다.`);
+  L.push(`- 범위: 공공조회(S2, ${pkg.input.mode === 'live' ? '운영 GET 1회' : '저장 응답 재생'}) · 후보 분류(S3) · 계산값(S4) · 서술 초안(S5, 규칙 템플릿${pkg.drafts ? ` \`${pkg.drafts.templates.id}@${pkg.drafts.templates.version}\`` : ''}, 모델 호출 0) · 입력표(S6). 경고(S7)는 \`경고.md\`, 리허설 렌더(S8)는 \`render/\`. 검증 큐(S9)·발행 전 점검표(S10)는 P2입니다.`);
+  L.push('- 서술 칸(C1–C9·C11)의 값은 **초안(사람 확인 필요)**입니다. 사실이 아니며, 숫자·고유명사가 공식 사실·계산 칸과 글자 그대로 같고 금지어가 없는 문장만 남겼습니다. 검사에 실패한 문장은 버렸습니다(§6).');
   L.push('- 지킨 규칙: 가격·임대·점유·사진·연락처는 만들지 않았습니다. 공식 사실은 공공자료 원문이며 **사람 검증이 아닙니다**(humanVerified:false). 실거래 행은 모두 **후보**입니다. 에너지·업소는 활동 흔적일 뿐 점유 확정이 아닙니다.', '');
 
   if (pkg.address) {
@@ -87,11 +91,22 @@ export function renderFillSheet(pkg, { registry, runInfo }) {
     for (const d of c.dropped) L.push(`- \`${d.path}\` ${d.reason}: ${esc(d.detail)}`);
     L.push('');
   }
-  L.push('## 5. 사람이 할 일 (P0 요약 — 큐 파일은 P2)', '');
+  L.push('## 5. 사람이 할 일 (요약 — 큐 파일은 P2)', '');
   L.push(`- 대표 입력 ${pkg.labelCounts[LABELS.owner].length}칸: ${pkg.labelCounts[LABELS.owner].join(', ')}`);
   L.push(`- 현장 확인 ${pkg.labelCounts[LABELS.field].length}칸: ${pkg.labelCounts[LABELS.field].join(', ')}`);
   L.push(`- 초안 확인 ${pkg.labelCounts[LABELS.draft].length}칸: ${pkg.labelCounts[LABELS.draft].join(', ')}`);
   L.push('- 해석된 지번이 맞는지 확인(주소는 카카오 첫 결과만 오므로 다건 여부를 알 수 없음). 대지면적이 필지 1개 값인지 토지대장으로 확인.');
   L.push('');
+  const draftCells = pkg.cells.filter((x) => x.sentences);
+  if (draftCells.length) {
+    L.push('## 6. 초안 문장 검사 (S5)', '');
+    if (pkg.drafts) L.push(`- 금지어(보고서 종류 \`${pkg.cells.find((x) => x.id === 'B6')?.value ?? 'unset'}\` · 검증된 비교거래 0건에서 끌어냄): ${pkg.drafts.forbidden.join(', ')}`, '');
+    L.push('| 칸 | 줄 | 결과 | 문장 / 이유 |', '|---|---|---|---|');
+    for (const x of draftCells) for (const st of x.sentences) {
+      const body = st.status === 'kept' ? `\`${esc(st.text)}\`` : `${st.text ? `\`${esc(st.text)}\` — ` : ''}${esc((st.reasons || []).join('; '))}`;
+      L.push(`| ${x.id} | ${st.lineId} | ${{ kept: '남김', rejected: '버림', skipped: '쓰지 않음' }[st.status] || st.status} | ${body} |`);
+    }
+    L.push('');
+  }
   return `${L.join('\n')}\n`;
 }
