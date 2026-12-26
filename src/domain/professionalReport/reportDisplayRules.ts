@@ -207,6 +207,7 @@ export function priceBasisCopy(verified: boolean): string {
   return `도로조건, 명도·실사용 가능성, 기존 건물의 활용성과 같은 개별 조건을 ${verified ? '확인된 비교사례' : '비교사례 후보'}와 함께 설명합니다.`;
 }
 
-export function acquisitionFallbackCopy(verified: boolean): string {
-  return verified ? '확인된 토지·건물·입지·명도·권리 정보를 종합해 매입 판단 근거를 확정합니다.' : '토지·건물·입지·명도·권리 정보를 종합해 매입 판단 근거를 검토합니다.';
+// decisionBasis: reportFrameCopy(purpose).decisionBasis — '매입 판단 근거' for exclusive_sale, '판단 근거' otherwise (PROPOSAL, rehearsal v04).
+export function acquisitionFallbackCopy(verified: boolean, decisionBasis: string): string {
+  return verified ? `확인된 토지·건물·입지·명도·권리 정보를 종합해 ${decisionBasis}를 확정합니다.` : `토지·건물·입지·명도·권리 정보를 종합해 ${decisionBasis}를 검토합니다.`;
 }

@@ -303,17 +303,62 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   eq(locationReasonTitle(true), '입지 프리미엄의 근거', 'verified → original card title');
   eq(locationReasonTitle(false).includes('프리미엄'), false, 'candidates → card title must not claim a premium');
   eq(priceBasisCopy(true), '도로조건, 명도·실사용 가능성, 기존 건물의 활용성과 같은 개별 조건을 확인된 비교사례와 함께 설명합니다.', 'verified → original price-position copy');
-  eq(acquisitionFallbackCopy(true), '확인된 토지·건물·입지·명도·권리 정보를 종합해 매입 판단 근거를 확정합니다.', 'verified → original acquisition fallback');
-  for (const text of [comparableSourceLine(false), priceBasisCopy(false), acquisitionFallbackCopy(false)]) if (text.includes('확인된')) fail(`not verified → must not say 확인된: ${text}`);
-  for (const text of [comparableSourceLine(false), locationReasonTitle(false), priceBasisCopy(false), acquisitionFallbackCopy(false)]) if (/확인 필요/.test(text)) fail(`fallback must not use 확인 필요: ${text}`);
+  eq(acquisitionFallbackCopy(true, '매입 판단 근거'), '확인된 토지·건물·입지·명도·권리 정보를 종합해 매입 판단 근거를 확정합니다.', 'verified → original acquisition fallback');
+  for (const text of [comparableSourceLine(false), priceBasisCopy(false), acquisitionFallbackCopy(false, '매입 판단 근거')]) if (text.includes('확인된')) fail(`not verified → must not say 확인된: ${text}`);
+  for (const text of [comparableSourceLine(false), locationReasonTitle(false), priceBasisCopy(false), acquisitionFallbackCopy(false, '판단 근거')]) if (/확인 필요/.test(text)) fail(`fallback must not use 확인 필요: ${text}`);
   const src = readFileSync('src/components/professionalReport/DaonDetail7PageMaster.tsx', 'utf8');
   if (src.includes('source="비교거래: 확인된 공개 실거래 기준"')) fail('7P page 4 footer must not print a fixed 확인된');
   if (src.includes('title="입지 프리미엄의 근거"')) fail('7P page 4 card title must not print a fixed 입지 프리미엄');
   if (!src.includes('const comparablesChecked = comparablesVerified(comparables);')) fail('7P must derive comparablesChecked from comparablesVerified(comparables)');
-  for (const use of ['source={comparableSourceLine(comparablesChecked)}', 'title={locationReasonTitle(comparablesChecked)}', '<p>{priceBasisCopy(comparablesChecked)}</p>', 'display(model.investment.overallOpinion, acquisitionFallbackCopy(comparablesChecked))']) if (!src.includes(use)) fail(`7P must use ${use}`);
+  for (const use of ['source={comparableSourceLine(comparablesChecked)}', 'title={locationReasonTitle(comparablesChecked)}', '<p>{priceBasisCopy(comparablesChecked)}</p>', 'display(model.investment.overallOpinion, acquisitionFallbackCopy(comparablesChecked, frame.decisionBasis))']) if (!src.includes(use)) fail(`7P must use ${use}`);
   const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   if (/['"“>][^'"<]*확인된[^'"<]*/.test(code)) fail('7P must not print a fixed 확인된 (use the comparablesVerified rules)');
   console.log('PASS 7P page 4 + page 7: 확인된 / 입지 프리미엄 only with verified comparables (not confirmed)');
+}
+
+// Rehearsal v04 2026-12-25 item 3 (PROPOSAL, MASTER copy — owner approval before merge): purchase wording ('매입 …',
+// 'ACQUISITION CASE') only for exclusive_sale. 'analysis' and an empty purpose print neutral wording; exclusive_sale keeps
+// the original MASTER copy exactly. Copy only: no layout/class/style change.
+{
+  const { reportFrameCopy, reportWording } = await importTs('src/domain/professionalReport/reportPurpose.ts');
+  const { acquisitionFallbackCopy } = rules;
+  const ORIGINAL = {
+    coverNotice: '본 보고서는 수신인의 매입 검토를 위해 작성되었으며, 작성자의 동의 없이 복제·배포할 수 없습니다.',
+    p1Subtitle: '매입 관점에서 보는 핵심 제안', p1PointsBar: '매입 검토 포인트', p1InsightTitle: '매입의 핵심은 “건물” 하나가 아니라 선택지입니다.',
+    p3Subtitle: '입지와 생활권 수요를 매입 가치로 연결하는 방법', p4ReasonsBar: '가격을 매입 논리로 바꾸는 세 가지 포인트',
+    p5Subtitle: '매입 후 바로 실행할 수 있는 세 가지 방향', p6DecisionBar: '매입 후 의사결정 포인트', p7Subtitle: '권리·공적자료·인허가 체크와 매입 결론',
+    p7CaseLabel: 'ACQUISITION CASE', decisionBasis: '매입 판단 근거',
+  };
+  eq(JSON.stringify(reportFrameCopy('exclusive_sale')), JSON.stringify(ORIGINAL), 'exclusive_sale → original MASTER purchase copy, unchanged');
+  eq(acquisitionFallbackCopy(true, reportFrameCopy('exclusive_sale').decisionBasis), '확인된 토지·건물·입지·명도·권리 정보를 종합해 매입 판단 근거를 확정합니다.', 'exclusive_sale verified fallback = original');
+  eq(acquisitionFallbackCopy(false, reportFrameCopy('exclusive_sale').decisionBasis), '토지·건물·입지·명도·권리 정보를 종합해 매입 판단 근거를 검토합니다.', 'exclusive_sale candidate fallback = original');
+  const PURCHASE = /매입|ACQUISITION|Acquisition/;
+  for (const value of ['analysis', undefined, null, '', 'unknown']) {
+    const copy = reportFrameCopy(value);
+    eq(Object.keys(copy).join(','), Object.keys(ORIGINAL).join(','), `${String(value)} copy has every MASTER slot`);
+    for (const [key, text] of Object.entries(copy)) {
+      if (!text || PURCHASE.test(text)) fail(`${String(value)} purpose must not print purchase wording (${key}): ${text}`);
+      // Keep each line about as long as the MASTER line so nothing wraps differently (copy-only change).
+      if (text.length > ORIGINAL[key].length + 2) fail(`${String(value)} ${key} is longer than the MASTER line: ${text}`);
+    }
+    for (const verified of [true, false]) if (PURCHASE.test(acquisitionFallbackCopy(verified, copy.decisionBasis))) fail(`${String(value)} fallback must not say 매입`);
+    for (const text of Object.values(reportWording(value))) if (PURCHASE.test(text)) fail(`${String(value)} reportWording must not print purchase wording: ${text}`);
+  }
+  eq(reportFrameCopy('analysis').p7CaseLabel, 'ANALYSIS CASE', 'analysis → ANALYSIS CASE');
+  eq(reportFrameCopy(undefined).p7CaseLabel, 'REVIEW CASE', 'unset → neutral REVIEW CASE (not the analysis type label)');
+  // Masters: no fixed purchase wording left in printed code; every slot is read from reportFrameCopy.
+  const strip = (code) => code.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  for (const file of ['src/components/professionalReport/DaonDetail7PageMaster.tsx', 'src/components/professionalReport/DaonOnePageMaster.tsx', 'src/components/professionalReport/DaonReportOpeningPage.tsx', 'src/components/professionalReport/DaonReportClosingPage.tsx', 'src/domain/professionalReport/reportDisplayRules.ts']) {
+    if (PURCHASE.test(strip(readFileSync(file, 'utf8')))) fail(`${file}: '매입'/'ACQUISITION' must come from reportFrameCopy (exclusive_sale only)`);
+  }
+  const d7 = readFileSync('src/components/professionalReport/DaonDetail7PageMaster.tsx', 'utf8');
+  if (!d7.includes('const frame = reportFrameCopy(model.identity.reportPurpose?.value);')) fail('7P must derive frame copy from the report purpose');
+  for (const use of ['subtitle={frame.p1Subtitle}', '{frame.p1PointsBar}</SectionBar>', 'title={frame.p1InsightTitle}', 'subtitle={frame.p3Subtitle}', '<SectionBar>{frame.p4ReasonsBar}</SectionBar>', 'subtitle={frame.p5Subtitle}', '<SectionBar>{frame.p6DecisionBar}</SectionBar>', 'subtitle={frame.p7Subtitle}', '<b>{frame.p7CaseLabel}</b>']) if (!d7.includes(use)) fail(`7P must use ${use}`);
+  if (!readFileSync('src/components/professionalReport/DaonReportOpeningPage.tsx', 'utf8').includes('{reportFrameCopy(model.identity.reportPurpose?.value).coverNotice}')) fail('cover notice must come from reportFrameCopy');
+  // Rehearsal v04 item 4: with 추천용도(C6) empty, page 2 must not list uses the data does not support (e.g. '주거' on a commercial lot).
+  if (d7.includes("'사옥, 주거, 업무, 복합공간 등")) fail('7P page 2 default use line must not list fixed uses (주거 …) when 추천용도 is empty');
+  if (!d7.includes("display(model.investment.recommendedUse, '활용 방향은 용도지역별 허용 용도 확인과 인허가·현장검토 후 확정합니다.')")) fail('7P page 2 default use line must be the neutral line');
+  console.log('PASS 7P/cover: 매입·ACQUISITION copy only for exclusive_sale (analysis/empty → neutral); page 2 default lists no uses');
 }
 
 // 루치오 2026-11-27 (WhicNagi): '계산불가'·'계산 불가' 같은 부정어 금지, 시도하지 않은 값은 '미입력'. src·api 어디에도 남기지 않는다.
