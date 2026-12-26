@@ -66,7 +66,7 @@
     "C6": {
       "templateId": "C6.use@1",
       "lines": [
-        { "id": "C6.hq", "variants": [ { "text": "사옥: 공부상 {$primaryUseFloors} {$primaryGroundUse} 용도 기준으로 직접 사용 검토", "propertyTypes": ["commercial_office"], "requires": ["$officePrimaryUse"] } ] },
+        { "id": "C6.hq", "variants": [ { "text": "사옥: 공부상 {$groundUses} 용도 기준으로 직접 사용 검토", "propertyTypes": ["commercial_office"], "requires": ["$officePrimaryUse"] } ] },
         { "id": "C6.lease", "variants": [ { "text": "임대형 업무: 층별 {$primaryGroundUse} 용도 기준 임대 운영 검토", "propertyTypes": ["commercial_office"], "requires": ["$officePrimaryUse"] } ] }
       ]
     },

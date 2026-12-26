@@ -36,6 +36,8 @@ export function rehearsalFixture(pkg, { variant = 'facts', purpose = null } = {}
     }
   }
   if (purpose) property.reportPurpose = purpose;
+  // Every rendered page must carry the rehearsal mark, also when the register has no building name.
+  if (!String(property.name || '').trim()) property.name = `${String(property.address || '').trim() || '주소 미상'} [리허설]`;
   return {
     _meta: {
       ...facts._meta,

@@ -55,7 +55,7 @@ async function loadAppRules() {
   const blank = await importTs(path.join(REPO_ROOT, 'src/domain/professionalReport/reportBlankFields.ts'));
   const price = await importTs(path.join(REPO_ROOT, 'src/domain/professionalReport/priceLayerView.ts'));
   const fill = await importTs(path.join(REPO_ROOT, 'src/domain/professionalReport/reportLayoutFill.ts'));
-  appModules = { discoveryPatchFrom: patch.discoveryPatchFrom, isBangbae81511: access.isBangbae81511, blank, price, fill };
+  appModules = { discoveryPatchFrom: patch.discoveryPatchFrom, isBangbae81511: access.isBangbae81511, access, blank, price, fill };
   return appModules;
 }
 
@@ -89,7 +89,9 @@ export async function runAgent({ query, replay, live = false, out, runRoot = pro
   const registry = JSON.parse(registryText);
   const registrySha256 = sha256(registryText);
   const codeCommit = commit ?? (() => { try { return execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return 'unknown'; } })();
-  const log = { tool: 'report-draft-agent', phase: 'P1', mode, query, startedAt: startedAt.toISOString(), commit: codeCommit, registry: { version: registry.version, sha256: registrySha256 }, transitions, network: { requests: 0 } };
+  // A dirty tree means the code= SHA alone does not reproduce this run (the tail-line format stays as in P0; the flag is in the log).
+  const codeTreeDirty = commit ? null : (() => { try { return execFileSync('git', ['-C', REPO_ROOT, 'status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim() !== ''; } catch { return null; } })();
+  const log = { tool: 'report-draft-agent', phase: 'P1', mode, query, startedAt: startedAt.toISOString(), commit: codeCommit, codeTreeDirty, registry: { version: registry.version, sha256: registrySha256 }, transitions, network: { requests: 0 } };
   go('CREATED');
 
   const finish = (state, extra = {}) => {
@@ -190,12 +192,12 @@ export async function runAgent({ query, replay, live = false, out, runRoot = pro
 
   // S8 rehearsal render: local vite + fixed PDF engine, external requests 0, negative control on
   const renderDir = path.join(dir, 'render');
-  const r = spawnSync(process.execPath, [REHEARSAL_SCRIPT, '--out', renderDir, '--fixture', path.join(dir, 'SAMPLE-fixture-facts.json'), '--fixture', path.join(dir, 'SAMPLE-fixture-with-drafts.json'), '--negative-control', '--port', String(renderPort)], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 15 * 60_000 });
+  const r = spawnSync(process.execPath, [REHEARSAL_SCRIPT, '--out', renderDir, '--fixture', path.join(dir, 'SAMPLE-fixture-facts.json'), '--fixture', path.join(dir, 'SAMPLE-fixture-with-drafts.json'), '--negative-control', '--require-prediction', '--build', '--port', String(renderPort)], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 15 * 60_000 });
   writeFileSync(path.join(dir, 'render-stdout.txt'), `${r.stdout || ''}${r.stderr ? `\n--- stderr ---\n${r.stderr}` : ''}`);
   extraScan.push(['render-stdout.txt', readFileSync(path.join(dir, 'render-stdout.txt'), 'utf8')]);
   let renderLog = null;
   try { renderLog = JSON.parse(readFileSync(path.join(renderDir, 'run-log.json'), 'utf8')); extraScan.push(['render/run-log.json', JSON.stringify(renderLog)]); } catch { /* missing → FAIL below */ }
-  log.render = renderLog ? { status: r.status === 0 && renderLog.summary.fail === 0 ? 'PASS' : 'FAIL', exit: r.status, summary: renderLog.summary, commit: renderLog.commit, results: renderLog.results.map(({ fixture, step, status, detail }) => ({ fixture, step, status, detail })) } : { status: 'FAIL', exit: r.status, error: String(r.error || r.stderr || '').slice(0, 400) };
+  log.render = renderLog ? { status: r.status === 0 && renderLog.summary.fail === 0 ? 'PASS' : 'FAIL', exit: r.status, summary: renderLog.summary, commit: renderLog.commit, treeDirty: renderLog.treeDirty, dist: renderLog.dist, results: renderLog.results.map(({ fixture, step, status, detail }) => ({ fixture, step, status, detail })) } : { status: 'FAIL', exit: r.status, error: String(r.error || r.stderr || '').slice(0, 400) };
   if (log.render.status !== 'PASS') return finish('RENDER_FAILED', { pkg, failures: [...failures, `S8 리허설 FAIL ${log.render.summary?.fail ?? '?'}건`], k11, warnings, reason: 'S8 리허설 렌더 검사 FAIL' });
   return finish('RENDER_CHECKED', { pkg, failures, k11, warnings });
 }

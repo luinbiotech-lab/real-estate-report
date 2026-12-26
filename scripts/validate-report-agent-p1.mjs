@@ -12,7 +12,7 @@ import { DRAFT_CELL_IDS, applyDrafts, checkDrafts, checkSentence, lengthWarnings
 import { forbiddenHits, forbiddenTerms, loadForbiddenConfig, purposeOf } from './lib/report-draft/forbidden.mjs';
 import { rehearsalFixture } from './lib/report-draft/fixtures.mjs';
 import { conflicts, predict7p, propertyWarnings } from './lib/report-draft/warnings.mjs';
-import { forbiddenScan, placeholderLines, planMatches } from './lib/report-draft/render-checks.mjs';
+import { forbiddenScan, layoutChecks, negativeControlVerdict, networkChecks, placeholderLines, planMatches, sequentialPageNumbers } from './lib/report-draft/render-checks.mjs';
 import { REGISTRY_PATH, REPO_ROOT, runAgent, tailLine, verdictOf } from './lib/report-draft/run.mjs';
 import { importTs } from './lib/ts-module-loader.mjs';
 
@@ -40,27 +40,41 @@ const pkg = build(fixtureRaw);
 const forbiddenDraft = forbiddenTerms('draft', { reportPurpose: 'analysis', verifiedComparables: false });
 const activity = loadForbiddenConfig().activity;
 const kept = (p, id) => cell(p, id).sentences.filter((s) => s.status === 'kept');
-const sentenceCheck = (s, cells = byId(pkg), raw = base, held = false) => checkSentence(s, { cells, raw, forbidden: forbiddenDraft, activity, held });
+// The package's providers/classification are passed, so derived slots are re-derived (exact value), as checkDrafts does.
+const sentenceCheck = (s, cells = byId(pkg), raw = base, held = false, p = pkg) => checkSentence(s, { cells, raw, forbidden: forbiddenDraft, activity, held, providers: p.providers, classification: p.classification });
 const app = {
   blank: await importTs(path.join(REPO_ROOT, 'src/domain/professionalReport/reportBlankFields.ts')),
   price: await importTs(path.join(REPO_ROOT, 'src/domain/professionalReport/priceLayerView.ts')),
   fill: await importTs(path.join(REPO_ROOT, 'src/domain/professionalReport/reportLayoutFill.ts')),
   purpose: await importTs(path.join(REPO_ROOT, 'src/domain/professionalReport/reportPurpose.ts')),
   display: await importTs(path.join(REPO_ROOT, 'src/domain/professionalReport/reportDisplayRules.ts')),
+  access: await importTs(path.join(REPO_ROOT, 'src/domain/professionalReport/reportAccessPolicy.ts')),
 };
 
-// Report #1 v0.3 drafts this P1 output is compared with (report1-fill-sheet-v0.3.md §2). Intended differences are listed.
+// Expected P1 drafts for report #1. Compared with the hand-written v0.3 drafts (report1-fill-sheet-v0.3.md §2) in
+// V03_DIFFERENCES below: every cell where the template output differs from v0.3 has a written reason.
 const EXPECTED_DRAFTS = {
   C1: '일반상업지역 대지 430.67평 업무시설 빌딩',
   C2: '토지: 일반상업지역 · 대지 1,423.7㎡(430.67평) · 지목 대\n건물: 지상 6층·지하 2층 · 연면적 4,588.7㎡(1,388.08평)\n도로: 토지특성상 도로접면 광대세각',
   C3: '공부상 1~6층 사무소(2층 일부 소매점, 6층 일부 학원)',
   C4: '일반상업지역, 토지특성상 도로접면 광대세각.',
   C5: '도로접면 광대세각',
-  C6: '사옥: 공부상 1~6층 사무소 용도 기준으로 직접 사용 검토\n임대형 업무: 층별 사무소 용도 기준 임대 운영 검토',
+  C6: '사옥: 공부상 1~6층 사무소(2층 일부 소매점, 6층 일부 학원) 용도 기준으로 직접 사용 검토\n임대형 업무: 층별 사무소 용도 기준 임대 운영 검토',
   C7: '사옥·임대형 업무 검토',
   C8: '증축·신축은 대공방어협조구역(위탁고도:54-236m)·건축선·지구단위계획구역 조건을 사전 검토한 뒤 판단',
   C9: '신축·증축 별도 검토',
   C11: '공공자료 기준 일반상업지역 대지 430.67평, 연면적 1,388.08평의 1982년 사용승인 업무시설입니다.\n가격·임대·명도·건물 상태는 대표 자료와 현장 확인을 거쳐 정합니다.',
+};
+
+// v0.3 (hand-written) → P1 (template). Same = no entry. Each difference is intended; the reason says why.
+const V03_DIFFERENCES = {
+  C1: { v03: '일반상업지역 대지 430평 업무용 빌딩', reason: '숫자는 원값 그대로(430.67평, 반올림·버림 없음), 용도는 대장 주용도 원문(업무시설)' },
+  C2: { v03: '토지/건물/도로·교통 3줄(교통 줄에 역·도보 시간)', reason: '교통 줄은 A17·A18(카카오 추정)을 사람이 확인하기 전까지 쓰지 않음(requiresHumanConfirmed)' },
+  C4: { v03: '일반상업지역, 광대세각 도로, 역세권', reason: '역세권은 A17 사람 확인 전 미기재; 도로는 출처 표기(토지특성상)' },
+  C6: { v03: '사옥: 1~5층 사무소 직접 사용 검토', reason: '1~5층은 원자료에 없는 범위 — 대장 층별 용도 원문(1~6층 사무소, 2층 일부 소매점, 6층 일부 학원)으로 한정' },
+  C8: { v03: '지구단위계획구역·대공방어협조구역 확인 후 증축 판단', reason: '계획 이름과 순서는 VWorld 토지이용계획 원문(위탁고도 표기 포함)' },
+  C11: { v03: '두 번째 문장에 확정 표현', reason: "'확정'은 초안 금지어 — '정합니다'로 대표·현장 확인 후 결정임을 씀" },
+  C12: { v03: '시세 요약 문장', reason: "'시세'는 금지어이고 실거래 행은 후보일 뿐 — 보류(값 null), 시트에만 표시" },
 };
 
 // ===== S5 drafts =====
@@ -76,6 +90,15 @@ await check('S5 replay: C1–C9·C11 drafts = expected text, label 초안 + draf
   assert.deepEqual(checkPackage(pkg, base, registry, pkgArgs(fixtureRaw)), []);
   const counts = Object.values(pkg.drafts.cells).reduce((a, c) => ({ kept: a.kept + c.kept, rejected: a.rejected + c.rejected, skipped: a.skipped + c.skipped }), { kept: 0, rejected: 0, skipped: 0 });
   assert.deepEqual(counts, { kept: 18, rejected: 0, skipped: 2 });
+});
+await check('S5 v0.3 comparison: every draft cell either equals v0.3 or has a written reason; C12 held', () => {
+  for (const id of DRAFT_CELL_IDS) {
+    const d = V03_DIFFERENCES[id];
+    if (d) { assert.ok(d.v03 && d.reason.length > 10, id); }
+  }
+  for (const id of Object.keys(V03_DIFFERENCES)) assert.ok(DRAFT_CELL_IDS.includes(id), id);
+  assert.ok(V03_DIFFERENCES.C6.reason.includes('1~6층') && !EXPECTED_DRAFTS.C6.includes('1~5층'));
+  assert.equal(cell(pkg, 'C12').value, null);
 });
 await check('S5 condition: transport lines (A17·A18 Kakao) are not written until a person confirms; confirmed flag alone still cannot lift a 초안 cell into a slot', () => {
   for (const id of ['C2', 'C4']) {
@@ -142,6 +165,33 @@ await check('S5 ③ activity evidence only as 흔적: an activity sentence witho
   const viaSlot = { lineId: 'y', template: '{$x} 흔적 없음 표시', text: '관측 흔적 없음 표시', slots: [{ slot: '$x', evidence: [{ path: 'usageEvidence.monthly', raw: base.usageEvidence?.monthly }] }] };
   viaSlot.template = '관측 {$x}'; viaSlot.text = '관측 영업 중'; viaSlot.slots[0].slot = '$x';
   assert.ok(sentenceCheck(viaSlot).some((r) => r.startsWith('activity')), 'activity source path triggers the rule');
+  // mutation: an occupancy assertion with NO activity source or mention is still refused (assertTerms always checked)
+  for (const t of ['1층 만실', '임차인 영업 중', '전 층 점 유']) assert.ok(sentenceCheck(mk(t)).some((r) => r.startsWith('activity: 점유')) || sentenceCheck(mk(t)).some((r) => r.startsWith('forbidden')), t);
+  assert.ok(sentenceCheck(mk('1층 만실')).some((r) => r.startsWith('activity: 점유')), 'assertTerms without activity');
+  // mutation: an activity source path with no mention term in the text still needs 흔적
+  const pathOnly = { lineId: 'z', template: '관측 {$x}', text: '관측 2', slots: [{ slot: '$x', evidence: [{ path: 'usageEvidence.monthly', raw: 2 }] }] };
+  assert.ok(sentenceCheck(pathOnly).some((r) => r.startsWith('activity')), 'source path alone');
+});
+await check('S5 exact derived value (review 1): a value that is in the evidence pool but is not the derived value is refused (1~5층, swapped C12 amounts, forged empty slots)', () => {
+  const c3 = clone(kept(pkg, 'C3')[0]);
+  c3.text = c3.text.replace('1~6층', '1~5층');
+  assert.ok(sentenceCheck(c3).length > 0, '1~5층');
+  const rows = clone(cell(pkg, 'C12').sentences.find((x) => x.lineId === 'C12.rows'));
+  rows.text = rows.text.replace('36.5억', 'TMP').replace('21.6억', '36.5억').replace('TMP', '21.6억');
+  assert.ok(sentenceCheck(rows, byId(pkg), base, true).some((r) => /slot|number|evidence/.test(r)), 'swapped amounts');
+  // forged sentence: template text = sentence, slots [] — checkDrafts compares with the registered template
+  const p = clone(pkg); const s = cell(p, 'C6').sentences.find((x) => x.lineId === 'C6.hq');
+  s.text = '사옥: 공부상 1~5층 사무소 용도 기준으로 직접 사용 검토'; s.template = s.text; s.slots = [];
+  cell(p, 'C6').value = cell(p, 'C6').sentences.filter((x) => x.status === 'kept').map((x) => x.text).join('\n');
+  assert.ok(checkDrafts(p, base).some((f) => /등록된 템플릿/.test(f)), 'forged template');
+  // forged templateId
+  const q = clone(pkg); cell(q, 'C1').sentences[0].templateId = 'other';
+  assert.ok(checkDrafts(q, base).some((f) => /C1 .*등록된 템플릿/.test(f)));
+  // a requiresHumanConfirmed line left in → K5
+  const tpl = loadTemplates(); const tline = tpl.cells.C2.lines.find((l) => l.id === 'C2.transport');
+  const t = clone(pkg); const tl = cell(t, 'C2').sentences.find((x) => x.lineId === 'C2.transport');
+  Object.assign(tl, { status: 'kept', variant: 0, template: tline.variants[0].text, templateId: tpl.cells.C2.templateId, templateVersion: tpl.version, text: '교통: x', slots: [] });
+  assert.ok(checkDrafts(t, base).some((f) => /C2 C2\.transport: 사람 확인 전/.test(f)), 'unconfirmed transport line forced to kept');
 });
 await check('S5 ⑤ NOT_CONNECTED source: VWorld down → no sentence cites A13–A16 / A4 VWorld cells; cells that need them blank; a sentence citing a non-OK cell is refused', () => {
   const m = clone(fixtureRaw); m.providerStatus.vworldLandProfile = { ok: false, error: 'HTTP 500' };
@@ -191,6 +241,15 @@ await check('S5 C12 held draft: candidate rows only, never in the drafts fixture
   assert.equal(cell(build(m), 'C12').sentences.find((s) => s.lineId === 'C12.rows').status, 'skipped');
   const fx = rehearsalFixture(pkg, { variant: 'drafts' });
   assert.equal(fx.property.nearbyTransactions, ''); assert.ok(!fx._meta.drafts.includes('C12'));
+  // review 3: 토지 only for land rows; blank use / area 0 never written; total only when it is the shown set
+  const rowsText = rows.text;
+  assert.ok(!/0㎡/.test(rowsText)); assert.equal((rowsText.match(/토지/g) || []).length, 1);
+  const m2 = clone(fixtureRaw); m2.market.commercial[1].buildingUse = ''; m2.market.commercial[1].landAreaSqm = 0;
+  const r2 = cell(build(m2), 'C12').sentences.find((s) => s.lineId === 'C12.rows');
+  assert.ok(r2.status !== 'kept' || (!/토지 36\.5억/.test(r2.text) && !/대지 0㎡/.test(r2.text)), r2.text);
+  const m3 = clone(fixtureRaw); m3.market.summary.totalCandidates = 40;
+  assert.equal(cell(build(m3), 'C12').sentences.find((s) => s.lineId === 'C12.summary').status, 'skipped');
+  assert.equal(cell(pkg, 'C12').sentences.find((s) => s.lineId === 'C12.summary').status, 'kept');
 });
 
 // ===== fixtures =====
@@ -209,6 +268,11 @@ await check('fixtures: SAMPLE/REHEARSAL, recordClass qa_fixture, [리허설] nam
   // mutation: a rejected draft never reaches the fixture
   const m = clone(fixtureRaw); m.landProfile.roadSide = '광대세각 확정';
   assert.equal(rehearsalFixture(build(m), { variant: 'drafts' }).property.shortRoadLabel, '');
+  // mutation (review 17): no building name → name falls back to address + [리허설], never an unmarked name
+  const nb = clone(fixtureRaw); if (nb.building) nb.building.buildingName = ''; if (nb.address) nb.address.buildingName = '';
+  const np = build(nb); for (const c of np.cells) if (/name/i.test(c.keys?.[0] || '') && c.id.startsWith('A')) c.value = null;
+  const nf = rehearsalFixture(np, { variant: 'facts' });
+  assert.match(nf.property.name, /\[리허설\]$/);
 });
 
 // ===== S7 warnings =====
@@ -232,15 +296,26 @@ await check('S7 mutations: asking price entered → no price warning, no salePri
   assert.equal(w3.onePageLength.length, 1);
   const w4 = propertyWarnings({ ...fx.drafts.property, developmentPlan: '확인 필요', recommendedUse: '공부상 주택 업무 사용 시 용도변경 확인 필요' }, app);
   assert.deepEqual(w4.placeholderOnlyFields, ['developmentPlan']);
+  // review 14: the warning for each trade type the owner may pick (amounts still blank)
+  const bt = propertyWarnings(fx.drafts.property, app).onePagePriceWarningByTradeType;
+  assert.deepEqual(Object.keys(bt), ['매매', '전세', '월세']);
+  assert.equal(bt.매매, app.blank.ONE_PAGE_MISSING_ASKING_PRICE_WARNING); assert.equal(bt.월세, app.blank.ONE_PAGE_LEASE_PRICE_WARNING);
+  // review 13: 방배 815-11 → no building photo page even with a photo
+  const bb = { ...fx.drafts.property, address: '서울특별시 서초구 방배동 815-11', mainImage: 'data:image/png;base64,AAAA' };
+  assert.equal(app.access.internalPhotoAllowed(bb), false); assert.equal(predict7p(bb, app).inputs.hasBuildingPhoto, false);
 });
 await check('S7 7P prediction tracks the app rule: removing locationAnalysis drops page 3, adding a map keeps it; nearbyTransactions adds page 4 (predict7p == app detailPagePlan)', () => {
   const noLoc = predict7p({ ...fx.drafts.property, locationAnalysis: '' }, app);
   assert.ok(!noLoc.detailPages.includes(3));
   assert.ok(predict7p({ ...fx.drafts.property, locationAnalysis: '', mapImage: 'data:image/png;base64,AAAA' }, app).detailPages.includes(3));
   assert.ok(predict7p({ ...fx.drafts.property, nearbyTransactions: '후보 3건' }, app).detailPages.includes(4));
-  assert.equal(planMatches({ detailPageCount: 6, detailPages: [1, 2, 3, 5, 6, 7] }, 6).status, 'PASS');
-  assert.equal(planMatches({ detailPageCount: 6, detailPages: [1, 2, 3, 5, 6, 7] }, 5).status, 'FAIL');
-  assert.equal(planMatches(undefined, 5).status, 'RECORD');
+  const e = { detailPageCount: 6, detailPages: [1, 2, 3, 5, 6, 7] };
+  assert.equal(planMatches(e, [1, 2, 3, 5, 6, 7]).status, 'PASS');
+  assert.equal(planMatches(e, [1, 2, 3, 5, 6]).status, 'FAIL', 'count');
+  assert.equal(planMatches(e, [1, 2, 3, 4, 6, 7]).status, 'FAIL', 'same count, other page ids (review 15)');
+  assert.equal(planMatches(e, [1, 3, 2, 5, 6, 7]).status, 'FAIL', 'order');
+  assert.equal(planMatches(undefined, [1, 2]).status, 'RECORD');
+  assert.equal(planMatches(undefined, [1, 2], { required: true }).status, 'FAIL', 'agent runs require a prediction');
 });
 await check('S7 conflicts: report #1 → land_parcel, floor_sum (옥탑 95.17㎡), register_unrecorded; mutations → purpose_without_mandate, exact_lot, bangbae, address, land_area, draft_length', () => {
   const kinds = conflicts(pkg, base).map((c) => c.kind);
@@ -253,6 +328,11 @@ await check('S7 conflicts: report #1 → land_parcel, floor_sum (옥탑 95.17㎡
   assert.ok(conflicts(pkg, base, { bangbae: true }).some((c) => c.kind === 'bangbae_interior'));
   const r = clone(pkg); r.address = { ...(r.address || {}), registerCheck: 'NOT_CONNECTED' };
   assert.ok(conflicts(r, base).some((c) => c.kind === 'address'));
+  assert.ok(!conflicts(pkg, base).some((c) => c.kind === 'address'), 'report #1 지번·도로명 agree');
+  const lot = clone(base); lot.building.lotAddress = '서울특별시 종로구 숭인동 1434번지';
+  assert.ok(conflicts(pkg, lot).some((c) => c.kind === 'address' && /지번/.test(c.detail)), 'lot mismatch (review 14)');
+  const road = clone(base); road.building.roadAddress = '서울특별시 종로구 난계로 235 (숭인동)';
+  assert.ok(conflicts(pkg, road).some((c) => c.kind === 'address' && /도로명/.test(c.detail)), 'road mismatch');
   const m = clone(fixtureRaw); m.building.landAreaSqm = 1500; m.building.unrecordedFields = m.building.unrecordedFields.filter((k) => k !== 'landAreaSqm');
   const lp = build(m); assert.ok(conflicts(lp, sanitizeRaw(m)).some((c) => c.kind === 'land_area'));
   const reg = clone(registry); reg.fields.find((f) => f.id === 'C3').lengthLimit = { perLine: 10, where: 'm' };
@@ -260,13 +340,14 @@ await check('S7 conflicts: report #1 → land_parcel, floor_sum (옥탑 95.17㎡
 });
 
 // ===== S8 rehearsal checks =====
-await check('S8 forbidden list from conditions: analysis/unset → 전속·EXCLUSIVE SALE·매입·ACQUISITION·확인된·검증됨·계산 불가·…; exclusive_sale → only 계산 불가·…·확인된·검증됨; verified → no 확인된', () => {
+await check('S8 forbidden list from conditions: analysis/unset → 전속·EXCLUSIVE SALE·매입·ACQUISITION·확인된·프리미엄·검증됨·검증된·계산 불가·…; exclusive_sale → only 계산 불가·…·확인된·프리미엄·검증됨·검증된; verified → no 확인된·프리미엄; verification records → no 검증됨·검증된', () => {
   const t = (o) => forbiddenTerms('render', o).map((x) => x.term).sort();
   const analysis = t({ reportPurpose: 'analysis' });
-  assert.deepEqual(analysis, ['ACQUISITION', 'EXCLUSIVE SALE', '…', '검증됨', '계산 불가', '매입', '전속', '확인된'].sort());
+  assert.deepEqual(analysis, ['ACQUISITION', 'EXCLUSIVE SALE', '…', '검증된', '검증됨', '계산 불가', '매입', '전속', '프리미엄', '확인된'].sort());
   assert.deepEqual(t({ reportPurpose: undefined }), analysis);
-  assert.deepEqual(t({ reportPurpose: 'exclusive_sale' }), ['…', '검증됨', '계산 불가', '확인된'].sort());
-  assert.ok(!t({ reportPurpose: 'analysis', verifiedComparables: true }).includes('확인된'));
+  assert.deepEqual(t({ reportPurpose: 'exclusive_sale' }), ['…', '검증된', '검증됨', '계산 불가', '프리미엄', '확인된'].sort());
+  const v = t({ reportPurpose: 'analysis', verifiedComparables: true }); assert.ok(!v.includes('확인된') && !v.includes('프리미엄'));
+  const r = t({ reportPurpose: 'analysis', verificationRecords: true }); assert.ok(!r.includes('검증됨') && !r.includes('검증된'));
   // the conditions match the app's MASTER copy: analysis/unset copy has none of the purchase/exclusive terms, exclusive has them
   for (const purpose of ['analysis', 'unset']) {
     const copy = JSON.stringify([app.purpose.reportWording(purpose), app.purpose.reportFrameCopy(purpose)]);
@@ -283,15 +364,43 @@ await check('S8 render text checks (mutation): forbiddenScan finds a term in PDF
   const dirty = [['7P', { text: '전 속 매각', dom: [{ text: 'x' }, { text: '매입 검토 포인트' }] }]];
   const hits = forbiddenScan(dirty, list);
   assert.ok(hits.some((h) => h.term === '전속' && h.where === '7P PDF')); assert.ok(hits.some((h) => h.term === '매입' && /2쪽/.test(h.where)));
-  assert.deepEqual(placeholderLines([['7P', { dom: [{ text: '공부상 주택 120㎡(3F) 업무 사용 시 용도변경 확인 필요\n용도지역 미확인 · 업종별 허용 여부 확인 필요' }] }]]), []);
-  assert.equal(placeholderLines([['7P', { dom: [{ text: '개발 계획\n확인 필요' }] }]]).length, 1);
+  assert.ok(hits.every((h) => h.kind === '7P' && ['PDF', 'DOM'].includes(h.source)));
+  const PH = app.blank.REPORT_PLACEHOLDER_PATTERN;
+  assert.deepEqual(placeholderLines([['7P', { dom: [{ text: '공부상 주택 120㎡(3F) 업무 사용 시 용도변경 확인 필요\n용도지역 미확인 · 업종별 허용 여부 확인 필요' }] }]], PH), []);
+  assert.equal(placeholderLines([['7P', { dom: [{ text: '개발 계획\n확인 필요' }] }]], PH).length, 1);
+});
+await check('S8 render decisions (mutation, review 8): 1P page count, A4 boxes, broken image, page-number gaps, negative-control coverage, external requests each flip the verdict', () => {
+  const box = { width: 794, height: 1123 };
+  const r = (pages, boxes, broken = 0) => ({ pages, layout: { pageBoxes: Array(boxes).fill(box), brokenImages: broken } });
+  let l = layoutChecks(r(1, 1), r(8, 8)); assert.ok(l.onePage.ok && l.a4.ok);
+  assert.equal(layoutChecks(r(2, 2), r(8, 8)).onePage.ok, false, '1P spills to 2 pages');
+  l = layoutChecks(r(1, 1), { pages: 8, layout: { pageBoxes: [box, { width: 794, height: 1200 }], brokenImages: 0 } }); assert.equal(l.a4.ok, false, 'non-A4 box');
+  assert.equal(layoutChecks(r(1, 1), r(8, 8, 1)).a4.ok, false, 'broken image');
+  assert.equal(layoutChecks(r(1, 0), r(8, 8)).a4.ok, false, 'no boxes');
+  assert.ok(sequentialPageNumbers(['01', '02', '03']));
+  assert.equal(sequentialPageNumbers(['01', '03']), false); assert.equal(sequentialPageNumbers(['01', '1']), false); assert.equal(sequentialPageNumbers([]), false);
+  const terms = forbiddenTerms('render', { reportPurpose: 'analysis' }).filter((x) => x.rule.startsWith('reportPurpose='));
+  assert.ok(terms.length >= 4);
+  const all = terms.flatMap(({ term }) => ['1P', '7P'].flatMap((kind) => ['PDF', 'DOM'].map((source) => ({ term, kind, source }))));
+  assert.equal(negativeControlVerdict(all, terms).ok, true);
+  const missTerm = negativeControlVerdict(all.filter((h) => h.term !== terms[0].term), terms);
+  assert.equal(missTerm.ok, false); assert.deepEqual(missTerm.missingTerms, [terms[0].term]);
+  const noDom7 = negativeControlVerdict(all.filter((h) => !(h.kind === '7P' && h.source === 'DOM')), terms);
+  assert.equal(noDom7.ok, false); assert.deepEqual(noDom7.missingCoverage, ['7P DOM']);
+  assert.equal(negativeControlVerdict([], []).ok, false, 'empty term list never passes');
+  assert.equal(networkChecks({ externalRequests: [], blockedApi: ['/api/x'] }).external.ok, true);
+  assert.equal(networkChecks({ externalRequests: ['https://dapi.kakao.com/'], blockedApi: [] }).external.ok, false);
 });
 await check('S8 wiring (static): rehearsal-report.mjs has no hard-coded forbidden list, takes it from forbidden.mjs, has negative control + S7 page check, reads MASTER only (no CSS, no baselines), local hosts only', () => {
   const src = readFileSync(path.join(REPO_ROOT, 'scripts/rehearsal-report.mjs'), 'utf8');
   assert.ok(!/const FORBIDDEN\s*=/.test(src)); assert.match(src, /forbiddenTerms\('render', \{ reportPurpose: property\.reportPurpose/);
-  assert.match(src, /--negative-control/); assert.match(src, /planMatches\(fx\._meta\?\.expect7p/);
+  assert.match(src, /--negative-control/); assert.match(src, /planMatches\(fx\._meta\?\.expect7p, details\.map\(\(p\) => p\.detailPage\), \{ required: flag\('--require-prediction'\) \}\)/);
+  assert.match(src, /negativeControlVerdict\(forbiddenScan\(both, purposeTerms\), purposeTerms\)/); assert.match(src, /layoutChecks\(one, seven\)/);
+  assert.match(src, /sequentialPageNumbers\(numbers\)/); assert.match(src, /placeholderLines\(both, REPORT_PLACEHOLDER_PATTERN\)/);
+  assert.match(src, /importTs\(.*reportBlankFields\.ts/); assert.match(src, /const VERIFIED_COMPARABLES = false;/);
+  assert.match(src, /'\*\*\/\*'/, 'catch-all route aborts non-local and /api requests'); assert.match(src, /blockedApi/);
   assert.ok(!/addStyleTag|UPDATE_BASELINES|baseline/i.test(src.replace(/no baseline updated/i, '')));
-  assert.match(src, /--host', '127\.0\.0\.1'/); assert.match(src, /externalRequests\.length === 0/);
+  assert.match(src, /--host', '127\.0\.0\.1'/); assert.match(src, /networkChecks\(log\)/);
   const wrapper = readFileSync(path.join(REPO_ROOT, 'scripts/rehearsal-report1.mjs'), 'utf8');
   assert.match(wrapper, /scripts\/rehearsal-report\.mjs/); assert.ok(!/전속/.test(wrapper.split('\n').filter((l) => !l.startsWith('//')).join('\n')));
 });

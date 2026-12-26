@@ -39,7 +39,8 @@ export function viewModelLite(p) {
 export function predict7p(property, app) {
   const model = viewModelLite(property);
   const hasMap = Boolean(String(property.mapImage || '').trim());
-  const hasBuildingPhoto = Boolean(property.internalPhotoAllowed && String(property.mainImage || '').trim());
+  // Same photo rule as the builder (reportAccessPolicy.internalPhotoAllowed: 방배 815-11 always denied).
+  const hasBuildingPhoto = Boolean(app.access.internalPhotoAllowed(property) && String(property.mainImage || '').trim());
   const plan = app.fill.detailPagePlan(model, hasMap, 0, hasBuildingPhoto);
   return { detailPages: plan.pages.map((p) => p.id), detailPageCount: plan.pages.length, omitted: plan.omitted, inputs: { hasMap, comparableCount: 0, hasBuildingPhoto } };
 }
@@ -51,6 +52,8 @@ export function propertyWarnings(property, app) {
   const onePageBlank = app.blank.onePageBlankFields(property);
   const lengthWarnings = app.blank.onePageLengthWarnings(property);
   const priceWarning = app.blank.onePageAskingPriceWarning(property, app.price.priceLayerCells(property, null));
+  // tradeType is an owner input (blank here): the warning the app would show for each trade type, amounts still blank.
+  const byTradeType = Object.fromEntries(['매매', '전세', '월세'].map((tradeType) => { const q = { ...property, tradeType }; return [tradeType, app.blank.onePageAskingPriceWarning(q, app.price.priceLayerCells(q, null)) || '']; }));
   const detailBlank = app.blank.detailBlankFields(viewModelLite(property));
   const placeholders = Object.entries(property).filter(([, v]) => PLACEHOLDER_ONLY(app.blank.REPORT_PLACEHOLDER_PATTERN, v)).map(([k]) => k);
   return {
@@ -59,6 +62,7 @@ export function propertyWarnings(property, app) {
     onePageBlank: onePageBlank.map((f) => f.label),
     detailBlank: detailBlank.map((f) => f.label),
     onePagePriceWarning: priceWarning || '',
+    onePagePriceWarningByTradeType: byTradeType,
     tradeType: property.tradeType || '(비움 — 앱은 매매로 처리)',
     onePageLength: lengthWarnings.map((f) => f.label),
     placeholderOnlyFields: placeholders,
@@ -72,8 +76,12 @@ export function conflicts(pkg, raw, { bangbae = false } = {}) {
   const cell = (id) => pkg.cells.find((c) => c.id === id);
   // 주소: 카카오 대 대장
   if (pkg.address?.registerCheck === 'NOT_CONNECTED') out.push({ kind: 'address', cells: ['A2'], detail: '건축물대장 미연결 — 카카오 해석 주소만 있음. 표제부 주소와 대조하지 못함' });
-  const kLot = addressKeys(raw.address?.lotAddress).lot; const rLot = addressKeys(raw.building?.lotAddress).lot;
-  if (kLot && rLot && kLot !== rLot) out.push({ kind: 'address', cells: ['A2'], detail: `카카오 지번 '${kLot}' ≠ 대장 지번 '${rLot}'` });
+  for (const [form, k] of [['지번', 'lot'], ['도로명', 'road']]) {
+    const src = k === 'lot' ? 'lotAddress' : 'roadAddress';
+    const kv = addressKeys(raw.address?.[src]); const rv = addressKeys(raw.building?.[src]);
+    const a = [kv.sigungu, kv[k]].join(' '); const b = [rv.sigungu, rv[k]].join(' ');
+    if (kv[k] && rv[k] && a !== b) out.push({ kind: 'address', cells: ['A2'], detail: `카카오 ${form} '${a}' ≠ 대장 ${form} '${b}'` });
+  }
   // 대지면적: VWorld 대 총괄표제부 후보 / 표제부
   const a4 = cell('A4');
   if (a4?.connection === 'CONFLICT' || a4?.draftKind === 'recap_candidate') out.push({ kind: 'land_area', cells: ['A4'], detail: a4.notes.join(' / ') });
@@ -117,6 +125,7 @@ export function renderWarningsMd(w, pkg) {
     L.push(`## fixture: ${k}`, '');
     L.push(`- 필수 빈칸(1P): ${x.requiredBlank.map((f) => f.label).join(', ') || '없음'} · 필수 빈칸(7P): ${x.requiredBlank7p.map((f) => f.label).join(', ') || '없음'}`);
     L.push(`- 1P 희망가 경고(tradeType ${x.tradeType}): ${x.onePagePriceWarning || '없음'}`);
+    L.push(`- 거래 유형별 1P 경고(대표가 정함): ${Object.entries(x.onePagePriceWarningByTradeType).map(([t, w]) => `${t} ${w ? `'${w}'` : '없음'}`).join(' · ')}`);
     L.push(`- 1P 숨김 칸: ${x.onePageBlank.join(', ') || '없음'}`);
     L.push(`- 7P 숨김 칸: ${x.detailBlank.join(', ') || '없음'}`);
     L.push(`- 1P 칩 길이(24자) 초과: ${x.onePageLength.join(', ') || '없음'} · 자리표시뿐인 칸: ${x.placeholderOnlyFields.join(', ') || '없음'}`);

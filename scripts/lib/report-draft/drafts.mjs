@@ -119,8 +119,12 @@ function derivedSlot(name, ctx) {
       const dates = c.rows.map((r) => r.dealDate).filter(nonBlank).sort();
       return dates.length ? { text: dates[0] === dates.at(-1) ? dates[0] : `${dates[0]}~${dates.at(-1)}`, evidence: ev(c.rows.flatMap((r) => rowPaths(r, ['dealDate']))) } : { missing: '계약일 없음' };
     }
-    case '$tradeTotal':
-      return Number.isInteger(ctx.raw.market?.summary?.totalCandidates) ? { text: String(ctx.raw.market.summary.totalCandidates), evidence: ev(['market.summary.totalCandidates']) } : { missing: 'market.summary 없음' };
+    case '$tradeTotal': {
+      // Date range and 동 come from the shown rows (≤ 40 per type), so the total is written only when it is the same set.
+      const total = ctx.raw.market?.summary?.totalCandidates;
+      if (!Number.isInteger(total)) return { missing: 'market.summary 없음' };
+      return total === c.rows.length && !c.dropped.length ? { text: String(total), evidence: ev(['market.summary.totalCandidates']) } : { missing: `API 전체 후보 ${total} ≠ 표시 행 ${c.rows.length}(뺀 행 ${c.dropped.length}) — 기간·동과 같은 집합이 아님` };
+    }
     case '$tradeExactLot':
       return Number.isInteger(ctx.raw.market?.summary?.exactLotCount) ? { text: String(ctx.raw.market.summary.exactLotCount), evidence: ev(['market.summary.exactLotCount']) } : { missing: 'market.summary 없음' };
     case '$comparableCount': case '$comparableRows': {
@@ -131,8 +135,11 @@ function derivedSlot(name, ctx) {
         const api = ctx.raw.market?.summary?.comparableCount;
         return api === rows.length ? { text: String(api), evidence: ev(['market.summary.comparableCount']) } : { missing: `API comparableCount(${api ?? '없음'}) ≠ 표시 행 후보 ${rows.length}` };
       }
-      const text = rows.map((r) => `${r.dealDate} ${r.buildingUse || '토지'} ${eok(r.dealAmount)}억(대지 ${fmtNum(r.landAreaSqm)}㎡, ${r.dealingGbn})`).join(', ');
-      return { text, evidence: ev(rows.flatMap((r) => rowPaths(r, ['dealDate', 'buildingUse', 'dealAmount', 'landAreaSqm', 'raw.dealingGbn']))) };
+      // 토지 only for land rows; a blank use or a non-positive area (the API's num('') = 0) is left out, never written as 0.
+      const use = (r) => (r.type === 'land' ? '토지' : nonBlank(r.buildingUse) ? r.buildingUse.trim() : '');
+      const detail = (r) => [r.landAreaSqm > 0 ? `대지 ${fmtNum(r.landAreaSqm)}㎡` : '', nonBlank(r.dealingGbn) ? r.dealingGbn.trim() : ''].filter(Boolean).join(', ');
+      const text = rows.map((r) => [r.dealDate, use(r), `${eok(r.dealAmount)}억${detail(r) ? `(${detail(r)})` : ''}`].filter(Boolean).join(' ')).join(', ');
+      return { text, evidence: ev(rows.flatMap((r) => rowPaths(r, ['dealDate', 'dealAmount', ...(r.type === 'land' ? [] : nonBlank(r.buildingUse) ? ['buildingUse'] : []), ...(r.landAreaSqm > 0 ? ['landAreaSqm'] : []), ...(nonBlank(r.dealingGbn) ? ['raw.dealingGbn'] : [])]))) };
     }
     case '$cancelSiblings': {
       const rows = c.rows.filter((r) => !r.comparableExclusion && r.cancelSiblings.length);
@@ -160,7 +167,7 @@ function evidencePool(evidence, raw) {
  * Re-checks one sentence against the template it claims, the package cells and the raw response.
  * Returns failure reasons ([] = pass). Does not trust the generator's own slot texts.
  */
-export function checkSentence(sentence, { cells, raw, forbidden, activity, held = false }) {
+export function checkSentence(sentence, { cells, raw, forbidden, activity, held = false, providers = null, classification = null, templates = loadTemplates() }) {
   const reasons = [];
   const tpl = sentence.template;
   const literals = tpl.split(SLOT_RE).filter((_, i) => i % 2 === 0);
@@ -194,17 +201,25 @@ export function checkSentence(sentence, { cells, raw, forbidden, activity, held 
     poolNums.forEach((t) => allowedNumbers.add(t));
     for (const t of numericTokens(fill)) if (!poolNums.has(t)) reasons.push(`number_mismatch: {${name}}의 숫자 '${t}'가 근거 원문에 없음`);
     const vocab = SLOT_VOCAB[name] || [];
-    for (const w of wordTokens(fill)) if (!pool.includes(w) && !vocab.includes(w)) reasons.push(`proper_noun_mismatch: {${name}}의 낱말 '${w}'가 근거 원문에 없음`);
+    const poolWords = new Set(wordTokens(pool));
+    for (const w of wordTokens(fill)) if (!poolWords.has(w) && !vocab.includes(w)) reasons.push(`proper_noun_mismatch: {${name}}의 낱말 '${w}'가 근거 원문에 없음`);
+    // Exact value: the slot is derived again from raw + package providers/classification (catches values that are in the
+    // pool but in the wrong place, e.g. 1~5층 for 1~6층, swapped amounts, and a provider that is not connected).
+    if (providers) {
+      const again = derivedSlot(name, { cells, raw, providers, classification, templates });
+      if (again.missing) reasons.push(`slot_not_derivable: {${name}} ${again.missing}`);
+      else if (again.text !== fill) reasons.push(`${/\d/.test(fill) ? 'number_mismatch' : 'proper_noun_mismatch'}: {${name}} '${fill}' ≠ 원문에서 다시 만든 '${again.text}'`);
+    }
   });
   for (const t of numericTokens(sentence.text)) if (!allowedNumbers.has(t)) reasons.push(`number_mismatch: 문장의 숫자 '${t}'가 사실·계산 칸에 없음`);
   for (const term of forbiddenHits(sentence.text, forbidden)) reasons.push(`forbidden: '${term}'`);
   // ③ activity evidence: only as '흔적', never asserting occupancy / trading
   const usesActivity = (sentence.slots || []).some((s) => (s.evidence || []).some((e) => activity.sourcePrefixes.some((p) => e.path.startsWith(p))))
     || activity.mentionTerms.some((t) => String(sentence.text).includes(t));
-  if (usesActivity) {
-    if (!String(sentence.text).includes(activity.mustContain)) reasons.push(`activity: 활동 자료를 쓰는 문장에 '${activity.mustContain}' 없음`);
-    for (const t of activity.assertTerms) if (String(sentence.text).includes(t)) reasons.push(`activity: 점유·영업 확정 표현 '${t}'`);
-  }
+  if (usesActivity && !String(sentence.text).includes(activity.mustContain)) reasons.push(`activity: 활동 자료를 쓰는 문장에 '${activity.mustContain}' 없음`);
+  // Occupancy / trading assertions are refused in every draft sentence, with or without activity data (whitespace-insensitive).
+  const flat = String(sentence.text).replace(/\s+/g, '');
+  for (const t of activity.assertTerms) if (flat.includes(t.replace(/\s+/g, ''))) reasons.push(`activity: 점유·영업 확정 표현 '${t}'`);
   return reasons;
 }
 
@@ -258,7 +273,7 @@ export function applyDrafts(cellList, ctx) {
         break;
       }
       if (!chosen) { sentences.push({ ...base, status: 'skipped', reasons: misses.length ? misses : ['맞는 변형 없음'] }); continue; }
-      const reasons = checkSentence(chosen, { cells: ctx.cells, raw: ctx.raw, forbidden, activity, held: Boolean(spec.held) });
+      const reasons = checkSentence(chosen, { cells: ctx.cells, raw: ctx.raw, forbidden, activity, held: Boolean(spec.held), providers: ctx.providers, classification: ctx.classification, templates });
       sentences.push({ ...chosen, status: reasons.length ? 'rejected' : 'kept', reasons });
     }
     const kept = sentences.filter((s) => s.status === 'kept');
@@ -292,13 +307,22 @@ export function checkDrafts(pkg, raw) {
   const cells = Object.fromEntries(pkg.cells.map((c) => [c.id, c]));
   const forbidden = forbiddenTerms('draft', { reportPurpose: cells.B6?.value, verifiedComparables: false });
   const activity = loadForbiddenConfig().activity;
+  const templates = loadTemplates();
   for (const id of DRAFT_CELL_IDS) {
     const c = cells[id];
     if (!c || !Array.isArray(c.sentences)) { f.push(`K5 ${id}: 초안 문장 기록 없음`); continue; }
     if (c.label !== LABELS.draft || c.draftKind !== 'template') f.push(`K5 ${id}: 초안 라벨/draftKind template 아님`);
+    const spec = templates.cells[id];
     const kept = c.sentences.filter((s) => s.status === 'kept');
     for (const s of kept) {
-      const r = checkSentence(s, { cells, raw, forbidden, activity, held: id === 'C12' });
+      // The sentence's template must be the registered one (cell → line → variant), not whatever the sentence claims.
+      const line = spec?.lines.find((l) => l.id === s.lineId);
+      const variant = line?.variants[s.variant];
+      if (!variant || variant.text !== s.template || s.templateId !== spec.templateId || s.templateVersion !== templates.version) {
+        f.push(`K5 ${id} ${s.lineId}: 등록된 템플릿(${spec?.templateId}@${templates.version})과 다른 템플릿`); continue;
+      }
+      if (line.requiresHumanConfirmed?.some((cid) => cells[cid]?.humanVerified !== true)) f.push(`K5 ${id} ${s.lineId}: 사람 확인 전 조건 줄이 남음`);
+      const r = checkSentence(s, { cells, raw, forbidden, activity, held: id === 'C12', providers: pkg.providers, classification: pkg.classification, templates });
       if (r.length) f.push(`K5 ${id} ${s.lineId}: ${r.join('; ')}`);
     }
     for (const s of c.sentences.filter((x) => x.status !== 'kept')) if (!s.reasons?.length) f.push(`K5 ${id} ${s.lineId}: 버리거나 쓰지 않은 이유 없음`);

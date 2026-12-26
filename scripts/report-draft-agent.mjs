@@ -32,6 +32,7 @@ try {
   if (log.warnings) console.log(`경고(S7): 충돌·주의 ${log.warnings.conflicts}건 · 7P 예상 상세 쪽 facts ${log.warnings.byFixture.facts.detailPages.join(',')} / drafts ${log.warnings.byFixture.drafts.detailPages.join(',')}`);
   if (log.render) console.log(`리허설(S8): ${log.render.status}${log.render.summary ? ` PASS ${log.render.summary.pass} / FAIL ${log.render.summary.fail} / WARN ${log.render.summary.warn}` : ''}`);
   console.log(`비밀값 패턴 검사: ${log.secretScan.status}`);
+  if (log.codeTreeDirty) console.log('주의: 작업 트리에 커밋 안 된 변경이 있어 code= SHA만으로 이 실행을 재현할 수 없습니다(run-log codeTreeDirty:true).');
   console.log(result.tailLine);
   process.exitCode = result.verdict === 'PASS' ? 0 : result.verdict === 'BLOCKED' ? 3 : 1;
 } catch (error) {

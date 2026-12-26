@@ -1,7 +1,10 @@
 // Representative report #1 rehearsal (BYC 숭인동 빌딩, 서울 종로구 난계로 233) — thin wrapper since report-draft P1.
 // The rehearsal itself is scripts/rehearsal-report.mjs (generalized, 설계 v0.2 §3.8): forbidden terms now come from the
 // fixture's reportPurpose and whether verified comparables exist, instead of the four hard-coded terms of 2026-12-25.
-// SAMPLE/REHEARSAL ONLY. Usage (unchanged):
+// SAMPLE/REHEARSAL ONLY. Arguments are the same as before; outputs changed: <outDir>/<fixture variant>/SAMPLE-1P.pdf,
+// SAMPLE-7P.pdf, page PNGs, extracted text, and <outDir>/run-log.json (was report1-*.pdf / report1-run-log.json; the
+// screen and dialog screenshots are no longer written). The 7P page count is recorded unless --expect-7p is given.
+// Usage:
 //   node scripts/rehearsal-report1.mjs [outDir] [--fixture tests/fixtures/report1-byc.json] [--port 4197] [--build] [--expect-7p 8]
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';

@@ -11,10 +11,12 @@
 //
 // Usage:
 //   node scripts/rehearsal-report.mjs --out <dir> --fixture <a.json> [--fixture <b.json> …] [--port 4352] [--build]
-//        [--negative-control] [--expect-7p-total N]
-//   --negative-control  render an exclusive_sale copy of the first non-exclusive fixture and check that the first
-//                       fixture's forbidden list FAILs on it (proves the checker can fail). PASS = the check fired.
-//   _meta.expect7p.detailPageCount in a fixture (S7 prediction) makes the 7P detail page count a PASS/FAIL check.
+//        [--negative-control] [--require-prediction] [--expect-7p-total N]
+//   --build             rebuild dist/ first (the PDF engine renders the MASTER bundled in dist/; the agent always passes it)
+//   --negative-control  render an exclusive_sale copy of the drafts fixture (else the first non-exclusive one) and check
+//                       that the base fixture's purpose terms are ALL found, in 1P and 7P, in PDF and DOM text.
+//   --require-prediction  a fixture without _meta.expect7p (S7 prediction) FAILs the page check (agent runs).
+//   _meta.expect7p in a fixture: the rendered 7P detail pages (data-detail-page ids, in order) must equal the prediction.
 // Exit 1 when any check FAILs. WARN / RECORD lines are for people to read.
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -23,8 +25,14 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { RENDER_CHROMIUM_ARGS, renderReportPdf, validateReportPdfPayload } from '../api/_lib/reportPdf.mjs';
 import { waitForSeed } from './lib/report-qa-fixtures.mjs';
-import { comparablesVerified, forbiddenTerms, purposeOf } from './lib/report-draft/forbidden.mjs';
-import { forbiddenScan, placeholderLines, planMatches } from './lib/report-draft/render-checks.mjs';
+import { forbiddenTerms, purposeOf } from './lib/report-draft/forbidden.mjs';
+import { forbiddenScan, layoutChecks, negativeControlVerdict, networkChecks, placeholderLines, planMatches, sequentialPageNumbers } from './lib/report-draft/render-checks.mjs';
+import { importTs } from './lib/ts-module-loader.mjs';
+
+// The app's placeholder pattern (reportBlankFields.ts), not a copy of it.
+const { REPORT_PLACEHOLDER_PATTERN } = await importTs(path.resolve(path.dirname(new URL(import.meta.url).pathname), '../src/domain/professionalReport/reportBlankFields.ts'));
+// The rehearsal seeds only the Property (no Data Room), so it never renders a verified comparable or verification record.
+const VERIFIED_COMPARABLES = false;
 
 const argv = process.argv.slice(2);
 const flag = (name) => argv.includes(name);
@@ -48,7 +56,8 @@ function record(step, status, detail = '', fixture = '') {
 const check = (fixture, step, ok, detail) => record(step, ok ? 'PASS' : 'FAIL', detail, fixture);
 
 function run(cmd, args) { execFileSync(cmd, args, { stdio: 'inherit' }); }
-if (flag('--build') || !existsSync(path.join(DIST, 'render.html'))) { console.log('npx vite build …'); run('npx', ['vite', 'build']); }
+const builtThisRun = flag('--build') || !existsSync(path.join(DIST, 'render.html'));
+if (builtThisRun) { console.log('npx vite build …'); run('npx', ['vite', 'build']); }
 const vite = spawn(path.join('node_modules', '.bin', 'vite'), ['--host', '127.0.0.1', '--port', String(PORT), '--strictPort'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 let viteLog = '';
 vite.stdout.on('data', (d) => { viteLog += d; });
@@ -75,6 +84,7 @@ async function inspectRender(page) {
   return page.evaluate(() => [...document.querySelectorAll('.d1-sheet, .daon-frame-page, .daon-detail-page')].map((el) => ({
     kind: el.classList.contains('d1-sheet') ? '1p' : el.classList.contains('daon-detail-page') ? 'detail' : (el.getAttribute('data-master-page') || 'frame'),
     pageNumber: el.querySelector('.dd-head[data-page-number]')?.getAttribute('data-page-number') || '',
+    detailPage: Number(el.getAttribute('data-detail-page')) || null,
     title: (el.querySelector('.dd-head-copy h1, h1')?.textContent || '').trim().slice(0, 60),
     text: el.innerText,
     badges: [...el.querySelectorAll('*')].filter((e) => !e.children.length && !e.closest('.dd-head') && /^0\d$/.test((e.textContent || '').trim())).map((e) => e.textContent.trim()),
@@ -88,7 +98,8 @@ for (const file of FIXTURES) {
   loaded.push({ file, name: fx._meta.variant || path.basename(file, '.json'), fx });
 }
 if (flag('--negative-control')) {
-  const baseFx = loaded.find((l) => purposeOf(l.fx.property.reportPurpose) !== 'exclusive_sale');
+  const eligible = loaded.filter((l) => purposeOf(l.fx.property.reportPurpose) !== 'exclusive_sale');
+  const baseFx = eligible.find((l) => l.fx._meta.variant === 'drafts') || eligible[0];
   if (!baseFx) { console.error('음성 대조: exclusive_sale이 아닌 fixture가 없습니다'); process.exit(2); }
   const neg = JSON.parse(JSON.stringify(baseFx.fx));
   neg.property.reportPurpose = 'exclusive_sale';
@@ -99,7 +110,9 @@ if (flag('--negative-control')) {
 }
 await mkdir(OUT, { recursive: true });
 const commit = (() => { try { return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return ''; } })();
-const log = { at: new Date().toISOString(), commit, baseUrl: BASE_URL, fixtures: [], externalRequests: [], pageErrors: [], consoleErrors: [] };
+const treeDirty = (() => { try { return execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim() !== ''; } catch { return null; } })();
+const log = { at: new Date().toISOString(), commit, treeDirty, dist: { builtThisRun, note: builtThisRun ? 'dist/를 이번 실행에서 다시 빌드(MASTER = 이 커밋)' : 'dist/를 다시 빌드하지 않음 — MASTER가 이 커밋과 다를 수 있음' }, baseUrl: BASE_URL, fixtures: [], externalRequests: [], blockedApi: [], pageErrors: [], consoleErrors: [] };
+if (treeDirty) console.log('WARN   작업 트리에 커밋 안 된 변경이 있음 — commit SHA만으로 이 결과를 재현할 수 없음');
 console.log(`DA:ON 보고서 리허설 — fixture ${loaded.length}개 · out ${OUT} · port ${PORT} · commit ${commit.slice(0, 7)}`);
 
 let browser;
@@ -128,8 +141,16 @@ try {
         return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'PDF_ENGINE_FAILED', message: String(error).slice(0, 200) }) });
       }
     });
+    // Everything that is not this vite server is aborted; app /api calls other than the PDF engine are aborted too
+    // (so a local dev proxy can never pass them on). Playwright runs the last-added route first, so /api/report-pdf falls
+    // back from here to the in-process PDF route registered above.
+    await context.route('**/*', (route) => {
+      const u = new URL(route.request().url());
+      if (u.protocol.startsWith('http') && !(['127.0.0.1', 'localhost'].includes(u.hostname) && u.port === String(PORT))) { log.externalRequests.push(route.request().url()); return route.abort(); }
+      if (u.pathname.startsWith('/api/') && u.pathname !== '/api/report-pdf') { log.blockedApi.push(u.pathname); return route.abort(); }
+      return route.fallback();
+    });
     const page = await context.newPage();
-    page.on('request', (r) => { const u = new URL(r.url()); if (!['127.0.0.1', 'localhost'].includes(u.hostname) && u.protocol.startsWith('http')) log.externalRequests.push(r.url()); });
     page.on('pageerror', (e) => log.pageErrors.push(`${name}: ${e.message.slice(0, 300)}`));
     page.on('console', (m) => { if (m.type() === 'error') log.consoleErrors.push(`${name}: ${m.text().slice(0, 300)}`); });
     await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
@@ -183,43 +204,46 @@ try {
     const both = [['1P', one], ['7P', seven]];
     fxLog.pageCounts = { onePage: one.pages, sevenPage: seven.pages, detailPages: seven.dom.filter((p) => p.kind === 'detail').length };
 
+    const details = seven.dom.filter((p) => p.kind === 'detail');
     if (item.negativeOf) {
-      // ⑦ negative control: the BASE fixture's list must find terms in the exclusive_sale render (else the checker is broken).
-      const baseList = forbiddenTerms('render', { reportPurpose: item.negativeOf.fx.property.reportPurpose, verifiedComparables: comparablesVerified(item.negativeOf.fx.comparables) });
-      const purposeTerms = baseList.filter((t) => t.rule.startsWith('reportPurpose='));
-      const hits = forbiddenScan(both, purposeTerms);
-      const terms = [...new Set(hits.map((h) => h.term))];
-      check(name, `음성 대조: ${item.negativeOf.name}의 금지어 검사가 exclusive_sale 렌더에서 FAIL을 냄`, hits.length > 0, hits.length ? `걸린 낱말 ${terms.join('·')} (${hits.length}곳) — 검사기 정상` : '0곳 — 검사기가 고장났거나 MASTER 문구 조건이 바뀜');
-      const ownList = forbiddenTerms('render', { reportPurpose: 'exclusive_sale', verifiedComparables: false });
-      check(name, '음성 대조: exclusive_sale 자체 목록에는 전속·매입이 없음(조건에서 끌어냄)', !ownList.some((t) => ['전속', '매입'].includes(t.term)), ownList.map((t) => t.term).join(', '));
+      // ⑦ negative control: the BASE fixture's purpose terms must ALL be found in this exclusive_sale render, in 1P and 7P,
+      // in PDF and DOM text (else the extractor, the term list or the MASTER condition is broken).
+      const purposeTerms = forbiddenTerms('render', { reportPurpose: item.negativeOf.fx.property.reportPurpose, verifiedComparables: VERIFIED_COMPARABLES }).filter((t) => t.rule.startsWith('reportPurpose='));
+      const v = negativeControlVerdict(forbiddenScan(both, purposeTerms), purposeTerms);
+      check(name, `음성 대조: ${item.negativeOf.name}의 금지어(${purposeTerms.map((t) => t.term).join('·')})가 exclusive_sale 렌더에서 모두 걸림`, v.ok, v.ok ? `${v.count}곳, 1P·7P × PDF·DOM 모두 — 검사기 정상` : `빠진 낱말 ${v.missingTerms.join('·') || '없음'} · 안 걸린 자리 ${v.missingCoverage.join('·') || '없음'}`);
+      // The exclusive_sale render still has to pass its own derived list (always-terms, 확인된, 프리미엄, 검증됨).
+      const own = forbiddenScan(both, forbiddenTerms('render', { reportPurpose: 'exclusive_sale', verifiedComparables: VERIFIED_COMPARABLES }));
+      check(name, '음성 대조 렌더도 자기 목록(exclusive_sale) 금지어 0', own.length === 0, own.map((h) => `${h.term} ${h.where}`).slice(0, 3).join(' · ') || '0곳');
       continue;
     }
 
     // ---- checks ----
-    check(name, '1P 쪽수 == 1', one.pages === 1, `${one.pages}쪽`);
-    check(name, 'PDF 쪽 상자 A4 · 깨진 사진 0', both.every(([, r]) => r.layout.pageBoxes.every((b) => Math.abs(b.width - 794) <= 1 && Math.abs(b.height - 1123) <= 1) && r.layout.brokenImages === 0), `1P ${one.layout.pages}상자 · 7P ${seven.layout.pages}상자`);
-    const list = forbiddenTerms('render', { reportPurpose: property.reportPurpose, verifiedComparables: comparablesVerified(fx.comparables) });
+    const layout = layoutChecks(one, seven);
+    check(name, '1P 쪽수 == 1', layout.onePage.ok, layout.onePage.detail);
+    check(name, 'PDF 쪽 상자 A4 · 깨진 사진 0', layout.a4.ok, layout.a4.detail);
+    const list = forbiddenTerms('render', { reportPurpose: property.reportPurpose, verifiedComparables: VERIFIED_COMPARABLES });
     fxLog.forbidden = list;
     for (const t of list) {
       const hits = forbiddenScan(both, [t]);
       check(name, `'${t.term}' 없음 (${t.rule}: ${t.why})`, hits.length === 0, hits.length ? hits.map((h) => h.where).join(' · ') : '0곳');
     }
-    const ph = placeholderLines(both);
-    check(name, '자리표시뿐인 줄 0 (scenarioEvidence 허용 문구 제외)', ph.length === 0, ph.slice(0, 3).join(' | ') || '0줄');
-    const details = seven.dom.filter((p) => p.kind === 'detail');
+    const ph = placeholderLines(both, REPORT_PLACEHOLDER_PATTERN);
+    check(name, '자리표시뿐인 줄 0 (앱 REPORT_PLACEHOLDER_PATTERN, 더 긴 문구 안은 허용)', ph.length === 0, ph.slice(0, 3).join(' | ') || '0줄');
     const numbers = details.map((p) => p.pageNumber);
-    check(name, '7P 상세 쪽 번호 01부터 연속', numbers.length > 0 && numbers.every((n, i) => Number(n) === i + 1), `${numbers.join(',') || '없음'} · 쪽 구성: ${seven.dom.map((p) => (p.kind === 'detail' ? `${p.pageNumber} ${p.title}` : p.kind)).join(' / ')}`);
-    const plan = planMatches(fx._meta?.expect7p, details.length);
-    record('7P 상세 쪽수 == S7 예측(detailPagePlan)', plan.status, plan.detail, name);
+    check(name, '7P 상세 쪽 번호 01부터 연속', sequentialPageNumbers(numbers), `${numbers.join(',') || '없음'} · 쪽 구성: ${seven.dom.map((p) => (p.kind === 'detail' ? `${p.pageNumber}=${p.detailPage} ${p.title}` : p.kind)).join(' / ')}`);
+    const plan = planMatches(fx._meta?.expect7p, details.map((p) => p.detailPage), { required: flag('--require-prediction') });
+    record('7P 상세 쪽 == S7 예측(detailPagePlan, 쪽 id·순서)', plan.status, plan.detail, name);
     if (EXPECT_TOTAL) check(name, `7P 전체 쪽수 == ${EXPECT_TOTAL}`, seven.pages === EXPECT_TOTAL, `${seven.pages}쪽`);
     else record('7P 전체 쪽수(기록)', 'RECORD', `${seven.pages}쪽 (상세 ${details.length} + 표지·마무리 ${seven.pages - details.length})`, name);
     const badgeIssues = details.filter((p) => p.badges.length && p.badges[0] !== '01').map((p) => `${p.pageNumber} 목록 번호 ${p.badges.join(',')}`);
     record('7P 쪽 안 목록 번호 01부터(경고만)', badgeIssues.length ? 'WARN' : 'PASS', badgeIssues.join(' · ') || '모두 01부터', name);
     record('발행 전 경고(기록)', 'RECORD', `1P 대화상자 ${fxLog.gate['1P']?.dialog ? '나옴' : '없음'}${fxLog.gate['1P']?.priceWarning ? ` · 희망가 경고: ${fxLog.gate['1P'].priceWarning.slice(0, 60)}` : ''} / 7P 대화상자 ${fxLog.gate['7P']?.dialog ? '나옴' : '없음'}`, name);
   }
-  check('', '외부 네트워크 요청 0', log.externalRequests.length === 0, `${log.externalRequests.length}건${log.externalRequests.length ? `: ${log.externalRequests.slice(0, 3).join(' ')}` : ''}`);
+  const net = networkChecks(log);
+  check('', '외부 네트워크 요청 0 (모두 막음)', net.external.ok, net.external.detail);
+  record('앱 /api 호출(기록)', 'RECORD', net.api.detail);
   check('', '페이지 오류(pageerror) 0', log.pageErrors.length === 0, log.pageErrors.slice(0, 3).join(' | ') || '0건');
-  if (log.consoleErrors.length) record('콘솔 오류(기록)', 'RECORD', `${log.consoleErrors.length}건 (로컬에 /api 백엔드 없음): ${log.consoleErrors[0].slice(0, 120)}`);
+  if (log.consoleErrors.length) record('콘솔 오류(기록)', 'RECORD', `${log.consoleErrors.length}건 (앱 /api 호출을 막음): ${log.consoleErrors[0].slice(0, 120)}`);
   log.humanReview = { note: "렌더된 보고서에서 사람이 본 문제(1호 v04 방식)는 자동으로 채우지 않음", items: [] };
 } catch (error) {
   record('실행', 'FAIL', error instanceof Error ? error.message.slice(0, 800) : String(error));

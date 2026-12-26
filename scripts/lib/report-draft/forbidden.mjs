@@ -22,12 +22,14 @@ export const comparablesVerified = (rows) => Array.isArray(rows) && rows.length 
  * scope: 'draft' (S5 sentence gate) | 'render' (S8 PDF / DOM text).
  * Returns [{term, why, rule}] — rule says which condition put the term on the list.
  */
-export function forbiddenTerms(scope, { reportPurpose, verifiedComparables = false, config = loadForbiddenConfig() } = {}) {
+export function forbiddenTerms(scope, { reportPurpose, verifiedComparables = false, verificationRecords = false, config = loadForbiddenConfig() } = {}) {
   const c = config[scope];
   if (!c) throw new Error(`unknown forbidden scope ${scope}`);
   const out = c.always.map((t) => ({ ...t, rule: 'always' }));
   if (purposeOf(reportPurpose) !== 'exclusive_sale') out.push(...c.whenNotExclusiveSale.map((t) => ({ ...t, rule: `reportPurpose=${purposeOf(reportPurpose)}` })));
   if (!verifiedComparables) out.push(...c.whenNoVerifiedComparables.map((t) => ({ ...t, rule: 'verifiedComparables=0' })));
+  // The agent and the rehearsal never read Data Room verification records, so this stays on for them.
+  if (!verificationRecords) out.push(...(c.whenNoVerificationRecords || []).map((t) => ({ ...t, rule: 'verificationRecords=0' })));
   return out;
 }
 
