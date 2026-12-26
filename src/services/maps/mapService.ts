@@ -5,6 +5,7 @@ import { vworldMapProvider } from './vworldMapProvider';
 import type { AddressCandidate, Coordinates, MapProvider, PoiCandidate, ProviderStatus } from './types';
 import { MapServiceError } from './types';
 import { getProxyStatus, refreshProxyStatus } from './proxyClient';
+import { staticMapProvenance, type StaticMapProvenance } from './staticMapProvenance';
 
 const mapProviders: MapProvider[] = [naverMapProvider, kakaoMapProvider];
 const activeMapProviders = () => mapProviders.filter((provider) => provider.isConfigured());
@@ -17,6 +18,13 @@ async function withMapFallback<T>(operation: (provider: MapProvider) => Promise<
   let lastError: unknown;
   for (const provider of providers) { try { return await operation(provider); } catch (error) { lastError = error; } }
   throw lastError instanceof Error ? lastError : new MapServiceError('request-failed', '지도 공급자 요청에 실패했습니다.');
+}
+// Same fallback order as before; also returns which provider answered so the stored label names the real image source (B9).
+async function createStaticMapWithProvenance(coordinates: Coordinates): Promise<{ dataUrl: string; provenance: StaticMapProvenance }> {
+  return withMapFallback(async (provider) => {
+    const image = await provider.createStaticMap(coordinates);
+    return { dataUrl: image.dataUrl, provenance: staticMapProvenance(provider.id, image.imageProvider) };
+  }, activeStaticMapProviders);
 }
 async function geocodeWithFallback(address: string): Promise<AddressCandidate[]> {
   const providers = activeMapProviders();
@@ -36,7 +44,8 @@ export const mapService = {
   isMapConfigured: () => activeMapProviders().length > 0,
   isPoiConfigured: () => kakaoPoiProvider.isConfigured(),
   geocode: geocodeWithFallback,
-  createStaticMap: (coordinates: Coordinates): Promise<string> => withMapFallback((provider) => provider.createStaticMap(coordinates), activeStaticMapProviders),
+  createStaticMap: (coordinates: Coordinates): Promise<string> => createStaticMapWithProvenance(coordinates).then((result) => result.dataUrl),
+  createStaticMapWithProvenance,
   searchNearby: (coordinates: Coordinates, radiusMeters: number): Promise<PoiCandidate[]> => kakaoPoiProvider.searchNearby(coordinates, radiusMeters),
   keywordSearch: (keyword: string, coordinates: Coordinates, radiusMeters: number): Promise<PoiCandidate[]> => kakaoPoiProvider.keywordSearch(keyword, coordinates, radiusMeters),
   getProviderStatus: (): ProviderStatus[] => [

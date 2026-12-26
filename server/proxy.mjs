@@ -8,6 +8,10 @@ const NAVER_GEOCODE = 'https://maps.apigw.ntruss.com/map-geocode/v2/geocode';
 const NAVER_STATIC = 'https://maps.apigw.ntruss.com/map-static/v2/raster';
 const KAKAO_BASE = 'https://dapi.kakao.com';
 
+// B9 (2026-12-24): same header contract as api/_lib/providerProxy.mjs — the image response names its real provider.
+const MAP_IMAGE_PROVIDER_HEADER = 'x-map-image-provider';
+const mapImageProviderHeaders = (provider) => ({ [MAP_IMAGE_PROVIDER_HEADER]: provider, 'access-control-expose-headers': MAP_IMAGE_PROVIDER_HEADER });
+
 function corsHeaders(origin) {
   if (!origin) return {};
   return {
@@ -71,7 +75,7 @@ async function staticMap(url, response, origin) {
     const params = new URLSearchParams({ center: location, markers: `location:${location}|option:false`, size: '800x450', format: 'png', scale: '1', lv: '4', logo_pos: 'BOTTOM_RIGHT' });
     const upstream = await fetch(`${KAKAO_BASE}/v2/maps/staticmap?${params}`, { headers: kakaoHeaders() });
     if (!upstream.ok) return relayJson(upstream, response, 'Kakao Static Map', origin);
-    response.writeHead(200, { 'content-type': upstream.headers.get('content-type') || 'image/png', ...securityHeaders(origin) });
+    response.writeHead(200, { 'content-type': upstream.headers.get('content-type') || 'image/png', ...securityHeaders(origin), ...mapImageProviderHeaders('kakao') });
     response.end(Buffer.from(await upstream.arrayBuffer()));
     return;
   }
@@ -80,7 +84,7 @@ async function staticMap(url, response, origin) {
   const params = new URLSearchParams({ crs: 'EPSG:4326', w: '800', h: '450', center: `${longitude},${latitude}`, level: '16', maptype: 'basic', format: 'png', scale: '1', lang: 'ko', markers: `type:d|size:mid|color:red|pos:${position}` });
   const upstream = await fetch(`${NAVER_STATIC}?${params}`, { headers: naverHeaders() });
   if (!upstream.ok) return relayJson(upstream, response, 'NAVER Static Map');
-  response.writeHead(200, { 'content-type': upstream.headers.get('content-type') || 'image/png', ...securityHeaders(origin) });
+  response.writeHead(200, { 'content-type': upstream.headers.get('content-type') || 'image/png', ...securityHeaders(origin), ...mapImageProviderHeaders('naver') });
   response.end(Buffer.from(await upstream.arrayBuffer()));
 }
 

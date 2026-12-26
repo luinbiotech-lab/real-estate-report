@@ -7,7 +7,9 @@ export interface ImportPoiCandidate { id: string; name: string; category?: strin
 export interface ImportRow {
   rowId: string; excelRowNumber: number; raw: Record<string, unknown>; normalizedProperty: Partial<Property>;
   status: ImportRowStatus; issues: ImportRowIssue[]; addressCandidates?: ImportAddressCandidate[];
-  selectedAddressCandidateIndex?: number; generatedMapImage?: string; poiCandidates?: ImportPoiCandidate[];
+  selectedAddressCandidateIndex?: number; generatedMapImage?: string;
+  /** Real image provider of generatedMapImage (B9: the Kakao fallback returns a NAVER image). Absent on older rows. */
+  generatedMapImageSource?: string; poiCandidates?: ImportPoiCandidate[];
   retryCount: number; selected: boolean; duplicateKind?: 'existing' | 'workbook'; duplicatePropertyId?: string;
   saveMode: 'new' | 'merge' | 'skip';
   saveStatus?: 'unsaved' | 'saving' | 'saved' | 'save_failed';

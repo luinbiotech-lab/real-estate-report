@@ -1,4 +1,5 @@
-import type { AddressCandidate, Coordinates, MapProvider } from './types';
+import type { AddressCandidate, Coordinates, MapProvider, StaticMapImage } from './types';
+import { assertVworldImage } from './staticMapProvenance';
 import { MapServiceError } from './types';
 import { getProxyStatus, proxyFetch } from './proxyClient';
 
@@ -55,10 +56,11 @@ export const vworldMapProvider: MapProvider = {
   async geocode(): Promise<AddressCandidate[]> {
     throw new MapServiceError('request-failed', 'VWorld는 지도 이미지 전용입니다.');
   },
-  async createStaticMap({ latitude, longitude }: Coordinates): Promise<string> {
+  async createStaticMap({ latitude, longitude }: Coordinates): Promise<StaticMapImage> {
     if (!configured()) throw new MapServiceError('missing-key', 'VWorld API 설정이 없습니다.');
     const response = await proxyFetch('/api/maps/static', { provider: 'vworld', latitude: String(latitude), longitude: String(longitude) });
-    return stampVworldMap(await response.blob());
+    assertVworldImage(response); // only a real VWorld image gets the VWorld attribution (B9)
+    return { dataUrl: await stampVworldMap(await response.blob()), imageProvider: 'vworld' };
   },
 };
 
@@ -66,6 +68,7 @@ export const vworldMapProvider: MapProvider = {
 export async function createVworldAerialImage({ latitude, longitude }: Coordinates): Promise<string> {
   if (!configured()) throw new MapServiceError('missing-key', 'VWorld API 설정이 없습니다.');
   const response = await proxyFetch('/api/maps/static', { provider: 'vworld', layer: 'aerial', latitude: String(latitude), longitude: String(longitude) });
+  assertVworldImage(response);
   return stampVworldMap(await response.blob(), VWORLD_AERIAL_LABEL);
 }
 
@@ -96,7 +99,7 @@ function hasVisiblePixels(image: HTMLImageElement) {
 
 export async function createReportLocationMap({ latitude, longitude }: Coordinates, pinNote = ''): Promise<{ dataUrl: string; cadastral: boolean }> {
   if (!configured()) throw new MapServiceError('missing-key', 'VWorld API 설정이 없습니다.');
-  const query = (layer: string) => proxyFetch('/api/maps/static', { provider: 'vworld', layer, latitude: String(latitude), longitude: String(longitude) }).then((response) => response.blob()).then(loadImage);
+  const query = (layer: string) => proxyFetch('/api/maps/static', { provider: 'vworld', layer, latitude: String(latitude), longitude: String(longitude) }).then((response) => { assertVworldImage(response); return response.blob(); }).then(loadImage);
   const [base, cadastralImage] = await Promise.all([query('report'), query('cadastral').catch(() => null)]);
   // An empty transparent tile is not a cadastral map: the legend must not claim one.
   const cadastral = cadastralImage && hasVisiblePixels(cadastralImage) ? cadastralImage : null;
