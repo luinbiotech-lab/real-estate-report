@@ -138,7 +138,9 @@ try {
   assert(!onePage.facts.some((value) => /(^|[^0-9])0대 \(입력값\)/.test(value)), '1P prints an unentered parking 0 as a value');
   assert(onePage.facts.some((value) => value.includes('현장 주차')), '1P 현장 주차 fact missing');
   assert(!onePage.text.includes('용적률 참고 계산'), '1P deprecated FAR calculated fact is visible');
-  assert(onePage.titleText === '전속매각 | 방배동 815-11 코너빌딩', `1P header title mismatch: ${onePage.titleText}`);
+  // #143 (owner-approved 2026-12-25): the 1P title prefix follows reportPurpose; this fixture sets none → '부동산 보고서'.
+  assert(onePage.titleText === '부동산 보고서 | 방배동 815-11 코너빌딩', `1P header title mismatch: ${onePage.titleText}`);
+  assert(!/전속매각/.test(onePage.titleText), '1P header prints 전속매각 without an exclusive-sale purpose');
   assert(onePage.titleTextOverflow !== 'ellipsis', '1P header title uses ellipsis');
   assert(onePage.titleWithinContainer, '1P header title is clipped outside its header cell');
   assert(onePage.logos.length > 0 && onePage.logos.every(Boolean), '1P brand logo image missing or failed to load');
