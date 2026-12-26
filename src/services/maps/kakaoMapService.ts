@@ -1,4 +1,5 @@
-import type { AddressCandidate, Coordinates, PoiCandidate } from './types';
+import type { AddressCandidate, Coordinates, PoiCandidate, StaticMapImage } from './types';
+import { imageProviderFromResponse } from './staticMapProvenance';
 import { MapServiceError } from './types';
 import { getProxyStatus, proxyFetch } from './proxyClient';
 
@@ -16,12 +17,12 @@ export const kakaoIsConfigured = () => getProxyStatus().kakaoConfigured;
 export async function kakaoSearchAddress(address: string): Promise<AddressCandidate[]> {
   const response = await request('/v2/local/search/address.json', { query: address, size: '10' });
   const data = await response.json() as { documents: Array<{ address_name: string; x: string; y: string; address?: { address_name?: string }; road_address?: { address_name?: string } }> };
-  return data.documents.map((item, index) => ({ id: `${item.x}-${item.y}-${index}`, officialAddress: item.address_name, roadAddress: item.road_address?.address_name || '', lotAddress: item.address?.address_name || '', latitude: Number(item.y), longitude: Number(item.x) }));
+  return data.documents.map((item, index) => ({ id: `${item.x}-${item.y}-${index}`, officialAddress: item.address_name, roadAddress: item.road_address?.address_name || '', lotAddress: item.address?.address_name || '', latitude: Number(item.y), longitude: Number(item.x), provider: 'Kakao' }));
 }
-export async function kakaoCreateStaticMap({ latitude, longitude }: Coordinates): Promise<string> {
+export async function kakaoCreateStaticMap({ latitude, longitude }: Coordinates): Promise<StaticMapImage> {
   if (!getProxyStatus().kakaoConfigured) throw new MapServiceError('missing-key', 'Kakao REST API 설정이 없습니다.');
   const response = await proxyFetch('/api/maps/static', { provider: 'kakao', latitude: String(latitude), longitude: String(longitude) });
-  return blobToDataUrl(await response.blob());
+  return { dataUrl: await blobToDataUrl(await response.blob()), imageProvider: imageProviderFromResponse(response) };
 }
 
 type KakaoPlace = { id: string; place_name: string; category_name: string; address_name: string; road_address_name: string; distance: string; x: string; y: string };
@@ -52,6 +53,8 @@ export async function kakaoSearchNearby({ latitude, longitude }: Coordinates, ra
 }
 
 // 기존 Kakao geocode/static map 구현은 NAVER 장애 또는 미설정 시 사용하는 fallback이다.
+// 정적 지도: 실제 이미지 제공자는 프록시마다 다르다(Vercel api/ = NAVER, 컨테이너 server/proxy.mjs = Kakao). 라벨은
+// 응답의 x-map-image-provider 헤더로 만든다(B9, 2026-12-24). 요청과 이미지는 바꾸지 않았다.
 export const kakaoMapProvider = {
   id: 'kakao' as const, label: 'Kakao Maps fallback', isConfigured: kakaoIsConfigured,
   geocode: kakaoSearchAddress, createStaticMap: kakaoCreateStaticMap,
