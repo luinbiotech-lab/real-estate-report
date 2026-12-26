@@ -40,6 +40,11 @@ assert.doesNotMatch(editor, /defaultValue/, 'no uncontrolled inputs');
 assert.match(master, /hasPhotos && !showLease && <div className=\{`dd-photo-three/, 'page-2 photo row yields to the rent roll (no overflow)');
 const cover = readFileSync(new URL('../src/components/professionalReport/DaonReportOpeningPage.tsx', import.meta.url), 'utf8');
 assert.match(cover, /\.filter\(\(\[, value\]\) => value && value\.trim\(\)\);[\s\S]*dcs-figures/, 'cover key figures omit blanks');
-assert.match(cover, /복제·배포할 수 없습니다/, 'cover confidentiality line');
+// PR #144 (owner-approved 2026-12-26) moved the cover notice into reportFrameCopy(): the cover must print it from there,
+// and every purpose's notice must keep the confidentiality line.
+assert.match(cover, /reportFrameCopy\([^)]*\)\.coverNotice/, 'cover prints the purpose-aware notice');
+const purposeSrc = readFileSync(new URL('../src/domain/professionalReport/reportPurpose.ts', import.meta.url), 'utf8');
+const notices = [...purposeSrc.matchAll(/coverNotice: '([^']*)'/g)].map((m) => m[1]);
+assert.ok(notices.length >= 2 && notices.every((n) => /복제·배포할 수 없습니다/.test(n)), 'cover confidentiality line');
 assert.doesNotMatch(cover, /mainImage|<img/, 'cover stays photo-free (2026-11-05 decision)');
 console.log('PASS rent roll + cover: rent-only yield excludes 관리비, blank/none paths, guards, labels, cover figures');
