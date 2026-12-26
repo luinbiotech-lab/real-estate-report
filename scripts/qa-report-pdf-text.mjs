@@ -214,7 +214,10 @@ try {
       const phone = '01099531270';
       const problems = [];
       const opening = squash(pdfPageText(reportPath, 1));
-      if (!opening.includes(squash('부동산 전속매각 보고서'))) problems.push('표지에 보고서 제목 없음');
+      // #143 (owner-approved 2026-12-25): the cover title follows reportPurpose; these fixtures set none, so 'unset' → '부동산 보고서'.
+      const coverTitle = { exclusive_sale: '부동산 전속매각 보고서', analysis: '부동산 분석 보고서' }[fx.reportPurpose] || '부동산 보고서';
+      if (!opening.includes(squash(coverTitle))) problems.push(`표지에 보고서 제목(${coverTitle}) 없음`);
+      if (fx.reportPurpose !== 'exclusive_sale' && opening.includes(squash('전속매각'))) problems.push('전속 위임 없는 보고서 표지에 전속매각 출력');
       plan.forEach((entry, index) => {
         const raw = pdfPageText(reportPath, index + 2);
         if (!digits(raw).includes(phone)) problems.push(`PDF ${index + 2}쪽 바닥글에 중개사 연락처 없음`);
