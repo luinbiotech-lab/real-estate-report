@@ -51,8 +51,10 @@ export function reportPdfFileName(payload) {
  * inspect: test-only hook, called on the ready print-media page before printing (its result is returned as `inspection`).
  * @returns {Promise<{ pdf: Buffer, layout: { pages: number, pageBoxes: Array<{width:number,height:number}>, brokenImages: number } }>}
  */
-export async function renderReportPdf({ browser, distDir, payload, mutateCss = '', timeoutMs = 30_000, inspect }) {
-  const root = path.resolve(distDir);
+export async function renderReportPdf({ browser, distDir, payload, mutateCss = '', timeoutMs = 30_000, inspect, readAsset }) {
+  // readAsset (Cloudflare Worker, 2026-12-27): reads a built file by its URL path ('/render.html') from the Worker's
+  // static assets instead of the file system. Returns bytes, or undefined when the file does not exist.
+  const root = readAsset ? '/' : path.resolve(distDir);
   const context = await browser.newContext({ viewport: A4_PX, deviceScaleFactor: 1, locale: 'ko-KR', timezoneId: 'Asia/Seoul', serviceWorkers: 'block' });
   try {
     await context.route('**/*', async (route) => {
@@ -60,6 +62,13 @@ export async function renderReportPdf({ browser, distDir, payload, mutateCss = '
       if (url.origin !== RENDER_ORIGIN) return route.abort('blockedbyclient');
       let rel = decodeURIComponent(url.pathname);
       if (rel === '/' || rel === '/render') rel = '/render.html';
+      if (readAsset) {
+        const clean = path.posix.normalize(rel);
+        if (!clean.startsWith('/') || clean.includes('..')) return route.fulfill({ status: 403, body: '' });
+        const body = await readAsset(clean).catch(() => undefined);
+        if (!body) return route.fulfill({ status: 404, body: '' });
+        return route.fulfill({ status: 200, contentType: MIME[path.posix.extname(clean).toLowerCase()] || 'application/octet-stream', body });
+      }
       const file = path.resolve(root, `.${path.posix.normalize(rel)}`);
       if (!file.startsWith(`${root}${path.sep}`)) return route.fulfill({ status: 403, body: '' });
       try {
