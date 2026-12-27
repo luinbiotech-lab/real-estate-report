@@ -44,11 +44,15 @@ export function createReportPdfHandler(env) {
     const invalid = validateReportPdfPayload(payload);
     if (invalid) return fail(response, 400, 'INVALID_REQUEST', invalid, origin);
     let browser;
+    let expired = false;
     try {
       const { pdf, layout } = await withDeadline((async () => {
-        browser = await launch(env.BROWSER);
+        const launched = await launch(env.BROWSER);
+        // The deadline may pass while the browser is still starting: then nobody else will close it (Browser Run quota).
+        if (expired) { await launched.close().catch(() => undefined); throw Object.assign(new Error('deadline'), { code: 'PDF_DEADLINE' }); }
+        browser = launched;
         return renderReportPdf({ browser, payload, readAsset });
-      })(), REPORT_PDF_DEADLINE_MS);
+      })(), REPORT_PDF_DEADLINE_MS).catch((error) => { if (error?.code === 'PDF_DEADLINE') expired = true; throw error; });
       await browser?.close().catch(() => undefined);
       browser = undefined;
       response.statusCode = 200;
@@ -65,7 +69,7 @@ export function createReportPdfHandler(env) {
       console.error('report-pdf failed', error?.code || '', String(error?.message || error).slice(0, 300));
       if (error?.code === 'PDF_DEADLINE') return fail(response, 503, 'PDF_DEADLINE', 'PDF 서버 응답이 늦어 중단했습니다. PDF 저장을 한 번 더 눌러 주세요.', origin);
       if (error?.code === 'LAYOUT_OVERFLOW') return fail(response, 422, 'LAYOUT_OVERFLOW', String(error.message).slice(0, 600), origin);
-      if (/429|time limit exceeded/i.test(String(error?.message || ''))) return fail(response, 503, 'PDF_DAILY_LIMIT', '오늘 PDF 생성 한도를 넘었습니다. 잠시 뒤 또는 내일 다시 시도해 주세요.', origin);
+      if (/browser time limit exceeded|code: 429/i.test(String(error?.message || ''))) return fail(response, 503, 'PDF_DAILY_LIMIT', '오늘 PDF 생성 한도를 넘었습니다. 잠시 뒤 또는 내일 다시 시도해 주세요.', origin);
       const message = error?.code === 'RENDER_FAILED' ? `보고서를 그리지 못했습니다: ${String(error.message).slice(0, 200)}` : 'PDF 생성 서버 오류입니다. 잠시 후 다시 시도해 주세요.';
       return fail(response, error?.code === 'RENDER_FAILED' ? 422 : 500, error?.code === 'RENDER_FAILED' ? 'RENDER_FAILED' : 'PDF_ENGINE_FAILED', message, origin);
     } finally {
