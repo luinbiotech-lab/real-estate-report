@@ -1,0 +1,6 @@
+# Cloudflare Workers static assets (2026-12-27): same headers as vercel.json "headers". Vercel ignores this file.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(self)

@@ -1,0 +1,23 @@
+{
+  // DA:ON 보고서 사이트 Cloudflare Workers(무료) 판 — 2026-12-27 Vercel Pro 해지 대체. Vercel 운영은 그대로 두고 나란히 시험.
+  // 빌드: npm run build (dist). 정적 파일은 dist, 없는 경로는 index.html(SPA, vercel.json rewrites와 같음).
+  // /api/* · /healthz 만 Worker가 먼저 받음(worker/index.mjs). 비밀값은 대시보드 Secret으로만 넣음(이 파일에 없음).
+  "name": "daon-report",
+  "main": "worker/index.mjs",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/healthz"]
+  },
+  // 보고서 PDF: Cloudflare Browser Run(무료: 하루 10분, 20초에 새 브라우저 1개).
+  "browser": { "binding": "BROWSER" },
+  "vars": {
+    "MAP_PROXY_ALLOWED_ORIGINS": "https://daon-report.luinbiotech-cc1.workers.dev",
+    // VWorld 키는 등록 도메인 값을 서버가 보냄 — 기존 등록 도메인 그대로 써서 키 재등록 없이 동작하게 함.
+    "VWORLD_API_DOMAIN": "real-estate-report-lime.vercel.app"
+  },
+  "observability": { "enabled": true }
+}
