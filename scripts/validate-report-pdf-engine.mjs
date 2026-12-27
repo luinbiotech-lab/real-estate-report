@@ -67,3 +67,22 @@ const maxDuration = vercel.functions?.['api/report-pdf.mjs']?.maxDuration;
 assert.ok(deadline > 0 && maxDuration && deadline <= (maxDuration - 10) * 1000, `PDF deadline ${deadline} ms must end at least 10 s before maxDuration ${maxDuration} s`);
 assert.ok(api.includes("'PDF_DEADLINE'") && api.includes('PDF 저장을 한 번 더 눌러 주세요'), 'deadline answer must be a Korean message');
 pass('report-pdf: per-request browser on serverless, closed before answering, deadline under the function limit');
+// 2026-12-27 (G1, measured: three 2.1 MB form photos the 1P does not draw made "PDF 저장" fail with "사진이 많거나 커서"):
+// data: photos in property/snapshot travel once under a short key (drawn) or as one shared 1×1 blank (not drawn).
+{
+  const { transform } = await import('esbuild');
+  const { code } = await transform(read('src/services/reportPdfService.ts'), { loader: 'ts', format: 'esm' });
+  const mod = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+  assert.equal(mod.needsInlineCopy('data:image/jpeg;base64,AAAA'), true, 'drawn data: photos must be re-encoded like other photos');
+  assert.equal(mod.needsInlineCopy('/assets/logo.png'), false, 'bundle assets are served to the renderer');
+  const big = `data:image/jpeg;base64,${'A'.repeat(1000)}`;
+  const other = `data:image/png;base64,${'B'.repeat(1000)}`;
+  const base = { kind: 'proposal', property: { id: 'p', mainImage: big, additionalImages: [other, other], name: 'data:text 아님' } };
+  const { value, unused } = mod.replaceInlineImages(base, (url) => (url === big ? 'pdf-inline:0' : undefined));
+  assert.deepEqual(value.property, { id: 'p', mainImage: 'pdf-inline:0', additionalImages: [mod.UNUSED_INLINE_IMAGE_KEY, mod.UNUSED_INLINE_IMAGE_KEY], name: 'data:text 아님' });
+  assert.equal(unused, 2);
+  assert.equal(base.property.mainImage, big, 'the shown report data must not be mutated');
+  const source = read('src/services/reportPdfService.ts');
+  assert.ok(source.includes('[UNUSED_INLINE_IMAGE_KEY]: BLANK_PNG') && source.includes('replaceInlineImages(base'), 'buildReportPdfRequest must send keys, not full-size data: photos');
+  pass('inline photos: drawn data: photos sent once shrunk under a key, undrawn ones replaced by one blank, arrays keep their length');
+}
