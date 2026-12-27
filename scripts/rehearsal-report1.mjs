@@ -159,10 +159,12 @@ try {
     await page.getByRole('button', { name: 'PDF 저장', exact: true }).first().click();
     const dialog = page.getByRole('dialog');
     const gate = { dialog: false, priceWarning: '', required: '' };
-    if (await dialog.isVisible({ timeout: 2000 }).catch(() => false)) {
+    // isVisible() does not wait, so wait explicitly for a dialog that opens a moment later.
+    if (await dialog.first().waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) {
       gate.dialog = true;
-      gate.priceWarning = (await page.getByTestId('report-asking-price-misread').innerText().catch(() => '')).trim();
-      gate.required = (await page.getByTestId('report-required-fields').innerText().catch(() => '')).trim();
+      // Both lines are optional: with owner values filled in they are absent, and the 30 s default wait made a run take minutes.
+      gate.priceWarning = (await page.getByTestId('report-asking-price-misread').innerText({ timeout: 500 }).catch(() => '')).trim();
+      gate.required = (await page.getByTestId('report-required-fields').innerText({ timeout: 500 }).catch(() => '')).trim();
       await page.screenshot({ path: path.join(OUT, `report1-${kind}-gate-dialog.png`) });
       await page.getByTestId('report-blank-fields-continue').click();
     }
