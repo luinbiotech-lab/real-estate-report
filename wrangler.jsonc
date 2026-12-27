@@ -1,6 +1,6 @@
 {
   // DA:ON 보고서 사이트 Cloudflare Workers(무료) 판 — 2026-12-27 Vercel Pro 해지 대체. Vercel 운영은 그대로 두고 나란히 시험.
-  // 빌드: npm run build (dist). 정적 파일은 dist, 없는 경로는 index.html(SPA, vercel.json rewrites와 같음).
+  // 빌드: npm run build:cloudflare (Vercel 환경변수 VITE_REQUIRE_REMOTE_AUTH·VITE_REMOTE_OPERATIONAL_MODE=true와 같게 dist 생성). 정적 파일은 dist, 없는 경로는 index.html(SPA, vercel.json rewrites와 같음).
   // /api/* · /healthz 만 Worker가 먼저 받음(worker/index.mjs). 비밀값은 대시보드 Secret으로만 넣음(이 파일에 없음).
   "name": "daon-report",
   "main": "worker/index.mjs",
