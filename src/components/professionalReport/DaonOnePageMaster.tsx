@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { DaonLogoImage } from '../brand/DaonLogoImage';
-import { shortOrFirstLine } from '../../domain/professionalReport/reportDisplayRules';
+import { roadCellAddress, shortOrFirstLine } from '../../domain/professionalReport/reportDisplayRules';
 import { reportWording } from '../../domain/professionalReport/reportPurpose';
 import {
   ApartmentOutlined,
@@ -84,7 +84,7 @@ export function DaonOnePageMaster({ property: p, priceEstimate = null }: { prope
   // Broker-checked short labels win; otherwise the stored first line is printed as written (owner decision 2026-11-04).
   const occupancySummary = shortOrFirstLine(p.shortOccupancyLabel, p.occupancyStatus);
   const roadSummary = shortOrFirstLine(p.shortRoadLabel, p.roadCondition);
-  const roadAddress = p.address ? p.address.split(' ').slice(-2).join(' ') : '';
+  const roadAddress = roadCellAddress(p.address);
   const highlightItems = [
     { text: roadSummary, icon: <LocationOnOutlined /> },
     { text: occupancySummary, icon: <GroupsOutlined /> },
@@ -186,7 +186,7 @@ export function DaonOnePageMaster({ property: p, priceEstimate = null }: { prope
       </section>
 
       <section className="d1-mini-grid">
-        <article><b>ROAD ACCESS</b><div className="d1-road-diagram"><i/><span>본건</span></div>{roadAddress && <p>{roadAddress} · 주요 도로 연결</p>}{p.roadCondition && <small>{p.roadCondition}</small>}</article>
+        <article><b>ROAD ACCESS</b><div className="d1-road-diagram"><i/><span>본건</span></div>{roadAddress && <p>{roadAddress}</p>}{p.roadCondition && <small>{p.roadCondition}</small>}</article>
         <article><b>TRANSIT</b><div className="d1-transit-diagram"><i/><i/></div>{p.nearbyStation && <p>{p.nearbyStation}</p>}{p.stationDistance && <small>{p.stationDistance}</small>}</article>
         <article><b>LIVING NETWORK</b><div className="d1-network"><span>주거</span><span>본건</span><span>상권</span></div>{first(p.locationAnalysis, '') && <p>{first(p.locationAnalysis, '')}</p>}</article>
       </section>

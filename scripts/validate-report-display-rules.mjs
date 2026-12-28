@@ -19,6 +19,19 @@ eq(shortOrFirstLine(undefined, undefined, '기본 문구'), '기본 문구', 'bo
 eq(shortOrFirstLine(null, '', ''), '', 'both empty → empty (row omitted by caller)');
 eq(shortOrFirstLine(undefined, '\n\n둘째 줄만 있음'), '둘째 줄만 있음', 'leading blank lines skipped');
 
+// 1b. ROAD ACCESS cell (2026-12-28): address only, no half-cut bracket, and no road claim without a stored road condition.
+eq(rules.roadCellAddress('서울특별시 종로구 난계로 233'), '난계로 233', 'last two parts of the address');
+eq(rules.roadCellAddress('서울특별시 종로구 난계로 233 (숭인동)'), '난계로 233', 'bracketed dong dropped');
+eq(rules.roadCellAddress('서울 예시구 예시로 1 (시연용 가상 주소)'), '예시로 1', 'bracketed note with spaces is not cut in half');
+eq(rules.roadCellAddress('서울 예시구 예시로 1 (시연용 가상'), '예시로 1', 'unclosed bracket dropped');
+eq(rules.roadCellAddress('(가상 주소)'), '', 'only a note → empty');
+eq(rules.roadCellAddress(undefined), '', 'missing address → empty');
+{
+  const onePage = readFileSync('src/components/professionalReport/DaonOnePageMaster.tsx', 'utf8');
+  if (onePage.includes('주요 도로 연결')) fail('1P must not print a fixed road-access claim');
+  if (!onePage.includes('{roadAddress && <p>{roadAddress}</p>}{p.roadCondition && <small>{p.roadCondition}</small>}')) fail('1P road cell prints the address and the stored road condition only');
+}
+
 // 2. coverageDisplay
 const reg = coverageDisplay(57.0, '57%', 61.8, 360);
 eq(reg?.label, '건폐율', 'register value keeps register label'); eq(reg?.value, '57%', 'register display printed as given'); eq(reg?.calculated, false, 'register value is not calculated');

@@ -211,3 +211,11 @@ export function priceBasisCopy(verified: boolean): string {
 export function acquisitionFallbackCopy(verified: boolean, decisionBasis: string): string {
   return verified ? `확인된 토지·건물·입지·명도·권리 정보를 종합해 ${decisionBasis}를 확정합니다.` : `토지·건물·입지·명도·권리 정보를 종합해 ${decisionBasis}를 검토합니다.`;
 }
+
+/**
+ * Short address of the 1P ROAD ACCESS cell: the last two parts of the address. Bracketed notes such as "(숭인동)" are
+ * dropped first, so the cell never prints half of one. It is an address only; it says nothing about road access.
+ */
+export function roadCellAddress(address: string | null | undefined): string {
+  return String(address ?? '').replace(/\s*[(（][^)）]*[)）]?/g, ' ').trim().split(/\s+/).filter(Boolean).slice(-2).join(' ');
+}
