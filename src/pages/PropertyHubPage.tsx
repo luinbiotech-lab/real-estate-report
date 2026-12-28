@@ -76,7 +76,7 @@ export default function PropertyHubPage({ section = 'summary' }: { section?: 'su
   ].filter(Boolean) as Array<{ label: string; detail: string; action: () => void }>;
   const cards = [
     { label: '사진 · 미디어', detail: `${summary?.media ?? 0}개 미디어 · 내부사진 정책 적용`, icon: <ImageRounded />, action: () => navigate(`/property/${id}?tab=media`) },
-    { label: '문서 · 공적자료', detail: `${summary?.documents ?? 0}건 문서 · ${summary?.officiallyVerified ?? 0}건 공식확인`, icon: <DescriptionRounded />, action: () => navigate(`/property/${id}?tab=documents`) },
+    { label: '문서 · 공적자료', detail: `${summary?.documents ?? 0}건 문서 · ${summary?.officiallyVerified ?? 0}건 공식확인${summary?.approvedByPerson ? ` · ${summary.approvedByPerson}건 사람 승인` : ''}`, icon: <DescriptionRounded />, action: () => navigate(`/property/${id}?tab=documents`) },
     { label: '비교거래', detail: market.count ? (market.pricedCount ? `${market.count}건 · ${formatUnitPricePerPyeong(market.min)} ~ ${formatUnitPricePerPyeong(market.max)}` : `${market.count}건 · 단가 정보 없음`) : '구조화 비교거래 미연결', icon: <AssessmentRounded />, action: () => navigate(`/property/${id}?tab=market`) },
     { label: '임대 · 수익 분석', detail: 'NOI · Cap Rate · Cash-on-Cash 시나리오', icon: <PaidRounded />, action: () => navigate(`/income?propertyId=${encodeURIComponent(id)}`) },
     { label: '검토 이력', detail: '자료 검증 · Agent · 보고서 · 외부 검토 통합', icon: <RateReviewRounded />, action: () => navigate(`/review-history?propertyId=${encodeURIComponent(id)}`) },

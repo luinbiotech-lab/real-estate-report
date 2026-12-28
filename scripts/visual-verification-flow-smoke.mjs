@@ -25,6 +25,13 @@ function idb(page, fn, arg) {
 const failures = [];
 const check = (ok, label) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${label}`); if (!ok) failures.push(label); };
 
+async function evidenceCounts() {
+  const row = page.getByText(/^공식확인 \d+( · 사람 승인 \d+)? · 미확인·추정 \d+$/).first();
+  await row.waitFor({ timeout: 30_000 });
+  const text = await row.innerText();
+  return { official: Number(/공식확인 (\d+)/.exec(text)[1]), approved: Number(/사람 승인 (\d+)/.exec(text)?.[1] ?? 0) };
+}
+
 await mkdir(ARTIFACT_DIR, { recursive: true });
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
@@ -62,6 +69,7 @@ try {
   });
   check(rowLayout.buttons.length === 3 && new Set(rowLayout.buttons).size === 1, `승인·보류·거절 버튼이 한 줄에 있음 (${rowLayout.buttons.join(',')})`);
   await page.screenshot({ path: `${ARTIFACT_DIR}/verification-flow-before.png`, fullPage: true });
+  const countsBefore = await evidenceCounts();
 
   await approveRow.getByRole('button', { name: '승인', exact: true }).click();
   await approveRow.getByRole('button', { name: '승인', exact: true }).waitFor({ state: 'detached', timeout: 15_000 });
@@ -92,6 +100,11 @@ try {
   check(chipContrast.text !== chipContrast.bg && chipContrast.text.replace(/\s/g, '') === 'rgb(255,255,255)', `승인 칩 글자가 흰색으로 읽힘 (${chipContrast.text} on ${chipContrast.bg})`);
   check(chipContrast.width < 120, `상태 칩이 칸 전체로 늘어나지 않음 (${Math.round(chipContrast.width)}px)`);
   await page.screenshot({ path: `${ARTIFACT_DIR}/verification-flow-after.png`, fullPage: true });
+  // 2026-12-28: approving one typed-in value is one '사람 승인', never '공식확인' (it used to add 2 to 공식확인).
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByText(APPROVE_VALUE).first().waitFor({ timeout: 30_000 });
+  const countsAfter = await evidenceCounts();
+  check(countsAfter.official === countsBefore.official && countsAfter.approved === countsBefore.approved + 1, `직접 입력 값 승인 1건: 공식확인 ${countsBefore.official}→${countsAfter.official}, 사람 승인 ${countsBefore.approved}→${countsAfter.approved}`);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload({ waitUntil: 'domcontentloaded' });
