@@ -295,7 +295,7 @@ console.log('Report display rules (short labels, calculated coverage, device fit
 // Owner decision 2026-12-28: '자료: 건축물대장' only for values confirmed from official data.
 {
   const { officialReportFields } = await importTs('src/domain/propertyDataRoom/officialReportFields.ts');
-  const { registerBasis, overviewSourceLine, overviewBasisCopy, useBasisTitle, buildingSourceLine, landUseCardMeta, buildingCardMeta, profileSourceLine } = rules;
+  const { registerBasis, overviewSourceLine, overviewBasisCopy, judgementBasisTitle, buildingSourceLine, landUseCardMeta, buildingCardMeta, profileSourceLine } = rules;
   const address = '서울 종로구 숭인동 1-2';
   const property = { id: 'p', address, landAreaSqm: 100, totalFloorAreaSqm: 266, zoning: '제2종일반주거지역', completionDate: '1990-01-02', buildingCoverageRate: 0, roadCondition: '북측 6m 도로' };
   const row = (over) => ({ id: 'r', propertyId: 'p', sourceType: 'public_api', verificationStatus: 'confirmed', createdAt: '2026-12-01', sourceReference: 'a', metadata: {}, ...over });
@@ -346,13 +346,13 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   const landOnly = kinds({ landCategory: '대', officialLandPricePerSqm: 9_000_000 }, { dataSources: [landRow] });
   eq(JSON.stringify(landOnly), JSON.stringify({ landCategory: 'land_profile', officialLandPricePerSqm: 'land_profile' }), 'land profile values keep their own document');
   // Printed wording for every page and card: MASTER wording only when each named document backs a value.
-  const lines = (basis) => [overviewSourceLine, overviewBasisCopy, (b) => profileSourceLine(false, b), useBasisTitle, buildingSourceLine, landUseCardMeta, buildingCardMeta].map((line) => line(basis));
+  const lines = (basis) => [overviewSourceLine, overviewBasisCopy, (b) => profileSourceLine(false, b), judgementBasisTitle, buildingSourceLine, landUseCardMeta, buildingCardMeta].map((line) => line(basis));
   const both = registerBasis({ a: 'building', z: 'land_use', c: 'land_profile' }, [['a', 1], ['z', 'x'], ['c', '대'], ['empty', null]]);
   eq(both.state, 'official', 'only printed values count');
   eq(overviewSourceLine(both), '자료기준: 건축물대장·토지이용계획', 'MASTER wording kept (page 1)');
   eq(overviewBasisCopy(both), '건축물대장·토지이용계획 기준, 계약 전 재확인', 'MASTER wording kept (page 1 point)');
   eq(profileSourceLine(false, both), '자료기준: 건축물대장', 'MASTER wording kept (page 2)');
-  eq(useBasisTitle(both), '활용 판단 기준 (건축물대장)', 'MASTER wording kept (page 5)');
+  eq(judgementBasisTitle(both), '활용 판단 기준 (건축물대장)', 'MASTER wording kept (page 5)');
   const buildingOnly = registerBasis({ a: 'building' }, [['a', 1]]);
   eq(buildingSourceLine(buildingOnly), '자료기준: 일반건축물대장', 'MASTER wording kept (page 6)');
   eq(buildingCardMeta(buildingOnly), '자료: 일반건축물대장 · 위반건축물 여부 확인', 'MASTER wording kept (page 7 building)');

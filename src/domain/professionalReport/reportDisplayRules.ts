@@ -197,7 +197,7 @@ export function profileSourceLine(fieldChecked: boolean, basis: RegisterBasis = 
 }
 export const overviewSourceLine = (basis: RegisterBasis) => hasSource(basis) ? `자료기준: ${citedText(basis)}` : `${basis.state === 'input' ? '자료기준: 입력값 · ' : ''}계약 전 공적 자료 확인`;
 export const overviewBasisCopy = (basis: RegisterBasis) => hasSource(basis) ? `${citedText(basis)} 기준, 계약 전 재확인` : `${basis.state === 'input' ? '입력값 기준, ' : ''}계약 전 공적 자료 확인`;
-export const useBasisTitle = (basis: RegisterBasis) => `활용 판단 기준${hasSource(basis) ? ` (${citedText({ ...basis, cited: basis.cited.includes('건축물대장') ? ['건축물대장'] : basis.cited })})` : basis.state === 'input' ? ' (입력값)' : ''}`;
+export const judgementBasisTitle = (basis: RegisterBasis) => `활용 판단 기준${hasSource(basis) ? ` (${citedText({ ...basis, cited: basis.cited.includes('건축물대장') ? ['건축물대장'] : basis.cited })})` : basis.state === 'input' ? ' (입력값)' : ''}`;
 export const buildingSourceLine = (basis: RegisterBasis) => hasSource(basis) ? `자료기준: ${generalRegister(citedText(basis))}` : `${basis.state === 'input' ? '자료기준: 입력값 · ' : ''}계약 전 건축물대장 확인`;
 export const landUseCardMeta = (basis: RegisterBasis) => hasSource(basis) ? `자료: ${citedText(basis)} · 계약 전 확인원 재발급` : `${basis.state === 'input' ? '입력값 · ' : ''}계약 전 토지이용계획 확인`;
 export const buildingCardMeta = (basis: RegisterBasis) => hasSource(basis) ? `자료: ${generalRegister(citedText(basis))} · 위반건축물 여부 확인` : `${basis.state === 'input' ? '입력값 · ' : ''}계약 전 건축물대장·위반건축물 확인`;
