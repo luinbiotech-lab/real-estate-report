@@ -235,7 +235,7 @@ export const publicPropertyDiscoveryService = {
     if (!result.address) return;
     const now = result.collectedAt || new Date().toISOString();
     // Which lot the register and land rows describe: they outlive a later lookup that returns no register.
-    const lookupAddress = { officialAddress: result.address.officialAddress, roadAddress: result.address.roadAddress, lotAddress: result.address.lotAddress };
+    const lookupAddress = { query: result.address.query, officialAddress: result.address.officialAddress, roadAddress: result.address.roadAddress, lotAddress: result.address.lotAddress };
     await propertyDataRoomRepository.saveDataSource({
       id: `public-address:${propertyId}`, propertyId, fieldKey: 'address', resourceType: 'address_resolution',
       sourceType: 'map_provider', sourceName: result.sources?.address || 'Kakao Local Address API',

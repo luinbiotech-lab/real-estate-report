@@ -326,6 +326,12 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   eq(run({ totalFloorAreaSqm: 300, autoFillLog: { source: 'public_discovery', values: { totalFloorAreaSqm: 300 } } }, { dataSources: [register] }).includes('totalFloorAreaSqm'), false, 'a value left in the auto-fill log from another lot does not count');
   const at = (written, extra = {}) => run({ address: written, ...extra }, { dataSources: [register] }).includes('totalFloorAreaSqm');
   eq(at('서울특별시 종로구 숭인동 1-2 BYC 빌딩'), true, 'same lot written with 서울특별시 and a building name');
+  for (const written of ['서울시 종로구 숭인동 1-2', '서울 종로구 숭인동 1-2번지', '서울 종로구 숭인동 1-2(BYC 빌딩)', '서울 종로구 숭인동 1-2 3층']) eq(at(written), true, `same lot: ${written}`);
+  eq(at('서울 종로구 숭인동 1-2 11'), false, 'a second number is not the same lot');
+  const typed = (written, query) => run({ address: written }, { dataSources: [{ ...register, metadata: { ...register.metadata, lookupAddress: { query, lotAddress: address } } }] }).includes('totalFloorAreaSqm');
+  eq(typed('숭인동 1-2', '숭인동 1-2'), true, 'the short address typed for the lookup and kept in the form');
+  eq(typed('숭인동 1-3', '숭인동 1-2'), false, 'short address changed after the lookup');
+  eq(run({ address: '서울 종로구 숭인동 5' }, { dataSources: [{ ...register, metadata: { ...register.metadata, lookupAddress: { query: '서울 종로구 숭인동', lotAddress: '서울 종로구 숭인동' } } }] }), '', 'a dong without a number is not a lot');
   eq(at('서울 종로구 숭인동 1-20'), false, 'another lot number does not match by prefix');
   eq(at('서울 종로구 숭인동 900-1'), false, 'a register row left from the previous address does not count');
   const legacy = (when) => run({}, { dataSources: [{ ...register, collectedAt: 't1', metadata: { ...register.metadata, lookupAddress: undefined } }, row({ resourceType: 'address_resolution', sourceType: 'map_provider', collectedAt: when, metadata: { lotAddress: address } })] }).includes('totalFloorAreaSqm');
