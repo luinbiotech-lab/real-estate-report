@@ -221,8 +221,8 @@ export function roadCellAddress(address: string | null | undefined): string {
   let text = String(address ?? '');
   for (let previous = ''; previous !== text;) { previous = text; text = text.replace(/[(（[][^()（）[\]]*[)）\]]/g, ' '); }
   text = text.replace(/[(（[].*$/, ' ').replace(/\s+/g, ' ').trim();
-  const end = '(?:번지)?(?=$|[\\s,])';
-  const road = new RegExp(`(?:^|\\s)(\\S*(?:로|길)(?: \\d+번?길)? (?:지하 ?)?\\d+(?:-\\d+)?)${end}`).exec(text);
-  const lot = new RegExp(`(?:^|\\s)((?:\\S*로 \\d가|\\S*(?:동|리|\\d가)) (?:산 ?)?\\d+(?:-\\d+)?)${end}`).exec(text);
+  const end = '(?:번지)?(?=$|[\\s,;]|외)';
+  const road = new RegExp(`(?:^|\\s)(\\S*(?:로|길)(?: \\d+(?:-\\d+)?번?길)? (?:지하 ?)?\\d+(?:-\\d+)?)${end}`).exec(text);
+  const lot = new RegExp(`(?:^|\\s)((?:\\S*(?:로|동) \\d가|\\S*(?:동|리|\\d가)) (?:산 ?)?\\d+(?:-\\d+)?)${end}`).exec(text);
   return road?.[1] ?? lot?.[1] ?? text.split(/[\s,]+/).filter(Boolean).slice(-2).join(' ');
 }
