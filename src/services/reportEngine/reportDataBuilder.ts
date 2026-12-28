@@ -10,6 +10,7 @@ import { propertyDataRoomRepository } from '../../repositories/propertyDataRoomR
 import { spatialMediaRepository } from '../../repositories/spatialMediaRepository';
 import { propertyRepository } from '../../repositories/propertyRepository';
 import type { Property } from '../../types';
+import { officialReportFields } from '../../domain/propertyDataRoom/officialReportFields';
 import { internalPhotoAllowed, reportMediaCategoryAllowed } from '../../domain/professionalReport/reportAccessPolicy';
 import { DAON_DETAIL_MASTER_TEMPLATE_ID, DAON_DETAIL_MASTER_TEMPLATE_VERSION } from '../../domain/professionalReport/templateIds';
 import { formatNullableArea, formatNullableNumber, formatNullableWon } from '../../utils/format';
@@ -225,7 +226,7 @@ export function buildProfessionalReportViewModel(property: Property, inputBundle
   bundle.verifications.forEach((item) => { verificationCounts[item.status] += 1; });
   bundle.documents.forEach((item) => { verificationCounts[item.verificationStatus] += 1; });
   bundle.dataSources.forEach((item) => { verificationCounts[item.verificationStatus] += 1; });
-  const verification = { items: bundle.verifications.map((item) => ({ fieldKey: item.fieldKey, status: item.status, note: item.note, verifiedAt: item.verifiedAt ?? null })), counts: verificationCounts };
+  const verification = { items: bundle.verifications.map((item) => ({ fieldKey: item.fieldKey, status: item.status, note: item.note, verifiedAt: item.verifiedAt ?? null })), counts: verificationCounts, officialFields: officialReportFields(property, bundle) };
   const investment = {
     features: text('features'), investmentPoints: text('investmentPoints'), developmentPlan: text('developmentPlan'),
     recommendedUse: text('recommendedUse'), nearbyTransactions: text('nearbyTransactions'), comparables: comparableRows(bundle), overallOpinion: text('overallOpinion'),
