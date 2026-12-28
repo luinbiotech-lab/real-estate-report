@@ -26,6 +26,8 @@ export function mastheadStats(property: Partial<Property>): MastheadStat[] {
 
 export interface TrustSummaryInput {
   officiallyVerified: number;
+  /** Approved by a person without an official source (typed-in, Excel, market data). Never shown as 공식확인. */
+  approvedByPerson: number;
   unverified: number;
   verificationPending: number;
   requiredSourcePresent: number;
@@ -50,7 +52,7 @@ export function trustRows(property: Partial<Property>, summary?: TrustSummaryInp
   rows.push(ratioRow('required-source', '필수 문서 원본', summary.requiredSourcePresent, summary.requiredDocumentTotal));
   rows.push(ratioRow('required-verified', '필수 문서 공식확인', summary.requiredOfficiallyVerified, summary.requiredDocumentTotal));
   rows.push({ key: 'pending', label: '검증 대기', value: summary.verificationPending > 0 ? `${summary.verificationPending}건` : '없음', tone: summary.verificationPending > 0 ? 'warn' : 'ok' });
-  rows.push({ key: 'status', label: '자료 상태', value: `공식확인 ${summary.officiallyVerified} · 미확인·추정 ${summary.unverified}`, tone: summary.unverified > 0 ? 'warn' : summary.officiallyVerified > 0 ? 'ok' : 'todo' });
+  rows.push({ key: 'status', label: '자료 상태', value: `공식확인 ${summary.officiallyVerified}${summary.approvedByPerson > 0 ? ` · 사람 승인 ${summary.approvedByPerson}` : ''} · 미확인·추정 ${summary.unverified}`, tone: summary.unverified > 0 ? 'warn' : summary.officiallyVerified + summary.approvedByPerson > 0 ? 'ok' : 'todo' });
   return rows;
 }
 

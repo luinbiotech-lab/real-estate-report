@@ -1,7 +1,7 @@
 /*
  * Public listing rules (2026-11-15 platform upgrade). What a buyer may see of a property, and how each value is marked.
  * - Address is shown only to the level the broker chooses (구 / 동·도로명 / 전체). Default: 동·도로명 (no lot or building number).
- * - Every value carries a badge: 공식확인 (a verified field record exists), 중개사 입력, 계산값. Missing values are not shown as
+ * - Every value carries a badge: 공식확인 (a person confirmed it against an official source), 중개사 입력, 계산값. Missing values are not shown as
  *   values; they are listed as "확인 중" so the page never implies a fact that is not there.
  * Pure functions: the validator and the page share them.
  */
@@ -76,7 +76,7 @@ const FACT_SPECS: FactSpec[] = [
   { key: 'roadCondition', label: '도로 조건', value: (p) => text(p.roadCondition) },
 ];
 
-/** Values a buyer sees, each with its badge. `verifiedFieldKeys` = fields with a verified field record in the Data Room. */
+/** Values a buyer sees, each with its badge. `verifiedFieldKeys` = fields confirmed against an official source (officialFieldKeys). */
 export function publicFacts(property: Property, verifiedFieldKeys: ReadonlySet<string>): PublicFacts {
   const shown: PublicFact[] = [];
   const pending: string[] = [];

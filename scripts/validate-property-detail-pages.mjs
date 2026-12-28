@@ -292,8 +292,9 @@ console.log('Interior/Spatial workspace validation passed.');
   if (empty.some((s) => s.tag !== '미입력') || empty.find((s) => s.label === '대지 평당가').value !== '미입력') fail('빈 값은 미입력으로 표시해야 합니다(0원·부정 표현 금지).');
   const noRoom = screen.trustRows(full, undefined);
   if (noRoom.at(-1).value !== '확인 불가') fail('Data Room 실패 시 0이 아니라 확인 불가로 표시해야 합니다.');
-  const rows = screen.trustRows(full, { officiallyVerified: 2, unverified: 1, verificationPending: 3, requiredSourcePresent: 4, requiredOfficiallyVerified: 0, requiredDocumentTotal: 4, reports: 0, reportReady: false });
+  const rows = screen.trustRows(full, { officiallyVerified: 2, approvedByPerson: 1, unverified: 1, verificationPending: 3, requiredSourcePresent: 4, requiredOfficiallyVerified: 0, requiredDocumentTotal: 4, reports: 0, reportReady: false });
   const by = Object.fromEntries(rows.map((row) => [row.key, row]));
+  if (by.status.value !== '공식확인 2 · 사람 승인 1 · 미확인·추정 1') fail(`공식확인과 사람 승인을 나눠 표시해야 합니다: ${by.status.value}`);
   if (by['required-source'].tone !== 'ok' || by['required-verified'].tone !== 'todo' || by.pending.value !== '3건' || by.pending.tone !== 'warn') fail('신뢰도 패널 상태 판정 오류');
   // 루인 #59 review: success → same-property reload failure → success. The failed reload must not keep showing old numbers.
   let freshness = screen.nextDataRoomFreshness('loaded');

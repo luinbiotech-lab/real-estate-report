@@ -1,3 +1,4 @@
+import { isOfficialDocument, isOfficialSource } from '../domain/propertyDataRoom/officialEvidence';
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowBackRounded, CloudUploadOutlined, DeleteOutlineRounded, DescriptionOutlined, DownloadRounded, MapOutlined, PictureAsPdfOutlined, PostAddRounded, VisibilityOutlined } from '@mui/icons-material';
@@ -55,8 +56,9 @@ function EmptyState({ title, detail }: { title: string; detail: string }) {
   return <div className="data-room-empty"><DescriptionOutlined /><h3>{title}</h3><p>{detail}</p></div>;
 }
 
-function VerificationBadge({ status }: { status: VerificationStatus }) {
-  return <span className={`verification-badge status-${status}`}>{VERIFICATION_LABELS[status]}</span>;
+/** `official` false = a person approved it without a public source, so it is not labelled 공식 확인. */
+function VerificationBadge({ status, official = true }: { status: VerificationStatus; official?: boolean }) {
+  return <span className={`verification-badge status-${status}`}>{status === 'verified' && !official ? '사람 승인' : VERIFICATION_LABELS[status]}</span>;
 }
 
 function displayCandidateValue(value: unknown): string {
@@ -395,7 +397,7 @@ function sourceInventoryDocumentMatches(source: DataRoomBundle['dataSources'][nu
 }
 
 function OfficialPanel({ documents, sources, uploading, onUploadSource, onUploadSources }: { documents: PropertyDocument[]; sources: DataRoomBundle['dataSources']; uploading: boolean; onUploadSource: (source: DataRoomBundle['dataSources'][number], event: ChangeEvent<HTMLInputElement>) => void; onUploadSources: (event: ChangeEvent<HTMLInputElement>) => void }) {
-  return <div><div className="document-toolbar"><div><h2>공적자료 및 데이터 출처</h2><p className="readiness-copy">공식 문서와 외부 데이터의 출처·기준일·검증 상태를 구분합니다. 원본 확인, migration upload 준비, private Storage 연결을 각각 분리해 관리합니다.</p></div><Button component="label" variant="contained" startIcon={<CloudUploadOutlined />} disabled={uploading}>{uploading ? '연결 중…' : '공적자료 일괄 연결'}<input hidden multiple type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={onUploadSources} /></Button></div>{documents.length || sources.length ? <div className="official-grid">{documents.map((item) => <article key={item.id}><b>{DOCUMENT_TYPE_LABELS[item.documentType]}</b><span>{item.title}</span><VerificationBadge status={item.verificationStatus} /></article>)}{sources.map((source) => {
+  return <div><div className="document-toolbar"><div><h2>공적자료 및 데이터 출처</h2><p className="readiness-copy">공식 문서와 외부 데이터의 출처·기준일·검증 상태를 구분합니다. 원본 확인, migration upload 준비, private Storage 연결을 각각 분리해 관리합니다.</p></div><Button component="label" variant="contained" startIcon={<CloudUploadOutlined />} disabled={uploading}>{uploading ? '연결 중…' : '공적자료 일괄 연결'}<input hidden multiple type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" onChange={onUploadSources} /></Button></div>{documents.length || sources.length ? <div className="official-grid">{documents.map((item) => <article key={item.id}><b>{DOCUMENT_TYPE_LABELS[item.documentType]}</b><span>{item.title}</span><VerificationBadge status={item.verificationStatus} official={isOfficialDocument(item)} /></article>)}{sources.map((source) => {
     const isSourceInventory = source.resourceType === 'source_document_inventory';
     const binaryStorageStatus = source.metadata?.binaryStorageStatus;
     const originalSourcePresence = source.metadata?.originalSourcePresence;
@@ -406,7 +408,7 @@ function OfficialPanel({ documents, sources, uploading, onUploadSource, onUpload
     return <article key={source.id}>
       <b>{source.sourceName}</b>
       <span>{SOURCE_TYPE_LABELS[source.sourceType]} · {source.sourceDate || source.collectedAt.slice(0, 10)}</span>
-      <VerificationBadge status={source.verificationStatus} />
+      <VerificationBadge status={source.verificationStatus} official={isOfficialSource(source)} />
       {isSourceInventory && <div className="source-inventory-status">
         <Chip size="small" label={originalSourcePresence === 'confirmed' ? '원본 확인' : '원본 상태 미확인'} color={originalSourcePresence === 'confirmed' ? 'success' : 'default'} />
         <Chip size="small" label={migrationUploadReady ? '이관 파일 준비' : '이관 파일 미등록'} color={migrationUploadReady ? 'success' : 'warning'} />

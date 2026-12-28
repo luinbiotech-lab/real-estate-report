@@ -76,6 +76,34 @@ expect(proof?.verifiedAt === '2026-11-10' && proof.sources[0] === '토지이용�
 expect(ledger.factEvidence('zoning', 'p1', [ver({ status: 'confirmed' })], [src()]) === undefined, '사용자 확인(confirmed)은 공식확인 근거로 쓰지 않음');
 expect(ledger.factEvidence('zoning', 'p1', [ver({ propertyId: 'p2' })], [src()]) === undefined, '다른 물건의 검증 기록을 섞지 않음');
 expect(ledger.factEvidence('zoning', 'p1', [ver()], [src({ propertyId: 'p2' })])?.sources.length === 0, '다른 물건의 출처를 섞지 않음');
+// 2026-12-28: only an official source makes '공식확인'. A person's approval of a typed-in value is counted apart, once.
+const official = await importTs('src/domain/propertyDataRoom/officialEvidence.ts');
+const vsrc = (type, over) => src({ sourceType: type, createdAt: '2026-11-09T00:00:00Z', ...over });
+const count = (rows) => JSON.stringify(official.verifiedCounts('p1', { documents: [], verifications: [], dataSources: [], ...rows }));
+const doc = (over) => ({ id: 'd1', propertyId: 'p1', documentType: 'building_register', verificationStatus: 'verified', ...over });
+expect(count({ verifications: [ver()], dataSources: [vsrc('manual')] }) === '{"official":0,"approved":1}', `직접 입력 승인 1건은 공식확인 0·사람 승인 1 (${count({ verifications: [ver()], dataSources: [vsrc('manual')] })})`);
+for (const type of ['excel_import', 'market_data', 'map_provider', 'calculated', 'ai', 'external']) expect(!official.officialFieldKeys('p1', [ver()], [vsrc(type)]).size, `${type} 출처는 공식확인 아님`);
+for (const type of ['official_document', 'public_api']) expect(count({ verifications: [ver()], dataSources: [vsrc(type)] }) === '{"official":1,"approved":0}', `${type} 승인 1건은 공식확인 1(두 번 세지 않음)`);
+expect(!official.officialFieldKeys('p1', [ver()], []).size && !official.officialFieldKeys('p1', [ver()], [vsrc('official_document', { verificationStatus: 'unverified' })]).size, '확인된 공적 출처가 없으면 공식확인 아님');
+expect(!official.officialFieldKeys('p1', [ver()], [vsrc('official_document'), vsrc('manual', { id: 's2', createdAt: '2026-11-12T00:00:00Z' })]).size, '공적 값 뒤에 직접 입력으로 바꾸면 공식확인에서 빠짐');
+expect(!official.officialFieldKeys('p1', [ver({ fieldKey: 'landAreaPyeong' })], [vsrc('official_document', { fieldKey: 'landAreaPyeong' }), vsrc('manual', { id: 's2', fieldKey: 'landAreaSqm', createdAt: '2026-11-12T00:00:00Z', metadata: { explicitFields: ['landAreaSqm', 'landAreaPyeong'] } })]).size, '함께 바뀐 평 값도 직접 입력이면 공식확인에서 빠짐');
+{
+  const pyeong = [ver({ fieldKey: 'landAreaPyeong' })];
+  const sqm = (type, ref = 'doc-1') => vsrc(type, { fieldKey: 'landAreaSqm', sourceReference: ref, metadata: { explicitFields: ['landAreaSqm', 'landAreaPyeong'] } });
+  const calc = vsrc('calculated', { id: 's2', fieldKey: 'landAreaPyeong', sourceReference: 'doc-1', createdAt: '2026-11-12T00:00:00Z' });
+  expect(official.officialFieldKeys('p1', pyeong, [sqm('official_document'), calc]).has('landAreaPyeong'), '공적 ㎡를 평으로 환산한 값은 공식확인 유지');
+  expect(!official.officialFieldKeys('p1', pyeong, [sqm('public_api', 'api-1'), calc]).size && !official.officialFieldKeys('p1', pyeong, [sqm('public_api', undefined), { ...calc, sourceReference: undefined }]).size, '다른 자료에서 환산한 평은 예전 공적 값으로 공식확인되지 않음');
+  expect(!official.officialFieldKeys('p1', pyeong, [sqm('manual'), calc]).size, '직접 입력 ㎡를 평으로 환산한 값은 공식확인 아님');
+}
+expect(/if \(fact\.badge !== 'verified'\) continue;/.test(service), '공식확인이 아닌 값에는 공적 근거 문구를 붙이지 않음');
+{
+  const room = readFileSync('src/pages/PropertyDataRoomPage.tsx', 'utf8');
+  expect(room.includes("status === 'verified' && !official ? '사람 승인'") && room.includes('official={isOfficialSource(source)}'), '물건 화면 출처 배지도 직접 입력 승인은 사람 승인으로 표시');
+}
+expect(!official.officialFieldKeys('p1', [ver()], [vsrc('official_document', { propertyId: 'p2' })]).size, '다른 물건의 공적 출처를 쓰지 않음');
+expect(count({ documents: [doc()], verifications: [ver({ fieldKey: 'document:d1' })], dataSources: [vsrc('official_document', { fieldKey: undefined, resourceType: 'document', sourceReference: 'd1' })] }) === '{"official":1,"approved":0}', '서류 1건은 기록이 셋이어도 1건');
+expect(count({ documents: [doc({ documentType: 'contract' })] }) === '{"official":0,"approved":1}', '계약서 같은 비공적 서류는 공식확인 아님');
+expect(service.includes('officialFieldKeys(property.id, bundle.verifications, bundle.dataSources)'), '공개 매물 배지도 같은 공식확인 기준 사용');
 const docs = [{ type: 'building_register', label: '건축물대장' }, { type: 'land_register', label: '토지대장' }, { type: 'land_use_plan', label: '토지이용계획' }, { type: 'registry', label: '등기부등본' }];
 const rows = ledger.dueDiligenceRows({ documents: docs, present: ['building_register', 'land_register'], verified: ['building_register'], pendingCandidates: 2, pendingFacts: ['연면적'], risk: undefined });
 const state = Object.fromEntries(rows.map((row) => [row.key, row.state]));
