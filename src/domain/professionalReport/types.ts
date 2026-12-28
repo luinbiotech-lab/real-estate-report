@@ -1,6 +1,7 @@
 import type { LeaseSummary } from '../lease/leaseRoll';
 import type { AchievablePriceEstimate } from './priceLayerView';
 import type { BriefingItem } from '../../types';
+import type { OfficialDocumentKind } from '../propertyDataRoom/officialReportFields';
 import type { DataSourceType, DocumentType, MediaCategory, SpaceType, VerificationStatus } from '../propertyDataRoom/types';
 
 export type ReportValueState = 'actual' | 'missing' | 'disconnected' | 'estimated' | 'calculated' | 'ai_analysis' | 'unverified';
@@ -186,7 +187,7 @@ export interface ProfessionalReportViewModel {
   spatial?: ProfessionalReportSpatial;
   verification: { items: Array<{ fieldKey: string; status: VerificationStatus; note: string; verifiedAt: string | null }>; counts: Record<VerificationStatus, number>;
     /** Fields whose printed value comes from official data (2026-12-28). Absent in older Snapshots: no source is claimed. */
-    officialFields?: string[] };
+    officialFields?: Record<string, OfficialDocumentKind> };
   dataQuality: {
     counts: Record<ReportValueState, number>; missingFields: string[]; disconnectedFields: string[];
     requiredDocumentsMissing: DocumentType[]; reportReady: boolean;

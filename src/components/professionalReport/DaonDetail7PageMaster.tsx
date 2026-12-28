@@ -257,21 +257,22 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
   const land = model.land; const building = model.building;
   const officialFields = model.verification.officialFields;
   const scaleKeys: Array<[string, unknown]> = [['structure', building.structure.value], ['basementFloors', building.basementFloors.value], ['groundFloors', building.groundFloors.value]];
-  const landInfoKeys: Array<[string, unknown]> = [['landCategory', land.landCategory.value], ['landUseSituation', land.landUseSituation.value], ['officialLandPricePerSqm', land.officialLandPricePerSqm.value]];
-  const totalAreaKey: [string, unknown] = ['totalFloorAreaSqm', building.totalFloorAreaSqm.value ?? building.totalFloorAreaPyeong.value];
+  const landInfoKeys: Array<[string, unknown]> = [['landCategory', land.landCategory.value], ['landUseSituation', land.landUseSituation.value], ['officialLandPricePerSqm', land.officialLandPricePerSqm.value], ['officialLandPriceYear', land.officialLandPricePerSqm.value && land.officialLandPriceYear.value]];
+  // Both units are printed, so both must come from the register.
+  const totalAreaKeys: Array<[string, unknown]> = [['totalFloorAreaSqm', building.totalFloorAreaSqm.value], ['totalFloorAreaPyeong', building.totalFloorAreaPyeong.value]];
   const zoningKey: [string, unknown] = ['zoning', land.zoning.value];
   const completionKey: [string, unknown] = ['completionDate', building.completionDate.value];
   const parkingKey: [string, unknown] = ['parkingOfficial', building.parkingOfficial.value];
-  const landAreaKey: [string, unknown] = ['landAreaSqm', land.landAreaSqm.value];
+  const landAreaKeys: Array<[string, unknown]> = [['landAreaSqm', land.landAreaSqm.value], ['landAreaPyeong', land.landAreaPyeong.value]];
   const buildingAreaKey: [string, unknown] = ['buildingAreaPyeong', building.buildingAreaPyeong.value];
   const roadKey: [string, unknown] = ['roadCondition', land.roadCondition.value];
   const mainUseKey: [string, unknown] = ['mainUse', building.mainUse.value];
   const floorsKey: [string, unknown] = ['floors', building.floors.length > 0];
   const basisOf = (...keys: Array<[string, unknown]>) => registerBasis(officialFields, keys);
-  const overviewBasis = basisOf(landAreaKey, totalAreaKey, ...scaleKeys, zoningKey, completionKey, roadKey);
-  const profileBasis = basisOf(landAreaKey, totalAreaKey, buildingAreaKey, ...scaleKeys, mainUseKey, zoningKey, completionKey, parkingKey, ...landInfoKeys, floorsKey);
-  const buildingPageBasis = basisOf(['buildingCoverageRate', !calcCoverage && coverage?.value], ['floorAreaRatio', !calcFar && far?.value], completionKey, ...scaleKeys, totalAreaKey, ...landInfoKeys, parkingKey);
-  const ratioUnrecorded = [calcCoverage && 'buildingCoverageRate', calcFar && 'floorAreaRatio'].filter(Boolean).every((key) => officialFields?.includes(`${key}:unrecorded`));
+  const overviewBasis = basisOf(...landAreaKeys, ...totalAreaKeys, ...scaleKeys, zoningKey, completionKey, roadKey);
+  const profileBasis = basisOf(...landAreaKeys, ...totalAreaKeys, buildingAreaKey, ...scaleKeys, mainUseKey, zoningKey, completionKey, parkingKey, ...landInfoKeys, floorsKey);
+  const buildingPageBasis = basisOf(['buildingCoverageRate', !calcCoverage && coverage?.value], ['floorAreaRatio', !calcFar && far?.value], completionKey, ...scaleKeys, ...totalAreaKeys, ...landInfoKeys, parkingKey);
+  const ratioUnrecorded = [calcCoverage && 'buildingCoverageRate', calcFar && 'floorAreaRatio'].filter(Boolean).every((key) => Boolean(officialFields?.[`${key}:unrecorded`]));
   const p1Basis = ([
     ['입지', firstOf(model.location.locationAnalysis) || display(model.land.roadCondition), 'pin'],
     ['사용성', firstOf(model.investment.recommendedUse), 'building'],
@@ -381,7 +382,7 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
       <div className="dd-roadmap" style={{ gridTemplateColumns: equalColumns(p5RoadmapCount) }}>{p5RoadmapPoints.map((point) => <NumberedPoint key={point.field} icon={point.icon} index={point.index} title={point.title} copy={point.copy} field={point.field} />)}</div>
       {scenarios.length > 0 && <SectionBar right="USE CASE SCENARIOS">활용 시나리오</SectionBar>}
       {scenarios.length > 0 && <div className={`dd-scenarios${hasPhotos ? '' : ' no-photo'}`} style={{ gridTemplateColumns: equalColumns(scenarios.length) }}>{scenarios.map((line, i) => { const { label, text } = splitLabel(line); const title = label || `활용안 ${i + 1}`; const evidence = label ? [] : scenarioEvidence(text, scenarioFacts); return <article key={i} className={evidence.length ? 'has-evidence' : undefined}>{hasPhotos && <ImageSlot src={imageAt(i)} caption={title} />}<h3>{title}</h3><p data-report-field="추천용도">{text}</p>{evidence.length > 0 && <ul className="dd-scenario-evidence">{evidence.map((item) => <li key={item}>{item}</li>)}</ul>}</article>; })}</div>}
-      {!hasPhotos && useBasis.length > 1 && <><SectionBar right="USE BASIS">{useBasisTitle(basisOf(zoningKey, mainUseKey, floorsKey, totalAreaKey))}</SectionBar><div className="dd-info-table dd-use-basis">{useBasis.map(([label, value]) => <InfoRow key={label} label={label} value={value} />)}</div></>}
+      {!hasPhotos && useBasis.length > 1 && <><SectionBar right="USE BASIS">{useBasisTitle(basisOf(zoningKey, mainUseKey, floorsKey, ...totalAreaKeys))}</SectionBar><div className="dd-info-table dd-use-basis">{useBasis.map(([label, value]) => <InfoRow key={label} label={label} value={value} />)}</div></>}
       <Insight icon="target" kicker="STRATEGIC INSIGHT" title="이 자산의 강점은 하나의 “정답 용도”가 아니라 매수자에 따라 달라지는 실행 옵션입니다." copy={splitLines(model.investment.recommendedUse, 6).join(' · ')} field="추천용도" />
     </Page>}
 
@@ -400,7 +401,7 @@ export function DaonDetail7PageMaster({ snapshot, model }: { snapshot: ReportSna
 
     <Page page={7} number={pageNumber(7)} eyebrow="TRANSACTION READINESS" title="결론 및 제안" en="TRANSACTION READINESS" source="등기·공적자료는 계약 전 재확인" subtitle={frame.p7Subtitle} snapshot={snapshot} model={model}>
       <SectionBar>거래 전 확인해야 할 핵심</SectionBar>
-      <div className="dd-dd-grid"><GoldCard icon="pin" title="토지이용" meta={landUseCardMeta(basisOf(zoningKey, roadKey))} copy={joinPresent(' · ', display(model.land.zoning), display(model.land.roadCondition))} field="도로조건" /><GoldCard icon="building" title="건축물대장" meta={buildingCardMeta(basisOf(totalAreaKey, buildingAreaKey, parkingKey))} copy={joinPresent(' · ', display(model.building.totalFloorAreaSqm) && `연면적 ${display(model.building.totalFloorAreaSqm)}`, display(model.building.buildingAreaPyeong) && `건축면적 ${display(model.building.buildingAreaPyeong)}`, parkingOfficial && `공부상 주차 ${parkingOfficial}`)} /><GoldCard icon="document" title="권리·규제 확인" meta="계약 전 확인: 등기사항전부증명서 · 토지거래허가" copy={risks[0] || '등기·권리관계는 최신 등기사항전부증명서로 재확인합니다.'} wide={!has(occupancyParking)} field="리스크" />{has(occupancyParking) && <GoldCard icon="people" title="명도·현장 주차" meta="현장 확인: 명도 범위 계약서 특약 · 주차 실측" copy={occupancyParking} />}</div>
+      <div className="dd-dd-grid"><GoldCard icon="pin" title="토지이용" meta={landUseCardMeta(basisOf(zoningKey, roadKey))} copy={joinPresent(' · ', display(model.land.zoning), display(model.land.roadCondition))} field="도로조건" /><GoldCard icon="building" title="건축물대장" meta={buildingCardMeta(basisOf(...totalAreaKeys, buildingAreaKey, parkingKey))} copy={joinPresent(' · ', display(model.building.totalFloorAreaSqm) && `연면적 ${display(model.building.totalFloorAreaSqm)}`, display(model.building.buildingAreaPyeong) && `건축면적 ${display(model.building.buildingAreaPyeong)}`, parkingOfficial && `공부상 주차 ${parkingOfficial}`)} /><GoldCard icon="document" title="권리·규제 확인" meta="계약 전 확인: 등기사항전부증명서 · 토지거래허가" copy={risks[0] || '등기·권리관계는 최신 등기사항전부증명서로 재확인합니다.'} wide={!has(occupancyParking)} field="리스크" />{has(occupancyParking) && <GoldCard icon="people" title="명도·현장 주차" meta="현장 확인: 명도 범위 계약서 특약 · 주차 실측" copy={occupancyParking} />}</div>
       <SectionBar>매수자 체크리스트</SectionBar>
       <ol className="dd-checklist"><li>최신 토지·건물 등기사항전부증명서 재발급</li><li>토지거래허가구역 적용 여부 및 매수인 요건 확인</li><li>대지 경계·접도 폭·현황도로·건축선 확인</li><li>주차·일조·높이·피난·내진 등 신축/대수선 사전검토</li><li>누수·균열·설비·전기용량·배수 등 현장실사</li><li>잔금일 기준 명도 및 인도 범위 계약서 명문화</li></ol>
       <div className="dd-acquisition with-icon"><span className="dd-icon-badge large solid"><Icon name="edit" /></span><div><b>{frame.p7CaseLabel}</b><p data-report-field="종합의견">{display(model.investment.overallOpinion, acquisitionFallbackCopy(comparablesChecked, frame.decisionBasis))}</p></div></div>
