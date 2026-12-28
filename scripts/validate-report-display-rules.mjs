@@ -19,6 +19,31 @@ eq(shortOrFirstLine(undefined, undefined, '기본 문구'), '기본 문구', 'bo
 eq(shortOrFirstLine(null, '', ''), '', 'both empty → empty (row omitted by caller)');
 eq(shortOrFirstLine(undefined, '\n\n둘째 줄만 있음'), '둘째 줄만 있음', 'leading blank lines skipped');
 
+// 1b. ROAD ACCESS cell (2026-12-28): address only, no half-cut bracket, and no road claim without a stored road condition.
+eq(rules.roadCellAddress('서울특별시 종로구 난계로 233'), '난계로 233', 'last two parts of the address');
+eq(rules.roadCellAddress('서울특별시 종로구 난계로 233 (숭인동)'), '난계로 233', 'bracketed dong dropped');
+eq(rules.roadCellAddress('서울 예시구 예시로 1 (시연용 가상 주소)'), '예시로 1', 'bracketed note with spaces is not cut in half');
+eq(rules.roadCellAddress('서울 예시구 예시로 1 (시연용 가상'), '예시로 1', 'unclosed bracket dropped');
+eq(rules.roadCellAddress('(가상 주소)'), '', 'only a note → empty');
+for (const [input, want] of [
+  ['서울특별시 종로구 난계로 233, 3층 (숭인동)', '난계로 233'], ['서울특별시 종로구 난계로 233 동대문빌딩', '난계로 233'],
+  ['서울 종로구 난계로 233 (숭인동 (구관))', '난계로 233'], ['서울 종로구 난계로 233,(숭인동)', '난계로 233'], ['서울 종로구 난계로 233（숭인동）', '난계로 233'],
+  ['서울 서초구 방배로42길 17-23, 101동 1203호', '방배로42길 17-23'], ['서울 강남구 테헤란로 10길 5', '테헤란로 10길 5'], ['서울 중구 세종대로 지하 101', '세종대로 지하 101'],
+  ['서울 서초구 방배동 815-11 외 2필지', '방배동 815-11'], ['서울 종로구 숭인동 산 1-2', '숭인동 산 1-2'], ['서울 종로구 종로1가 24', '종로1가 24'],
+  ['서울 서초구 방배동 815-11번지 상가 101', '방배동 815-11'], ['서울 서초구 방배동 815-11번지 일대', '방배동 815-11'], ['서울 종로구 종로 5가 24', '종로 5가 24'],
+  ['경기 양평군 양서면 양수리 123', '양수리 123'], ['서울 종로구 숭인동', '종로구 숭인동'],
+  ['서울 서초구 방배동 815번지 11호', '방배동 815번지 11호'], ['서울 서초구 방배동 815번지11호 2층', '방배동 815번지11호'], ['서울 서초구 방배동 815번지', '방배동 815'], ['서울 서초구 방배동 815번지 11', '방배동 815번지 11'], ['서울 서초구 방배동 815번지 3층', '방배동 815'],
+  ['서울 종로구 숭인동 1-2외 3필지', '숭인동 1-2'], ['서울 성동구 성수동 2가 280-1', '성수동 2가 280-1'],
+  ['경기 성남시 분당구 판교역로 235-1번길 3', '판교역로 235-1번길 3'], ['서울 종로구 난계로 233; 2층', '난계로 233'],
+]) eq(rules.roadCellAddress(input), want, `road cell address: ${input}`);
+eq(rules.roadCellAddress(undefined), '', 'missing address → empty');
+{
+  const onePage = readFileSync('src/components/professionalReport/DaonOnePageMaster.tsx', 'utf8');
+  if (!onePage.includes('const roadAddress = roadCellAddress(p.address);')) fail('1P road cell must use roadCellAddress');
+  if (onePage.includes('주요 도로 연결')) fail('1P must not print a fixed road-access claim');
+  if (!onePage.includes('{roadAddress && <p>{roadAddress}</p>}{p.roadCondition && <small>{p.roadCondition}</small>}')) fail('1P road cell prints the address and the stored road condition only');
+}
+
 // 2. coverageDisplay
 const reg = coverageDisplay(57.0, '57%', 61.8, 360);
 eq(reg?.label, '건폐율', 'register value keeps register label'); eq(reg?.value, '57%', 'register display printed as given'); eq(reg?.calculated, false, 'register value is not calculated');

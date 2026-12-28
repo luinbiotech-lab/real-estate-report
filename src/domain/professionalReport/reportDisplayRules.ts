@@ -211,3 +211,18 @@ export function priceBasisCopy(verified: boolean): string {
 export function acquisitionFallbackCopy(verified: boolean, decisionBasis: string): string {
   return verified ? `확인된 토지·건물·입지·명도·권리 정보를 종합해 ${decisionBasis}를 확정합니다.` : `토지·건물·입지·명도·권리 정보를 종합해 ${decisionBasis}를 검토합니다.`;
 }
+
+/**
+ * Short address of the 1P ROAD ACCESS cell: road name + building number, or 동 + lot number. Floor, building name and
+ * bracketed notes such as "(숭인동)" are left out, so the cell never prints half of one. When neither pattern is found,
+ * the last two parts are used as before. "815번지 11호" (= 815-11) stays as written: 815 alone is another lot. It is an address only; it says nothing about road access.
+ */
+export function roadCellAddress(address: string | null | undefined): string {
+  let text = String(address ?? '');
+  for (let previous = ''; previous !== text;) { previous = text; text = text.replace(/[(（[][^()（）[\]]*[)）\]]/g, ' '); }
+  text = text.replace(/[(（[].*$/, ' ').replace(/\s+/g, ' ').trim();
+  const end = '(?:번지)?(?=$|[\\s,;]|외)';
+  const road = new RegExp(`(?:^|\\s)(\\S*(?:로|길)(?: \\d+(?:-\\d+)?번?길)? (?:지하 ?)?\\d+(?:-\\d+)?)${end}`).exec(text);
+  const lot = new RegExp(`(?:^|\\s)((?:\\S*(?:로|동) \\d가|\\S*(?:동|리|\\d가)) (?:산 ?)?\\d+(?:-\\d+|번지 ?\\d+호?)?)${end}`).exec(text);
+  return road?.[1] ?? lot?.[1] ?? text.split(/[\s,]+/).filter(Boolean).slice(-2).join(' ');
+}
