@@ -19,6 +19,32 @@ eq(shortOrFirstLine(undefined, undefined, '기본 문구'), '기본 문구', 'bo
 eq(shortOrFirstLine(null, '', ''), '', 'both empty → empty (row omitted by caller)');
 eq(shortOrFirstLine(undefined, '\n\n둘째 줄만 있음'), '둘째 줄만 있음', 'leading blank lines skipped');
 
+// 1b. ROAD ACCESS cell (2026-12-28): address only, no half-cut bracket, and no road claim without a stored road condition.
+eq(rules.roadCellAddress('서울특별시 종로구 난계로 233'), '난계로 233', 'last two parts of the address');
+eq(rules.roadCellAddress('서울특별시 종로구 난계로 233 (숭인동)'), '난계로 233', 'bracketed dong dropped');
+eq(rules.roadCellAddress('서울 예시구 예시로 1 (시연용 가상 주소)'), '예시로 1', 'bracketed note with spaces is not cut in half');
+eq(rules.roadCellAddress('서울 예시구 예시로 1 (시연용 가상'), '예시로 1', 'unclosed bracket dropped');
+eq(rules.roadCellAddress('(가상 주소)'), '', 'only a note → empty');
+for (const [input, want] of [
+  ['서울특별시 종로구 난계로 233, 3층 (숭인동)', '난계로 233'], ['서울특별시 종로구 난계로 233 동대문빌딩', '난계로 233'],
+  ['서울 종로구 난계로 233 (숭인동 (구관))', '난계로 233'], ['서울 종로구 난계로 233,(숭인동)', '난계로 233'], ['서울 종로구 난계로 233（숭인동）', '난계로 233'],
+  ['서울 서초구 방배로42길 17-23, 101동 1203호', '방배로42길 17-23'], ['서울 강남구 테헤란로 10길 5', '테헤란로 10길 5'], ['서울 중구 세종대로 지하 101', '세종대로 지하 101'],
+  ['서울 서초구 방배동 815-11 외 2필지', '방배동 815-11'], ['서울 종로구 숭인동 산 1-2', '숭인동 산 1-2'], ['서울 종로구 종로1가 24', '종로1가 24'],
+  ['서울 서초구 방배동 815-11번지 상가 101', '방배동 815-11'], ['서울 서초구 방배동 815-11번지 일대', '방배동 815-11'], ['서울 종로구 종로 5가 24', '종로 5가 24'],
+  ['경기 양평군 양서면 양수리 123', '양수리 123'], ['서울 종로구 숭인동', '종로구 숭인동'],
+  ['서울 서초구 방배동 815번지 11호', '방배동 815번지 11호'], ['서울 서초구 방배동 815번지11호 2층', '방배동 815번지11호'], ['서울 서초구 방배동 815번지', '방배동 815'], ['서울 서초구 방배동 815번지 11', '방배동 815번지 11'], ['서울 서초구 방배동 815번지 3층', '방배동 815'],
+  ['서울 종로구 숭인동 1-2외 3필지', '숭인동 1-2'], ['서울 성동구 성수동 2가 280-1', '성수동 2가 280-1'],
+  ['경기 성남시 분당구 판교역로 235-1번길 3', '판교역로 235-1번길 3'], ['서울 종로구 난계로 233; 2층', '난계로 233'],
+]) eq(rules.roadCellAddress(input), want, `road cell address: ${input}`);
+eq(rules.roadCellAddress(undefined), '', 'missing address → empty');
+{
+  const onePage = readFileSync('src/components/professionalReport/DaonOnePageMaster.tsx', 'utf8');
+  if (!onePage.includes('const roadAddress = roadCellAddress(p.address);')) fail('1P road cell must use roadCellAddress');
+  if (!onePage.includes('const hasTransit = !isBlankText(p.nearbyStation) || !isBlankText(p.stationDistance);') || !onePage.includes('{hasTransit && <article><b>TRANSIT</b>')) fail('1P TRANSIT cell must be printed only with station data');
+  if (onePage.includes('주요 도로 연결')) fail('1P must not print a fixed road-access claim');
+  if (!onePage.includes('{roadAddress && <p>{roadAddress}</p>}{p.roadCondition && <small>{p.roadCondition}</small>}')) fail('1P road cell prints the address and the stored road condition only');
+}
+
 // 2. coverageDisplay
 const reg = coverageDisplay(57.0, '57%', 61.8, 360);
 eq(reg?.label, '건폐율', 'register value keeps register label'); eq(reg?.value, '57%', 'register display printed as given'); eq(reg?.calculated, false, 'register value is not calculated');
@@ -253,7 +279,7 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   eq(profileSourceLine(true), '자료기준: 건축물대장·현장 확인', 'field check → original footer');
   const src = readFileSync('src/components/professionalReport/DaonDetail7PageMaster.tsx', 'utf8');
   if (src.includes('source="자료기준: 건축물대장·현장 확인"')) fail('7P page 2 footer must not print a fixed 현장 확인');
-  if (!src.includes('const fieldChecked = hasFieldCheckRecord(model.spatial);') || !src.includes('source={profileSourceLine(fieldChecked)}')) fail('7P page 2 footer must use profileSourceLine(hasFieldCheckRecord(model.spatial))');
+  if (!src.includes('const fieldChecked = hasFieldCheckRecord(model.spatial);') || !src.includes('source={profileSourceLine(fieldChecked, profileBasis)}')) fail('7P page 2 footer must use profileSourceLine(hasFieldCheckRecord(model.spatial))');
   const { locationSourceLine, hasLocationFieldCheckRecord } = rules;
   eq(hasLocationFieldCheckRecord({ floorPlans: [{ verificationStatus: 'field_checked' }], spaces: [{ verificationStatus: 'field_checked' }], media: [{ mediaType: 'photo', verificationStatus: 'field_checked' }] }), false, 'floor plan / space / plain photo field check is not a location check');
   eq(hasLocationFieldCheckRecord({ media: [{ mediaType: 'roadview_capture', verificationStatus: 'document_verified' }] }), false, 'location media without field_checked does not count');
@@ -264,6 +290,80 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   if (src.includes('source="입지표현: 공개 지도·현장 확인 기준"')) fail('7P page 3 source must not print a fixed 현장 확인');
   if (!src.includes('source={locationSourceLine(hasLocationFieldCheckRecord(model.spatial))}')) fail('7P page 3 source must use the location field-check rule');
   console.log('PASS 7P page 2 footer + page 3 source: 현장 확인 only with a field_checked record');
+}
+
+// Owner decision 2026-12-28: '자료: 건축물대장' only for values confirmed from official data.
+{
+  const { officialReportFields } = await importTs('src/domain/propertyDataRoom/officialReportFields.ts');
+  const { registerBasis, overviewSourceLine, overviewBasisCopy, judgementBasisTitle, buildingSourceLine, landUseCardMeta, buildingCardMeta, profileSourceLine } = rules;
+  const address = '서울 종로구 숭인동 1-2';
+  const property = { id: 'p', address, landAreaSqm: 100, totalFloorAreaSqm: 266, zoning: '제2종일반주거지역', completionDate: '1990-01-02', buildingCoverageRate: 0, roadCondition: '북측 6m 도로' };
+  const row = (over) => ({ id: 'r', propertyId: 'p', sourceType: 'public_api', verificationStatus: 'confirmed', createdAt: '2026-12-01', sourceReference: 'a', metadata: {}, ...over });
+  const register = row({ resourceType: 'building_register_title', metadata: { lookupAddress: { lotAddress: address }, building: { landAreaSqm: 100, totalFloorAreaSqm: 266, completionDate: '19900102', buildingCoverageRate: 0 }, landUseZones: [{ name: '제2종일반주거지역' }] } });
+  const kinds = (p, b) => officialReportFields({ ...property, ...p }, { dataSources: [], verifications: [], verificationCandidates: [], spaces: [], ...b });
+  const run = (p = {}, b = {}) => Object.keys(kinds(p, b)).join(',');
+  eq(run(), '', 'typed-in values with no Data Room source → nothing official');
+  eq(run({}, { dataSources: [register] }), 'landAreaSqm,landAreaPyeong,totalFloorAreaSqm,totalFloorAreaPyeong,zoning,completionDate,buildingCoverageRate:unrecorded,floorAreaRatio:unrecorded', 'public lookup values that still match are official; register blank ratio may say 미기재');
+  eq(run({ totalFloorAreaSqm: 300 }, { dataSources: [register] }).includes('totalFloorAreaSqm'), false, 'a value changed by hand after the lookup is no longer official');
+  eq(run({}, { dataSources: [{ ...register, verificationStatus: 'imported' }] }), '', 'unconfirmed row is not official');
+  eq(run({}, { dataSources: [{ ...register, propertyId: 'other' }] }), '', 'another property\'s source never counts');
+  eq(run({}, { dataSources: [{ ...register, resourceType: 'building_register_recap_title' }] }), '', '총괄표제부 fill-in needs a person\'s approval');
+  const approved = (sourceType, candidateValue) => ({ dataSources: [row({ fieldKey: 'roadCondition', sourceType, verificationStatus: 'verified', metadata: { verificationCandidateId: 'c' } })], verifications: [{ id: 'v', propertyId: 'p', fieldKey: 'roadCondition', status: 'verified' }], verificationCandidates: [{ id: 'c', propertyId: 'p', fieldKey: 'roadCondition', candidateValue }] });
+  eq(run({}, approved('official_document', '북측 6m 도로')), 'roadCondition', 'approved official document value counts');
+  eq(run({}, approved('official_document', '남측 4m 도로')), '', 'approved value later overwritten by hand does not count');
+  eq(run({}, approved('manual', '북측 6m 도로')), '', 'a typed-in value approved by a person is not official');
+  const space = (id) => ({ id, propertyId: 'p', floor: '1F', name: '점포', areaSqm: 80 });
+  const floorRow = (id, areaSqm = 80) => row({ fieldKey: `space:${id}`, sourceType: 'official_document', metadata: { areaSqm, officialUse: '점포' } });
+  eq(run({}, { spaces: [space('a'), space('b')], dataSources: [floorRow('a'), floorRow('b')] }), 'floors', 'every floor from the register → official');
+  eq(run({}, { spaces: [space('a'), space('b')], dataSources: [floorRow('a')] }), '', 'one floor without a register source → not official');
+  eq(run({}, { spaces: [space('a')], dataSources: [floorRow('a', 70)] }), '', 'floor area changed by hand → not official');
+  eq(run({}, { ...approved('official_document', '북측 6m 도로'), verificationCandidates: [] }), '', 'an approval that can no longer be compared is not used');
+  eq(run({ totalFloorAreaPyeong: 100 }, { dataSources: [register] }).includes('totalFloorAreaPyeong'), false, 'a typed 평 that is not the register ㎡ converted is not official');
+  eq(run({ totalFloorAreaPyeong: 80.46 }, { dataSources: [register] }).includes('totalFloorAreaPyeong'), true, '평 converted from the register ㎡ is official');
+  const titles = row({ resourceType: 'building_register_title', metadata: { lookupAddress: { lotAddress: address }, building: { totalFloorAreaSqm: 266, structure: '벽돌구조' }, buildingTitles: [{ totalFloorAreaSqm: 266, structure: '벽돌구조' }, { totalFloorAreaSqm: 300, structure: '철근콘크리트구조' }] } });
+  eq(run({ totalFloorAreaSqm: 300, structure: '철근콘크리트구조' }, { dataSources: [titles] }).includes('totalFloorAreaSqm,totalFloorAreaPyeong,structure'), true, 'the building the user chose on a multi-register lot counts');
+  eq(run({ totalFloorAreaSqm: 300, structure: '벽돌구조', zoning: '' }, { dataSources: [titles] }).split(',').filter((key) => ['totalFloorAreaSqm', 'structure'].includes(key)).length, 1, 'values are never mixed from two register titles');
+  eq(run({ totalFloorAreaSqm: 300, autoFillLog: { source: 'public_discovery', values: { totalFloorAreaSqm: 300 } } }, { dataSources: [register] }).includes('totalFloorAreaSqm'), false, 'a value left in the auto-fill log from another lot does not count');
+  const at = (written, extra = {}) => run({ address: written, ...extra }, { dataSources: [register] }).includes('totalFloorAreaSqm');
+  eq(at('서울특별시 종로구 숭인동 1-2 BYC 빌딩'), true, 'same lot written with 서울특별시 and a building name');
+  for (const written of ['서울시 종로구 숭인동 1-2', '서울 종로구 숭인동 1-2번지', '서울 종로구 숭인동 1-2(BYC 빌딩)', '서울 종로구 숭인동 1-2 3층']) eq(at(written), true, `same lot: ${written}`);
+  eq(at('서울 종로구 숭인동 1-2 11'), false, 'a second number is not the same lot');
+  const typed = (written, query) => run({ address: written }, { dataSources: [{ ...register, metadata: { ...register.metadata, lookupAddress: { query, lotAddress: address } } }] }).includes('totalFloorAreaSqm');
+  eq(typed('숭인동 1-2', '숭인동 1-2'), true, 'the short address typed for the lookup and kept in the form');
+  eq(typed('숭인동 1-3', '숭인동 1-2'), false, 'short address changed after the lookup');
+  eq(run({ address: '서울 종로구 숭인동 5' }, { dataSources: [{ ...register, metadata: { ...register.metadata, lookupAddress: { query: '서울 종로구 숭인동', lotAddress: '서울 종로구 숭인동' } } }] }), '', 'a dong without a number is not a lot');
+  eq(at('서울 종로구 숭인동 1-20'), false, 'another lot number does not match by prefix');
+  eq(at('서울 종로구 숭인동 900-1'), false, 'a register row left from the previous address does not count');
+  const legacy = (when) => run({}, { dataSources: [{ ...register, collectedAt: 't1', metadata: { ...register.metadata, lookupAddress: undefined } }, row({ resourceType: 'address_resolution', sourceType: 'map_provider', collectedAt: when, metadata: { lotAddress: address } })] }).includes('totalFloorAreaSqm');
+  eq(legacy('t1'), true, 'an older row is tied to the lot by the address row of the same lookup');
+  eq(legacy('t2'), false, 'an older row from a different lookup does not count');
+  const byDocument = (documentType, fieldKey, value) => kinds({ [fieldKey]: value }, { documents: [{ id: 'd', propertyId: 'p', documentType }], dataSources: [row({ fieldKey, sourceType: 'official_document', sourceReference: 'd', verificationStatus: 'verified', metadata: { verificationCandidateId: 'c' } })], verifications: [{ id: 'v', propertyId: 'p', fieldKey, status: 'verified' }], verificationCandidates: [{ id: 'c', propertyId: 'p', fieldKey, candidateValue: value }] })[fieldKey];
+  eq(byDocument('land_register', 'landAreaSqm', 100), 'land_register', '대지면적 approved from 토지대장 names 토지대장');
+  eq(byDocument('cadastral_map', 'landAreaSqm', 100), 'official_document', '지적도 is not called 건축물대장');
+  eq(byDocument('building_register', 'totalFloorAreaSqm', 266), 'building', '건축물대장 document names 건축물대장');
+  eq(profileSourceLine(false, registerBasis({ landAreaSqm: 'land_register' }, [['landAreaSqm', 100]])), '자료기준: 토지대장', 'printed document is the approving one');
+  const landRow = row({ resourceType: 'official_land_profile', metadata: { lookupAddress: { lotAddress: address }, landProfile: { landCategory: '대', officialLandPricePerSqm: 9_000_000 } } });
+  const landOnly = kinds({ landCategory: '대', officialLandPricePerSqm: 9_000_000 }, { dataSources: [landRow] });
+  eq(JSON.stringify(landOnly), JSON.stringify({ landCategory: 'land_profile', officialLandPricePerSqm: 'land_profile' }), 'land profile values keep their own document');
+  // Printed wording for every page and card: MASTER wording only when each named document backs a value.
+  const lines = (basis) => [overviewSourceLine, overviewBasisCopy, (b) => profileSourceLine(false, b), judgementBasisTitle, buildingSourceLine, landUseCardMeta, buildingCardMeta].map((line) => line(basis));
+  const both = registerBasis({ a: 'building', z: 'land_use', c: 'land_profile' }, [['a', 1], ['z', 'x'], ['c', '대'], ['empty', null]]);
+  eq(both.state, 'official', 'only printed values count');
+  eq(overviewSourceLine(both), '자료기준: 건축물대장·토지이용계획', 'MASTER wording kept (page 1)');
+  eq(overviewBasisCopy(both), '건축물대장·토지이용계획 기준, 계약 전 재확인', 'MASTER wording kept (page 1 point)');
+  eq(profileSourceLine(false, both), '자료기준: 건축물대장', 'MASTER wording kept (page 2)');
+  eq(judgementBasisTitle(both), '활용 판단 기준 (건축물대장)', 'MASTER wording kept (page 5)');
+  const buildingOnly = registerBasis({ a: 'building' }, [['a', 1]]);
+  eq(buildingSourceLine(buildingOnly), '자료기준: 일반건축물대장', 'MASTER wording kept (page 6)');
+  eq(buildingCardMeta(buildingOnly), '자료: 일반건축물대장 · 위반건축물 여부 확인', 'MASTER wording kept (page 7 building)');
+  eq(landUseCardMeta(registerBasis({ z: 'land_use', road: 'land_profile' }, [['z', 'x'], ['road', 'y']])), '자료: 토지이용계획 · 계약 전 확인원 재발급', 'MASTER wording kept (page 7 land)');
+  for (const text of lines(registerBasis({ a: 'building', z: 'land_use' }, [['a', 1], ['z', 2], ['typed', 3]]))) if (!text.includes('일부 입력값')) fail(`mixed wording must say 일부 입력값: ${text}`);
+  for (const text of lines(registerBasis(landOnly, [['landCategory', '대'], ['zoning', '입력'], ['totalFloorAreaSqm', 1]]))) if (!text.includes('토지특성·일부 입력값') || /건축물대장(·| 기준)|토지이용계획(·| 기준)|자료: (일반건축물대장|토지이용계획)/.test(text.replace('건축물대장·위반', ''))) fail(`토지특성 values alone must not cite another register: ${text}`);
+  for (const text of lines(registerBasis({}, [['a', 1]]))) if (!text.includes('입력값') || /자료(기준)?: ?(일반)?(건축물대장|토지)/.test(text)) fail(`typed-in wording must not cite a register: ${text}`);
+  for (const text of [...lines(registerBasis(undefined, [['a', 1]])), ...lines(registerBasis({ a: 'building' }, [['a', null]]))]) if (/자료(기준)?:|\(건축물대장/.test(text)) fail(`older Snapshot / nothing printed must not cite a source: ${text}`);
+  const src = readFileSync('src/components/professionalReport/DaonDetail7PageMaster.tsx', 'utf8');
+  if (/(source|meta)="자료(기준)?: ?(일반)?(건축물대장|토지이용계획)/.test(src) || src.includes('(건축물대장)</SectionBar>')) fail('7P must not print a fixed register source');
+  console.log('PASS 7P register source: official / mixed / typed-in / older Snapshot');
 }
 
 // Rehearsal 2026-12-24 item 5 (PROPOSAL): '전속매각 / EXCLUSIVE SALE' only when the purpose is set to exclusive_sale.

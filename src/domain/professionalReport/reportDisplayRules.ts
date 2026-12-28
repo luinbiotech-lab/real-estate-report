@@ -166,9 +166,41 @@ export function hasFieldCheckRecord(spatial: { floorPlans?: FieldCheckRows; spac
   return [spatial.floorPlans, spatial.spaces, spatial.media].some((rows) => (rows ?? []).some((row) => row?.verificationStatus === 'field_checked'));
 }
 
-export function profileSourceLine(fieldChecked: boolean): string {
-  return fieldChecked ? '자료기준: 건축물대장·현장 확인' : '자료기준: 건축물대장';
+/*
+ * Register attribution (owner decision 2026-12-28): a page or card cites 건축물대장·토지이용계획 only for values confirmed
+ * from official data (verification.officialFields: field → document). `cited` lists the documents behind the printed
+ * values: all of them confirmed → the MASTER wording; some typed in → '…·일부 입력값'; none confirmed → '입력값'.
+ * Nothing printed, or an older Snapshot without the record → no source is claimed.
+ */
+export type RegisterBasis = { cited: string[]; state: 'official' | 'mixed' | 'input' | 'none' };
+const DOCUMENT_LABEL = { building: '건축물대장', land_use: '토지이용계획', land_profile: '토지특성', land_register: '토지대장', official_document: '공적 문서' } as const;
+export const MASTER_BASIS: RegisterBasis = { cited: ['건축물대장'], state: 'official' };
+export function registerBasis(official: Record<string, keyof typeof DOCUMENT_LABEL> | undefined, printed: Array<[key: string, value: unknown]>): RegisterBasis {
+  const keys = printed.filter(([, value]) => value !== null && value !== undefined && value !== '' && value !== false).map(([key]) => key);
+  if (!official || !keys.length) return { cited: [], state: 'none' };
+  const kinds = keys.map((key) => official[key]).filter(Boolean);
+  // Another document is named only when neither MASTER document backs a printed value.
+  const named = (['building', 'land_use'] as const).filter((kind) => kinds.includes(kind));
+  const cited = (named.length ? named : (['land_profile', 'land_register', 'official_document'] as const).filter((kind) => kinds.includes(kind))).map((kind) => DOCUMENT_LABEL[kind]);
+  return { cited, state: !kinds.length ? 'input' : kinds.length === keys.length ? 'official' : 'mixed' };
 }
+
+const citedText = ({ cited, state }: RegisterBasis) => [...cited, ...(state === 'mixed' ? ['일부 입력값'] : [])].join('·');
+const hasSource = ({ state }: RegisterBasis) => state === 'official' || state === 'mixed';
+const generalRegister = (text: string) => text.replace('건축물대장', '일반건축물대장');
+
+export function profileSourceLine(fieldChecked: boolean, basis: RegisterBasis = MASTER_BASIS): string {
+  const field = fieldChecked ? '·현장 확인' : '';
+  if (hasSource(basis)) return `자료기준: ${citedText({ ...basis, cited: basis.cited.includes('건축물대장') ? ['건축물대장'] : basis.cited })}${field}`;
+  if (basis.state === 'input') return `자료기준: 입력값${field} · 계약 전 건축물대장 확인`;
+  return fieldChecked ? '자료기준: 현장 확인 · 계약 전 건축물대장 확인' : '계약 전 건축물대장 확인';
+}
+export const overviewSourceLine = (basis: RegisterBasis) => hasSource(basis) ? `자료기준: ${citedText(basis)}` : `${basis.state === 'input' ? '자료기준: 입력값 · ' : ''}계약 전 공적 자료 확인`;
+export const overviewBasisCopy = (basis: RegisterBasis) => hasSource(basis) ? `${citedText(basis)} 기준, 계약 전 재확인` : `${basis.state === 'input' ? '입력값 기준, ' : ''}계약 전 공적 자료 확인`;
+export const judgementBasisTitle = (basis: RegisterBasis) => `활용 판단 기준${hasSource(basis) ? ` (${citedText({ ...basis, cited: basis.cited.includes('건축물대장') ? ['건축물대장'] : basis.cited })})` : basis.state === 'input' ? ' (입력값)' : ''}`;
+export const buildingSourceLine = (basis: RegisterBasis) => hasSource(basis) ? `자료기준: ${generalRegister(citedText(basis))}` : `${basis.state === 'input' ? '자료기준: 입력값 · ' : ''}계약 전 건축물대장 확인`;
+export const landUseCardMeta = (basis: RegisterBasis) => hasSource(basis) ? `자료: ${citedText(basis)} · 계약 전 확인원 재발급` : `${basis.state === 'input' ? '입력값 · ' : ''}계약 전 토지이용계획 확인`;
+export const buildingCardMeta = (basis: RegisterBasis) => hasSource(basis) ? `자료: ${generalRegister(citedText(basis))} · 위반건축물 여부 확인` : `${basis.state === 'input' ? '입력값 · ' : ''}계약 전 건축물대장·위반건축물 확인`;
 
 /*
  * Page 3 location source: only a field check of the surroundings counts, i.e. a field_checked spatial media item whose
@@ -210,4 +242,19 @@ export function priceBasisCopy(verified: boolean): string {
 // decisionBasis: reportFrameCopy(purpose).decisionBasis — '매입 판단 근거' for exclusive_sale, '판단 근거' otherwise (PROPOSAL, rehearsal v04).
 export function acquisitionFallbackCopy(verified: boolean, decisionBasis: string): string {
   return verified ? `확인된 토지·건물·입지·명도·권리 정보를 종합해 ${decisionBasis}를 확정합니다.` : `토지·건물·입지·명도·권리 정보를 종합해 ${decisionBasis}를 검토합니다.`;
+}
+
+/**
+ * Short address of the 1P ROAD ACCESS cell: road name + building number, or 동 + lot number. Floor, building name and
+ * bracketed notes such as "(숭인동)" are left out, so the cell never prints half of one. When neither pattern is found,
+ * the last two parts are used as before. "815번지 11호" (= 815-11) stays as written: 815 alone is another lot. It is an address only; it says nothing about road access.
+ */
+export function roadCellAddress(address: string | null | undefined): string {
+  let text = String(address ?? '');
+  for (let previous = ''; previous !== text;) { previous = text; text = text.replace(/[(（[][^()（）[\]]*[)）\]]/g, ' '); }
+  text = text.replace(/[(（[].*$/, ' ').replace(/\s+/g, ' ').trim();
+  const end = '(?:번지)?(?=$|[\\s,;]|외)';
+  const road = new RegExp(`(?:^|\\s)(\\S*(?:로|길)(?: \\d+(?:-\\d+)?번?길)? (?:지하 ?)?\\d+(?:-\\d+)?)${end}`).exec(text);
+  const lot = new RegExp(`(?:^|\\s)((?:\\S*(?:로|동) \\d가|\\S*(?:동|리|\\d가)) (?:산 ?)?\\d+(?:-\\d+|번지 ?\\d+호?)?)${end}`).exec(text);
+  return road?.[1] ?? lot?.[1] ?? text.split(/[\s,]+/).filter(Boolean).slice(-2).join(' ');
 }

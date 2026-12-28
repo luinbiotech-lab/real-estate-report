@@ -41,6 +41,11 @@ const FIXTURES = [
   { key: 'long', title: '긴 문구(짧은 문구 없음) + 담당자 이름', short: false, broker: false, sparse: false, managerName: 'QA 담당자', reportPages: 9 },
   { key: 'sparse', title: '자료 적음(선택 쪽 생략)', short: false, broker: false, sparse: true, managerName: '', reportPages: 5 },
   { key: 'longaddr', title: '아주 긴 물건명·주소', short: false, broker: true, sparse: false, managerName: '', reportPages: 9, overrides: { name: LONG_NAME, address: LONG_ADDRESS, detailAddress: '' } },
+  // No station data: the 1P TRANSIT cell is not printed (owner decision 2026-12-28); every other fixture has a station and keeps three cells.
+  { key: 'nostation', title: '역 정보 없음(교통 칸 생략)', short: false, broker: false, sparse: true, managerName: '', reportPages: 5, overrides: { nearbyStation: ' ', stationDistance: '' } },
+  // 2026-12-28: a register is cited only for values from official data. The fixtures above are official (MASTER wording kept).
+  { key: 'typed', title: '직접 입력한 값만(공적 자료 0건)', basis: 'typed', short: true, broker: false, sparse: false, managerName: '', reportPages: 9 },
+  { key: 'mixed', title: '공적 자료 값 + 직접 입력 값', basis: 'mixed', short: true, broker: false, sparse: false, managerName: '', reportPages: 9 },
 ];
 
 // ---- tiny grayscale PNG / PGM helpers (no extra dependencies) ----
@@ -198,6 +203,22 @@ async function layoutIssues(page) {
         if (clamp && clamp !== 'none' && style.overflowY === 'visible' && el.scrollHeight > el.clientHeight + 1) issues.push(`줄 제한 넘침: ${describe(el)}`);
         const r = el.getBoundingClientRect();
         if (r.width && r.height && (r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1)) issues.push(`쪽 밖으로 나감: ${describe(el)}`);
+        // Invisible text (DA:ON 2026-12-28): white '본건' on a white label passed because the approved image had it too.
+        // Only plain backgrounds are judged; a gradient or picture behind the text ends the search without a verdict.
+        if (r.width && r.height && [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) {
+          const rgba = (value) => { const n = (value.match(/[\d.]+/g) || []).map(Number); return n.length < 3 ? null : [n[0], n[1], n[2], n[3] ?? 1]; };
+          const luminance = ([red, green, blue]) => [red, green, blue].map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+          for (let a = el; a; a = a.parentElement) {
+            const s = getComputedStyle(a);
+            const back = rgba(s.backgroundColor);
+            if (s.backgroundImage !== 'none' || (back && back[3] > 0 && back[3] < 1)) break;
+            if (!back || back[3] === 0) { if (a !== el && s.position === 'absolute') break; continue; }
+            const [hi, lo] = [luminance(rgba(style.color)), luminance(back)].sort((x, y) => y - x);
+            const ratio = (hi + 0.05) / (lo + 0.05);
+            if (ratio < 1.5) issues.push(`글자가 바탕에 묻힘(대비 ${ratio.toFixed(2)}): ${describe(el)}`);
+            break;
+          }
+        }
         // Inner clipping (루인 review 2026-12-04): text cut by any overflow:hidden box inside the page (a card, the page
         // body) was invisible to the page-edge check above. Vertical only; one-line ellipsis is horizontal by design.
         if (r.height && !el.children.length && (el.textContent || '').trim()) {
