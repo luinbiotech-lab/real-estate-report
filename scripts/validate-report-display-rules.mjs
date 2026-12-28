@@ -292,6 +292,50 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   console.log('PASS 7P page 2 footer + page 3 source: 현장 확인 only with a field_checked record');
 }
 
+// Owner decision 2026-12-28: '자료: 건축물대장' only for values confirmed from official data.
+{
+  const { officialReportFields } = await importTs('src/domain/propertyDataRoom/officialReportFields.ts');
+  const { registerBasis, overviewSourceLine, overviewBasisCopy, useBasisTitle, buildingSourceLine, landUseCardMeta, buildingCardMeta, profileSourceLine } = rules;
+  const property = { id: 'p', landAreaSqm: 100, totalFloorAreaSqm: 266, zoning: '제2종일반주거지역', completionDate: '1990-01-02', buildingCoverageRate: 0, roadCondition: '북측 6m 도로' };
+  const row = (over) => ({ id: 'r', propertyId: 'p', sourceType: 'public_api', verificationStatus: 'confirmed', createdAt: '2026-12-01', sourceReference: 'a', metadata: {}, ...over });
+  const register = row({ resourceType: 'building_register_title', metadata: { building: { landAreaSqm: 100, totalFloorAreaSqm: 266, completionDate: '19900102', buildingCoverageRate: 0 }, landUseZones: [{ name: '제2종일반주거지역' }] } });
+  const run = (p = {}, b = {}) => officialReportFields({ ...property, ...p }, { dataSources: [], verifications: [], verificationCandidates: [], spaces: [], ...b }).join(',');
+  eq(run(), '', 'typed-in values with no Data Room source → nothing official');
+  eq(run({}, { dataSources: [register] }), 'landAreaSqm,totalFloorAreaSqm,zoning,completionDate,buildingCoverageRate:unrecorded,floorAreaRatio:unrecorded', 'public lookup values that still match are official; register blank ratio may say 미기재');
+  eq(run({ totalFloorAreaSqm: 300 }, { dataSources: [register] }).includes('totalFloorAreaSqm'), false, 'a value changed by hand after the lookup is no longer official');
+  eq(run({}, { dataSources: [{ ...register, verificationStatus: 'imported' }] }), '', 'unconfirmed row is not official');
+  eq(run({}, { dataSources: [{ ...register, propertyId: 'other' }] }), '', 'another property\'s source never counts');
+  eq(run({}, { dataSources: [{ ...register, resourceType: 'building_register_recap_title' }] }), '', '총괄표제부 fill-in needs a person\'s approval');
+  const approved = (sourceType, candidateValue) => ({ dataSources: [row({ fieldKey: 'roadCondition', sourceType, verificationStatus: 'verified', metadata: { verificationCandidateId: 'c' } })], verifications: [{ id: 'v', propertyId: 'p', fieldKey: 'roadCondition', status: 'verified' }], verificationCandidates: [{ id: 'c', propertyId: 'p', fieldKey: 'roadCondition', candidateValue }] });
+  eq(run({}, approved('official_document', '북측 6m 도로')), 'roadCondition', 'approved official document value counts');
+  eq(run({}, approved('official_document', '남측 4m 도로')), '', 'approved value later overwritten by hand does not count');
+  eq(run({}, approved('manual', '북측 6m 도로')), '', 'a typed-in value approved by a person is not official');
+  const space = (id) => ({ id, propertyId: 'p', floor: '1F', name: '점포', areaSqm: 80 });
+  const floorRow = (id, areaSqm = 80) => row({ fieldKey: `space:${id}`, sourceType: 'official_document', metadata: { areaSqm, officialUse: '점포' } });
+  eq(run({}, { spaces: [space('a'), space('b')], dataSources: [floorRow('a'), floorRow('b')] }), 'floors', 'every floor from the register → official');
+  eq(run({}, { spaces: [space('a'), space('b')], dataSources: [floorRow('a')] }), '', 'one floor without a register source → not official');
+  eq(run({}, { spaces: [space('a')], dataSources: [floorRow('a', 70)] }), '', 'floor area changed by hand → not official');
+  eq(registerBasis(['a', 'b'], [['a', 1], ['b', 'x'], ['c', null]]), 'official', 'only printed values count');
+  eq(registerBasis(['a'], [['a', 1], ['b', 2]]), 'mixed', 'some typed-in');
+  eq(registerBasis([], [['a', 1]]), 'input', 'all typed-in');
+  eq(registerBasis(undefined, [['a', 1]]), 'none', 'older Snapshot → no source claimed');
+  eq(overviewSourceLine('official'), '자료기준: 건축물대장·토지이용계획', 'MASTER wording kept (page 1)');
+  eq(overviewBasisCopy('official'), '건축물대장·토지이용계획 기준, 계약 전 재확인', 'MASTER wording kept (page 1 point)');
+  eq(profileSourceLine(false, 'official'), '자료기준: 건축물대장', 'MASTER wording kept (page 2)');
+  eq(useBasisTitle('official'), '활용 판단 기준 (건축물대장)', 'MASTER wording kept (page 5)');
+  eq(buildingSourceLine('official'), '자료기준: 일반건축물대장', 'MASTER wording kept (page 6)');
+  eq(landUseCardMeta('official'), '자료: 토지이용계획 · 계약 전 확인원 재발급', 'MASTER wording kept (page 7 land)');
+  eq(buildingCardMeta('official'), '자료: 일반건축물대장 · 위반건축물 여부 확인', 'MASTER wording kept (page 7 building)');
+  for (const line of [overviewSourceLine, overviewBasisCopy, useBasisTitle, buildingSourceLine, landUseCardMeta, buildingCardMeta, (basis) => profileSourceLine(false, basis)]) {
+    if (!line('mixed').includes('일부 입력값')) fail(`mixed wording must say 일부 입력값: ${line('mixed')}`);
+    if (!line('input').includes('입력값') || /자료(기준)?: ?(일반)?(건축물대장|토지이용계획)/.test(line('input'))) fail(`typed-in wording must not cite a register: ${line('input')}`);
+    if (/자료(기준)?:/.test(line('none'))) fail(`no-source wording must not cite anything: ${line('none')}`);
+  }
+  const src = readFileSync('src/components/professionalReport/DaonDetail7PageMaster.tsx', 'utf8');
+  if (/(source|meta)="자료(기준)?: ?(일반)?(건축물대장|토지이용계획)/.test(src) || src.includes('(건축물대장)</SectionBar>')) fail('7P must not print a fixed register source');
+  console.log('PASS 7P register source: official / mixed / typed-in / older Snapshot');
+}
+
 // Rehearsal 2026-12-24 item 5 (PROPOSAL): '전속매각 / EXCLUSIVE SALE' only when the purpose is set to exclusive_sale.
 {
   const { reportWording, reportPurposeOf } = await importTs('src/domain/professionalReport/reportPurpose.ts');
