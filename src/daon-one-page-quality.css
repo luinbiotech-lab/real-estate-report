@@ -96,6 +96,8 @@
 .daon-one-page-master .d1-road-diagram,.daon-one-page-master .d1-network{z-index:1}
 /* The white label background above must not cover the red '본건' marker of the master (white text on white, 2026-12-28) */
 .daon-one-page-master .d1-network span:nth-child(2){background:#e43e35}
+/* '본건' of the road diagram sits in the free upper-right corner, clear of the red dot and both road lines */
+.daon-one-page-master .d1-road-diagram span{left:calc(50% + 2.6mm);top:.3mm;line-height:1.3}
 /* No station data → two cells; the diagrams keep the size they have in three cells */
 .daon-one-page-master .d1-mini-grid.d1-mini-grid-2{grid-template-columns:1fr 1fr}
 .daon-one-page-master .d1-mini-grid-2 .d1-road-diagram,.daon-one-page-master .d1-mini-grid-2 .d1-network{width:58mm;margin:0 auto}
