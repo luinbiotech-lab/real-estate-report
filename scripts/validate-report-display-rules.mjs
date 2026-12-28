@@ -319,8 +319,15 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   eq(run({}, { ...approved('official_document', '북측 6m 도로'), verificationCandidates: [] }), '', 'an approval that can no longer be compared is not used');
   eq(run({ totalFloorAreaPyeong: 100 }, { dataSources: [register] }).includes('totalFloorAreaPyeong'), false, 'a typed 평 that is not the register ㎡ converted is not official');
   eq(run({ totalFloorAreaPyeong: 80.46 }, { dataSources: [register] }).includes('totalFloorAreaPyeong'), true, '평 converted from the register ㎡ is official');
-  eq(run({ totalFloorAreaSqm: 300, autoFillLog: { source: 'public_discovery', values: { totalFloorAreaSqm: 300 } } }, { dataSources: [register] }).includes('totalFloorAreaSqm'), true, 'the building the user chose on a multi-register lot counts');
-  eq(run({ totalFloorAreaSqm: 310, autoFillLog: { source: 'public_discovery', values: { totalFloorAreaSqm: 300 } } }).includes('totalFloorAreaSqm'), false, 'auto-filled value changed by hand does not count');
+  const titles = row({ resourceType: 'building_register_title', metadata: { building: { totalFloorAreaSqm: 266, structure: '벽돌구조' }, buildingTitles: [{ totalFloorAreaSqm: 266, structure: '벽돌구조' }, { totalFloorAreaSqm: 300, structure: '철근콘크리트구조' }] } });
+  eq(run({ totalFloorAreaSqm: 300, structure: '철근콘크리트구조' }, { dataSources: [titles] }).includes('totalFloorAreaSqm,totalFloorAreaPyeong,structure'), true, 'the building the user chose on a multi-register lot counts');
+  eq(run({ totalFloorAreaSqm: 300, structure: '벽돌구조', zoning: '' }, { dataSources: [titles] }).split(',').filter((key) => ['totalFloorAreaSqm', 'structure'].includes(key)).length, 1, 'values are never mixed from two register titles');
+  eq(run({ totalFloorAreaSqm: 300, autoFillLog: { source: 'public_discovery', values: { totalFloorAreaSqm: 300 } } }, { dataSources: [register] }).includes('totalFloorAreaSqm'), false, 'a value left in the auto-fill log from another lot does not count');
+  const byDocument = (documentType, fieldKey, value) => kinds({ [fieldKey]: value }, { documents: [{ id: 'd', propertyId: 'p', documentType }], dataSources: [row({ fieldKey, sourceType: 'official_document', sourceReference: 'd', verificationStatus: 'verified', metadata: { verificationCandidateId: 'c' } })], verifications: [{ id: 'v', propertyId: 'p', fieldKey, status: 'verified' }], verificationCandidates: [{ id: 'c', propertyId: 'p', fieldKey, candidateValue: value }] })[fieldKey];
+  eq(byDocument('land_register', 'landAreaSqm', 100), 'land_register', '대지면적 approved from 토지대장 names 토지대장');
+  eq(byDocument('cadastral_map', 'landAreaSqm', 100), 'official_document', '지적도 is not called 건축물대장');
+  eq(byDocument('building_register', 'totalFloorAreaSqm', 266), 'building', '건축물대장 document names 건축물대장');
+  eq(profileSourceLine(false, registerBasis({ landAreaSqm: 'land_register' }, [['landAreaSqm', 100]])), '자료기준: 토지대장', 'printed document is the approving one');
   const landRow = row({ resourceType: 'official_land_profile', metadata: { landProfile: { landCategory: '대', officialLandPricePerSqm: 9_000_000 } } });
   const landOnly = kinds({ landCategory: '대', officialLandPricePerSqm: 9_000_000 }, { dataSources: [landRow] });
   eq(JSON.stringify(landOnly), JSON.stringify({ landCategory: 'land_profile', officialLandPricePerSqm: 'land_profile' }), 'land profile values keep their own document');

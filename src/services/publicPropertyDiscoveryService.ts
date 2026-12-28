@@ -292,7 +292,7 @@ export const publicPropertyDiscoveryService = {
         sourceType: 'public_api', sourceName: result.sources?.building || '국토교통부 건축HUB 건축물대장정보',
         sourceReference: result.building.rawPk || result.address.lotAddress, collectedAt: now,
         verificationStatus: 'confirmed',
-        metadata: { building: titleOnlyBuilding(result.building), floors: result.floors || [], landUseZones: result.landUseZones || [], explicitFields: fieldList.filter((key) => !recapFields.includes(key)) }, createdAt: now,
+        metadata: { building: titleOnlyBuilding(result.building), ...((result.buildingCandidates?.length ?? 0) > 1 ? { buildingTitles: result.buildingCandidates!.map(titleOnlyBuilding) } : {}), floors: result.floors || [], landUseZones: result.landUseZones || [], explicitFields: fieldList.filter((key) => !recapFields.includes(key)) }, createdAt: now,
       });
       if (result.building.recapTitle && recapFields.length) {
         await propertyDataRoomRepository.saveDataSource({

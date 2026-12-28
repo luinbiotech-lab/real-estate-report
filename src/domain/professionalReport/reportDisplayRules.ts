@@ -173,15 +173,15 @@ export function hasFieldCheckRecord(spatial: { floorPlans?: FieldCheckRows; spac
  * Nothing printed, or an older Snapshot without the record → no source is claimed.
  */
 export type RegisterBasis = { cited: string[]; state: 'official' | 'mixed' | 'input' | 'none' };
-const DOCUMENT_LABEL = { building: '건축물대장', land_use: '토지이용계획', land_profile: '토지특성' } as const;
+const DOCUMENT_LABEL = { building: '건축물대장', land_use: '토지이용계획', land_profile: '토지특성', land_register: '토지대장', official_document: '공적 문서' } as const;
 export const MASTER_BASIS: RegisterBasis = { cited: ['건축물대장'], state: 'official' };
 export function registerBasis(official: Record<string, keyof typeof DOCUMENT_LABEL> | undefined, printed: Array<[key: string, value: unknown]>): RegisterBasis {
   const keys = printed.filter(([, value]) => value !== null && value !== undefined && value !== '' && value !== false).map(([key]) => key);
   if (!official || !keys.length) return { cited: [], state: 'none' };
   const kinds = keys.map((key) => official[key]).filter(Boolean);
-  // 토지특성 is named only when neither MASTER document backs a printed value.
+  // Another document is named only when neither MASTER document backs a printed value.
   const named = (['building', 'land_use'] as const).filter((kind) => kinds.includes(kind));
-  const cited = (named.length ? named : kinds.length ? ['land_profile' as const] : []).map((kind) => DOCUMENT_LABEL[kind]);
+  const cited = (named.length ? named : (['land_profile', 'land_register', 'official_document'] as const).filter((kind) => kinds.includes(kind))).map((kind) => DOCUMENT_LABEL[kind]);
   return { cited, state: !kinds.length ? 'input' : kinds.length === keys.length ? 'official' : 'mixed' };
 }
 

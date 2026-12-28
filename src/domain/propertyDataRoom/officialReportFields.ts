@@ -1,16 +1,17 @@
 /*
  * Which printed values the detail report may attribute to the building register / land-use plan (owner decision
  * 2026-12-28: '자료: 건축물대장' only on values confirmed from official data). A field counts when
- *   1. the public API lookup recorded the same value (a value a person changed afterwards no longer matches), or the form's
- *      auto-fill log holds it (the chosen building of a multi-register lot, or a 공시지가 from an earlier lookup), or
+ *   1. the latest public API lookup recorded the same value (a value a person changed afterwards no longer matches; on a
+ *      multi-register lot one register title is compared, never a mix), or
  *   2. a person approved a value from an official source (officialEvidence.ts) and the value is still the approved one.
  * Each field keeps the document it came from, so 토지특성 values alone never cite 건축물대장 or 토지이용계획.
+ * The form's auto-fill log is not used: it is not tied to a lot, so it can keep values of an address looked up before.
  * 총괄표제부 fill-ins need a person's approval, so their raw row alone never counts. Pure; nothing is written.
  */
 import type { Property } from '../../types';
 import { discoveryPatchFrom } from '../propertyDiscovery/discoveryPatch';
 import { isOfficialSource, officialFieldKeys } from './officialEvidence';
-import type { DataRoomBundle, PropertyDataSource } from './types';
+import type { DataRoomBundle, DocumentType, PropertyDataSource } from './types';
 
 export const REGISTER_FIELD_KEYS = [
   'landAreaSqm', 'landAreaPyeong', 'totalFloorAreaSqm', 'totalFloorAreaPyeong', 'buildingAreaPyeong', 'structure', 'basementFloors', 'groundFloors', 'mainUse', 'zoning',
@@ -18,8 +19,12 @@ export const REGISTER_FIELD_KEYS = [
   'floorAreaRatio', 'roadCondition',
 ] as const;
 
-/** building = 건축물대장, land_use = 토지이용계획(용도지역), land_profile = 토지특성·개별공시지가. */
-export type OfficialDocumentKind = 'building' | 'land_use' | 'land_profile';
+/** building = 건축물대장, land_use = 토지이용계획(용도지역), land_profile = 토지특성·개별공시지가,
+ *  land_register = 토지대장, official_document = another public document (지적도, 등기부 등). */
+export type OfficialDocumentKind = 'building' | 'land_use' | 'land_profile' | 'land_register' | 'official_document';
+const DOCUMENT_KIND: Partial<Record<DocumentType, OfficialDocumentKind>> = {
+  building_register: 'building', land_use_plan: 'land_use', land_register: 'land_register', cadastral_map: 'official_document', registry: 'official_document',
+};
 const KIND: Partial<Record<string, OfficialDocumentKind>> = {
   zoning: 'land_use', landCategory: 'land_profile', landUseSituation: 'land_profile', officialLandPricePerSqm: 'land_profile',
   officialLandPriceYear: 'land_profile', roadCondition: 'land_profile',
@@ -38,7 +43,7 @@ const same = (key: string, a: unknown, b: unknown) => {
 
 type DiscoveryInput = Parameters<typeof discoveryPatchFrom>[0];
 
-export function officialReportFields(property: Property, bundle: Pick<DataRoomBundle, 'dataSources' | 'verifications' | 'verificationCandidates' | 'spaces'>): Record<string, OfficialDocumentKind> {
+export function officialReportFields(property: Property, bundle: Pick<DataRoomBundle, 'dataSources' | 'verifications' | 'verificationCandidates' | 'spaces'> & Partial<Pick<DataRoomBundle, 'documents'>>): Record<string, OfficialDocumentKind> {
   const record = property as unknown as Record<string, unknown>;
   const sources = bundle.dataSources.filter((row) => row.propertyId === property.id);
   const rowOf = (resourceType: string) => sources.find((row) => row.resourceType === resourceType && row.sourceType === 'public_api' && TRUSTED.has(row.verificationStatus));
@@ -46,10 +51,11 @@ export function officialReportFields(property: Property, bundle: Pick<DataRoomBu
   const landProfile = rowOf('official_land_profile')?.metadata?.landProfile;
   const lookup = (parts: Record<string, unknown>) => discoveryPatchFrom({ address: {}, ...parts } as unknown as DiscoveryInput) as unknown as Record<string, unknown>;
   // Register and land profile are read separately: each may hold its own value for the same field (e.g. 대지면적).
-  const fromRegister = lookup({ building: register.building, landUseZones: register.landUseZones });
-  const fromLandProfile = lookup({ landProfile });
-  const autoFilled = (property.autoFillLog?.source === 'public_discovery' ? property.autoFillLog.values : {}) as Record<string, unknown>;
+  const titles = Array.isArray(register.buildingTitles) && register.buildingTitles.length ? register.buildingTitles as unknown[] : [register.building];
   const matches = (patch: Record<string, unknown>, key: string) => !blank(patch[key]) && same(key, patch[key], record[key]);
+  const score = (patch: Record<string, unknown>) => REGISTER_FIELD_KEYS.filter((key) => matches(patch, key)).length;
+  const fromRegister = titles.map((building) => lookup({ building, landUseZones: register.landUseZones })).reduce((best, next) => score(next) > score(best) ? next : best);
+  const fromLandProfile = lookup({ landProfile });
 
   const approved = officialFieldKeys(property.id, bundle.verifications, sources);
   const candidates = new Map((bundle.verificationCandidates ?? []).map((row) => [row.id, row]));
@@ -60,7 +66,9 @@ export function officialReportFields(property: Property, bundle: Pick<DataRoomBu
     const candidateId = row?.metadata?.verificationCandidateId;
     // An approval that cannot be compared with the value it approved is not used.
     if (candidateId && !same(key, candidates.get(String(candidateId))?.candidateValue, record[key])) return null;
-    return key === 'roadCondition' && row?.sourceType === 'official_document' ? 'land_use' : KIND[key] ?? 'building';
+    if (row?.sourceType !== 'official_document') return KIND[key] ?? 'building';
+    const document = (bundle.documents ?? []).find((item) => item.id === row.sourceReference);
+    return (document && DOCUMENT_KIND[document.documentType]) ?? 'official_document';
   };
 
   const official: Record<string, OfficialDocumentKind> = {};
@@ -73,7 +81,6 @@ export function officialReportFields(property: Property, bundle: Pick<DataRoomBu
     if (blank(record[key])) continue;
     const kind = matches(fromRegister, key) ? KIND[key] ?? 'building'
       : matches(fromLandProfile, key) ? KIND[key] ?? 'land_profile'
-      : matches(autoFilled, key) ? KIND[key] ?? (key === 'landAreaSqm' && blank(fromRegister.landAreaSqm) ? 'land_profile' : 'building')
       : approvedKind(key);
     if (kind) official[key] = kind;
   }
