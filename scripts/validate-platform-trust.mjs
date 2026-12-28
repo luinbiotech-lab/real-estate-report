@@ -87,6 +87,18 @@ for (const type of ['official_document', 'public_api']) expect(count({ verificat
 expect(!official.officialFieldKeys('p1', [ver()], []).size && !official.officialFieldKeys('p1', [ver()], [vsrc('official_document', { verificationStatus: 'unverified' })]).size, '확인된 공적 출처가 없으면 공식확인 아님');
 expect(!official.officialFieldKeys('p1', [ver()], [vsrc('official_document'), vsrc('manual', { id: 's2', createdAt: '2026-11-12T00:00:00Z' })]).size, '공적 값 뒤에 직접 입력으로 바꾸면 공식확인에서 빠짐');
 expect(!official.officialFieldKeys('p1', [ver({ fieldKey: 'landAreaPyeong' })], [vsrc('official_document', { fieldKey: 'landAreaPyeong' }), vsrc('manual', { id: 's2', fieldKey: 'landAreaSqm', createdAt: '2026-11-12T00:00:00Z', metadata: { explicitFields: ['landAreaSqm', 'landAreaPyeong'] } })]).size, '함께 바뀐 평 값도 직접 입력이면 공식확인에서 빠짐');
+{
+  const pyeong = [ver({ fieldKey: 'landAreaPyeong' })];
+  const sqm = (type) => vsrc(type, { fieldKey: 'landAreaSqm', metadata: { explicitFields: ['landAreaSqm', 'landAreaPyeong'] } });
+  const calc = vsrc('calculated', { id: 's2', fieldKey: 'landAreaPyeong', createdAt: '2026-11-12T00:00:00Z' });
+  expect(official.officialFieldKeys('p1', pyeong, [sqm('official_document'), calc]).has('landAreaPyeong'), '공적 ㎡를 평으로 환산한 값은 공식확인 유지');
+  expect(!official.officialFieldKeys('p1', pyeong, [sqm('manual'), calc]).size, '직접 입력 ㎡를 평으로 환산한 값은 공식확인 아님');
+}
+expect(/if \(fact\.badge !== 'verified'\) continue;/.test(service), '공식확인이 아닌 값에는 공적 근거 문구를 붙이지 않음');
+{
+  const room = readFileSync('src/pages/PropertyDataRoomPage.tsx', 'utf8');
+  expect(room.includes("status === 'verified' && !official ? '사람 승인'") && room.includes('official={isOfficialSource(source)}'), '물건 화면 출처 배지도 직접 입력 승인은 사람 승인으로 표시');
+}
 expect(!official.officialFieldKeys('p1', [ver()], [vsrc('official_document', { propertyId: 'p2' })]).size, '다른 물건의 공적 출처를 쓰지 않음');
 expect(count({ documents: [doc()], verifications: [ver({ fieldKey: 'document:d1' })], dataSources: [vsrc('official_document', { fieldKey: undefined, resourceType: 'document', sourceReference: 'd1' })] }) === '{"official":1,"approved":0}', '서류 1건은 기록이 셋이어도 1건');
 expect(count({ documents: [doc({ documentType: 'contract' })] }) === '{"official":0,"approved":1}', '계약서 같은 비공적 서류는 공식확인 아님');

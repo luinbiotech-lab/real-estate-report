@@ -9,16 +9,22 @@ import type { DataSourceType, DocumentType, PropertyDataSource, PropertyDocument
 const OFFICIAL_SOURCE_TYPES: readonly DataSourceType[] = ['official_document', 'public_api'];
 const OFFICIAL_DOCUMENT_TYPES: readonly DocumentType[] = ['building_register', 'land_register', 'land_use_plan', 'registry', 'cadastral_map'];
 
+export const isOfficialSource = (row: Pick<PropertyDataSource, 'sourceType'>) => OFFICIAL_SOURCE_TYPES.includes(row.sourceType);
+export const isOfficialDocument = (row: Pick<PropertyDocument, 'documentType'>) => OFFICIAL_DOCUMENT_TYPES.includes(row.documentType);
+
 export interface EvidenceRows {
   documents: PropertyDocument[];
   verifications: PropertyVerification[];
   dataSources: PropertyDataSource[];
 }
 
-/** The latest verified source that set this field, including fields filled by the same approval (㎡ → 평). */
+/**
+ * The latest verified source that set this field, including fields filled by the same approval (㎡ → 평).
+ * A system calculation (평 환산) is skipped: the source it was calculated from decides.
+ */
 function latestVerifiedSource(fieldKey: string, sources: PropertyDataSource[]): PropertyDataSource | undefined {
   return sources
-    .filter((row) => row.verificationStatus === 'verified' && (row.fieldKey === fieldKey
+    .filter((row) => row.verificationStatus === 'verified' && row.sourceType !== 'calculated' && (row.fieldKey === fieldKey
       || (Array.isArray(row.metadata?.explicitFields) && (row.metadata.explicitFields as unknown[]).includes(fieldKey))))
     .sort((a, b) => String(b.createdAt || b.collectedAt).localeCompare(String(a.createdAt || a.collectedAt)))[0];
 }
@@ -29,7 +35,7 @@ export function officialFieldKeys(propertyId: string, verifications: PropertyVer
   return new Set(verifications
     .filter((row) => row.propertyId === propertyId && row.status === 'verified')
     .map((row) => row.fieldKey)
-    .filter((key) => { const source = latestVerifiedSource(key, sources); return Boolean(source && OFFICIAL_SOURCE_TYPES.includes(source.sourceType)); }));
+    .filter((key) => { const source = latestVerifiedSource(key, sources); return Boolean(source && isOfficialSource(source)); }));
 }
 
 /**
@@ -45,12 +51,12 @@ export function verifiedCounts(propertyId: string, rows: EvidenceRows): { offici
   const documentIds = new Set(documents.map((row) => row.id));
   const documentOf = (key?: string) => { const id = String(key ?? '').replace(/^document:/, ''); return documentIds.has(id) ? id : ''; };
   const attested = new Set(verifications.map((row) => documentOf(row.fieldKey)).filter(Boolean));
-  for (const row of documents) if (row.verificationStatus === 'verified' || attested.has(row.id)) items.set(`document:${row.id}`, OFFICIAL_DOCUMENT_TYPES.includes(row.documentType));
+  for (const row of documents) if (row.verificationStatus === 'verified' || attested.has(row.id)) items.set(`document:${row.id}`, isOfficialDocument(row));
   for (const row of verifications) if (!documentOf(row.fieldKey)) items.set(`field:${row.fieldKey}`, officialFields.has(row.fieldKey));
   for (const row of sources) {
     if (row.resourceType === 'document' && documentOf(row.sourceReference)) continue;
     const key = row.fieldKey ? `field:${row.fieldKey}` : `source:${row.id}`;
-    if (!items.has(key)) items.set(key, OFFICIAL_SOURCE_TYPES.includes(row.sourceType));
+    if (!items.has(key)) items.set(key, isOfficialSource(row));
   }
   const official = [...items.values()].filter(Boolean).length;
   return { official, approved: items.size - official };
