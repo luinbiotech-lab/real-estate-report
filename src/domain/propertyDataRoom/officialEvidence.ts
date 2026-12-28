@@ -19,14 +19,18 @@ export interface EvidenceRows {
 }
 
 /**
- * The latest verified source that set this field, including fields filled by the same approval (㎡ → 평).
- * A system calculation (평 환산) is skipped: the source it was calculated from decides.
+ * The verified source that decides a field: the latest one that set it, including fields filled by the same approval
+ * (㎡ → 평). A system calculation (평 환산) hands over to the source it was calculated from, but only when that is the
+ * same original (sourceReference); a calculation from an unapproved or different document stays a calculation.
  */
-function latestVerifiedSource(fieldKey: string, sources: PropertyDataSource[]): PropertyDataSource | undefined {
-  return sources
-    .filter((row) => row.verificationStatus === 'verified' && row.sourceType !== 'calculated' && (row.fieldKey === fieldKey
+function decidingSource(fieldKey: string, sources: PropertyDataSource[]): PropertyDataSource | undefined {
+  const rows = sources
+    .filter((row) => row.verificationStatus === 'verified' && (row.fieldKey === fieldKey
       || (Array.isArray(row.metadata?.explicitFields) && (row.metadata.explicitFields as unknown[]).includes(fieldKey))))
-    .sort((a, b) => String(b.createdAt || b.collectedAt).localeCompare(String(a.createdAt || a.collectedAt)))[0];
+    .sort((a, b) => String(b.createdAt || b.collectedAt).localeCompare(String(a.createdAt || a.collectedAt)));
+  if (rows[0]?.sourceType !== 'calculated') return rows[0];
+  const origin = rows.find((row) => row.sourceType !== 'calculated');
+  return origin && rows[0].sourceReference && origin.sourceReference === rows[0].sourceReference ? origin : rows[0];
 }
 
 /** Fields whose current value was confirmed by a person against an official source. Scoped to one property. */
@@ -35,7 +39,7 @@ export function officialFieldKeys(propertyId: string, verifications: PropertyVer
   return new Set(verifications
     .filter((row) => row.propertyId === propertyId && row.status === 'verified')
     .map((row) => row.fieldKey)
-    .filter((key) => { const source = latestVerifiedSource(key, sources); return Boolean(source && isOfficialSource(source)); }));
+    .filter((key) => { const source = decidingSource(key, sources); return Boolean(source && isOfficialSource(source)); }));
 }
 
 /**

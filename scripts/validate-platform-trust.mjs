@@ -89,9 +89,10 @@ expect(!official.officialFieldKeys('p1', [ver()], [vsrc('official_document'), vs
 expect(!official.officialFieldKeys('p1', [ver({ fieldKey: 'landAreaPyeong' })], [vsrc('official_document', { fieldKey: 'landAreaPyeong' }), vsrc('manual', { id: 's2', fieldKey: 'landAreaSqm', createdAt: '2026-11-12T00:00:00Z', metadata: { explicitFields: ['landAreaSqm', 'landAreaPyeong'] } })]).size, '함께 바뀐 평 값도 직접 입력이면 공식확인에서 빠짐');
 {
   const pyeong = [ver({ fieldKey: 'landAreaPyeong' })];
-  const sqm = (type) => vsrc(type, { fieldKey: 'landAreaSqm', metadata: { explicitFields: ['landAreaSqm', 'landAreaPyeong'] } });
-  const calc = vsrc('calculated', { id: 's2', fieldKey: 'landAreaPyeong', createdAt: '2026-11-12T00:00:00Z' });
+  const sqm = (type, ref = 'doc-1') => vsrc(type, { fieldKey: 'landAreaSqm', sourceReference: ref, metadata: { explicitFields: ['landAreaSqm', 'landAreaPyeong'] } });
+  const calc = vsrc('calculated', { id: 's2', fieldKey: 'landAreaPyeong', sourceReference: 'doc-1', createdAt: '2026-11-12T00:00:00Z' });
   expect(official.officialFieldKeys('p1', pyeong, [sqm('official_document'), calc]).has('landAreaPyeong'), '공적 ㎡를 평으로 환산한 값은 공식확인 유지');
+  expect(!official.officialFieldKeys('p1', pyeong, [sqm('public_api', 'api-1'), calc]).size && !official.officialFieldKeys('p1', pyeong, [sqm('public_api', undefined), { ...calc, sourceReference: undefined }]).size, '다른 자료에서 환산한 평은 예전 공적 값으로 공식확인되지 않음');
   expect(!official.officialFieldKeys('p1', pyeong, [sqm('manual'), calc]).size, '직접 입력 ㎡를 평으로 환산한 값은 공식확인 아님');
 }
 expect(/if \(fact\.badge !== 'verified'\) continue;/.test(service), '공식확인이 아닌 값에는 공적 근거 문구를 붙이지 않음');
