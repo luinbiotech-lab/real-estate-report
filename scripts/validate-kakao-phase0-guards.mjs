@@ -302,6 +302,7 @@ const INVENTORY = {
   'src/components/propertyScreen/LocationPanel.tsx': [15, 'read'],
   'src/domain/addressResolutionShadow/shadowStore.ts': [4, 'read'],
   'src/domain/platform/publicListingSnapshot.ts': [1, 'read'],
+  'src/domain/propertyDataRoom/officialReportFields.ts': [3, 'read'], // 저장된 공공자료 값과 현재 값을 비교만(쓰기 없음)
   'src/domain/propertyDetail/locationSummary.ts': [8, 'read'],
   'src/domain/propertyDiscovery/discoveryPatch.ts': [3, 'write'],
   'src/pages/ExcelImport.tsx': [4, 'read'],
