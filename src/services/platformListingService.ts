@@ -11,6 +11,7 @@ import { factCompleteness, publicFacts } from '../domain/platform/publicListing'
 import { dueDiligenceRows, factEvidence, type DueDiligenceRow, type FactEvidence } from '../domain/platform/evidenceLedger';
 import { marketPosition, type MarketPosition } from '../domain/propertyDetail/marketPosition';
 import { assessRequiredDocumentReadiness, scopeDataRoomBundle } from './propertyReadinessService';
+import { officialFieldKeys } from '../domain/propertyDataRoom/officialEvidence';
 import { DOCUMENT_TYPE_LABELS, REQUIRED_DOCUMENT_TYPES } from '../domain/propertyDataRoom/labels';
 
 export interface ListingTrust {
@@ -23,9 +24,8 @@ export async function loadListingTrust(property: Property): Promise<ListingTrust
   const bundle = await propertyDataRoomRepository.getBundle(property.id);
   const summary = propertyDataRoomService.summarize(property, bundle);
   const facts = factCompleteness(property);
-  const verifiedFieldKeys = new Set(bundle.verifications
-    .filter((row) => row.propertyId === property.id && row.status === 'verified')
-    .map((row) => row.fieldKey));
+  // A person's approval of a typed-in value is not '공식확인' for a buyer (2026-12-28).
+  const verifiedFieldKeys = officialFieldKeys(property.id, bundle.verifications, bundle.dataSources);
   return {
     propertyId: property.id,
     verifiedFieldKeys,
@@ -64,6 +64,7 @@ export async function loadListingDetail(property: Property): Promise<ListingDeta
   const facts = publicFacts(property, trust.verifiedFieldKeys);
   const evidence = new Map<string, FactEvidence>();
   for (const fact of facts.shown) {
+    if (fact.badge !== 'verified') continue;
     const row = factEvidence(fact.key, property.id, bundle.verifications, bundle.dataSources);
     if (row) evidence.set(fact.key, row);
   }

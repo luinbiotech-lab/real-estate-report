@@ -1,5 +1,6 @@
 import { REQUIRED_DOCUMENT_TYPES } from '../domain/propertyDataRoom/labels';
 import { approvedCandidatePatch, isVerificationFieldKey } from '../domain/propertyDataRoom/verificationFieldRegistry';
+import { verifiedCounts } from '../domain/propertyDataRoom/officialEvidence';
 import type { DataRoomBundle, DataRoomSummary, DataSourceType, DocumentExtractionMethod, DocumentExtractionStatus, DocumentType, MediaCategory, PropertyDocument, PropertyMedia, PropertyVerificationCandidate, VerificationDecisionStatus } from '../domain/propertyDataRoom/types';
 import { propertyDataRoomRepository } from '../repositories/propertyDataRoomRepository';
 import { spatialMediaRepository } from '../repositories/spatialMediaRepository';
@@ -53,9 +54,11 @@ export const propertyDataRoomService = {
     const requiredDocumentsVerified = requiredDocuments.verified.length === REQUIRED_DOCUMENT_TYPES.length;
     const agentJobs = bundle.agentJobs ?? [];
     const agentReviews = bundle.agentReviews ?? [];
+    const verified = verifiedCounts(property.id, bundle);
     return {
       documents: bundle.documents.length, media: existingMedia + bundle.media.length,
-      officiallyVerified: statuses.filter((status) => status === 'verified').length,
+      officiallyVerified: verified.official,
+      approvedByPerson: verified.approved,
       unverified: statuses.filter((status) => status === 'unverified' || status === 'missing' || status === 'estimated' || status === 'ai_analysis').length,
       verificationPending: activeCandidates.length,
       reports: bundle.reportSnapshots.length, digitalTwin: bundle.digitalTwinAssets.length,
