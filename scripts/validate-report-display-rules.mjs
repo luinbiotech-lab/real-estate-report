@@ -40,7 +40,7 @@ eq(rules.roadCellAddress(undefined), '', 'missing address → empty');
 {
   const onePage = readFileSync('src/components/professionalReport/DaonOnePageMaster.tsx', 'utf8');
   if (!onePage.includes('const roadAddress = roadCellAddress(p.address);')) fail('1P road cell must use roadCellAddress');
-  if (!onePage.includes('const hasTransit = Boolean(p.nearbyStation || p.stationDistance);') || !onePage.includes('{hasTransit && <article><b>TRANSIT</b>')) fail('1P TRANSIT cell must be printed only with station data');
+  if (!onePage.includes('const hasTransit = !isBlankText(p.nearbyStation) || !isBlankText(p.stationDistance);') || !onePage.includes('{hasTransit && <article><b>TRANSIT</b>')) fail('1P TRANSIT cell must be printed only with station data');
   if (onePage.includes('주요 도로 연결')) fail('1P must not print a fixed road-access claim');
   if (!onePage.includes('{roadAddress && <p>{roadAddress}</p>}{p.roadCondition && <small>{p.roadCondition}</small>}')) fail('1P road cell prints the address and the stored road condition only');
 }
