@@ -174,7 +174,7 @@ export function assessPropertyReadiness(property: Property, bundle: DataRoomBund
       label: '검증',
       state: verificationReady ? 'ready' : bundle.verifications.length > 0 || bundle.verificationCandidates.length > 0 ? 'partial' : 'missing',
       detail: bundle.verifications.length > 0 || bundle.verificationCandidates.length > 0
-        ? `공식검증 ${verifiedRecordCount}/${bundle.verifications.length}건 · 대기/보류 ${unresolvedCandidateCount}건`
+        ? `검증 완료 ${verifiedRecordCount}/${bundle.verifications.length}건 · 대기/보류 ${unresolvedCandidateCount}건`
         : '검증 기록 없음',
       pathSuffix: '?tab=verification',
     },
