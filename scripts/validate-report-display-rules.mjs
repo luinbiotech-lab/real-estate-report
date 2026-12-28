@@ -25,9 +25,17 @@ eq(rules.roadCellAddress('서울특별시 종로구 난계로 233 (숭인동)'),
 eq(rules.roadCellAddress('서울 예시구 예시로 1 (시연용 가상 주소)'), '예시로 1', 'bracketed note with spaces is not cut in half');
 eq(rules.roadCellAddress('서울 예시구 예시로 1 (시연용 가상'), '예시로 1', 'unclosed bracket dropped');
 eq(rules.roadCellAddress('(가상 주소)'), '', 'only a note → empty');
+for (const [input, want] of [
+  ['서울특별시 종로구 난계로 233, 3층 (숭인동)', '난계로 233'], ['서울특별시 종로구 난계로 233 동대문빌딩', '난계로 233'],
+  ['서울 종로구 난계로 233 (숭인동 (구관))', '난계로 233'], ['서울 종로구 난계로 233,(숭인동)', '난계로 233'], ['서울 종로구 난계로 233（숭인동）', '난계로 233'],
+  ['서울 서초구 방배로42길 17-23, 101동 1203호', '방배로42길 17-23'], ['서울 강남구 테헤란로 10길 5', '테헤란로 10길 5'], ['서울 중구 세종대로 지하 101', '세종대로 지하 101'],
+  ['서울 서초구 방배동 815-11 외 2필지', '방배동 815-11'], ['서울 종로구 숭인동 산 1-2', '숭인동 산 1-2'], ['서울 종로구 종로1가 24', '종로1가 24'],
+  ['경기 양평군 양서면 양수리 123', '양수리 123'], ['서울 종로구 숭인동', '종로구 숭인동'],
+]) eq(rules.roadCellAddress(input), want, `road cell address: ${input}`);
 eq(rules.roadCellAddress(undefined), '', 'missing address → empty');
 {
   const onePage = readFileSync('src/components/professionalReport/DaonOnePageMaster.tsx', 'utf8');
+  if (!onePage.includes('const roadAddress = roadCellAddress(p.address);')) fail('1P road cell must use roadCellAddress');
   if (onePage.includes('주요 도로 연결')) fail('1P must not print a fixed road-access claim');
   if (!onePage.includes('{roadAddress && <p>{roadAddress}</p>}{p.roadCondition && <small>{p.roadCondition}</small>}')) fail('1P road cell prints the address and the stored road condition only');
 }
