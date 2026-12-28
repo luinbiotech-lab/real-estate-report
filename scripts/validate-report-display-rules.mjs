@@ -278,7 +278,7 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   eq(profileSourceLine(true), '자료기준: 건축물대장·현장 확인', 'field check → original footer');
   const src = readFileSync('src/components/professionalReport/DaonDetail7PageMaster.tsx', 'utf8');
   if (src.includes('source="자료기준: 건축물대장·현장 확인"')) fail('7P page 2 footer must not print a fixed 현장 확인');
-  if (!src.includes('const fieldChecked = hasFieldCheckRecord(model.spatial);') || !src.includes('source={profileSourceLine(fieldChecked)}')) fail('7P page 2 footer must use profileSourceLine(hasFieldCheckRecord(model.spatial))');
+  if (!src.includes('const fieldChecked = hasFieldCheckRecord(model.spatial);') || !src.includes('source={profileSourceLine(fieldChecked, profileBasis)}')) fail('7P page 2 footer must use profileSourceLine(hasFieldCheckRecord(model.spatial))');
   const { locationSourceLine, hasLocationFieldCheckRecord } = rules;
   eq(hasLocationFieldCheckRecord({ floorPlans: [{ verificationStatus: 'field_checked' }], spaces: [{ verificationStatus: 'field_checked' }], media: [{ mediaType: 'photo', verificationStatus: 'field_checked' }] }), false, 'floor plan / space / plain photo field check is not a location check');
   eq(hasLocationFieldCheckRecord({ media: [{ mediaType: 'roadview_capture', verificationStatus: 'document_verified' }] }), false, 'location media without field_checked does not count');

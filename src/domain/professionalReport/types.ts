@@ -184,7 +184,9 @@ export interface ProfessionalReportViewModel {
   documents: { items: ProfessionalReportDocument[]; count: number; verifiedCount: number };
   digitalTwin: { connected: boolean; count: number; readyCount: number };
   spatial?: ProfessionalReportSpatial;
-  verification: { items: Array<{ fieldKey: string; status: VerificationStatus; note: string; verifiedAt: string | null }>; counts: Record<VerificationStatus, number> };
+  verification: { items: Array<{ fieldKey: string; status: VerificationStatus; note: string; verifiedAt: string | null }>; counts: Record<VerificationStatus, number>;
+    /** Fields whose printed value comes from official data (2026-12-28). Absent in older Snapshots: no source is claimed. */
+    officialFields?: string[] };
   dataQuality: {
     counts: Record<ReportValueState, number>; missingFields: string[]; disconnectedFields: string[];
     requiredDocumentsMissing: DocumentType[]; reportReady: boolean;

@@ -166,9 +166,34 @@ export function hasFieldCheckRecord(spatial: { floorPlans?: FieldCheckRows; spac
   return [spatial.floorPlans, spatial.spaces, spatial.media].some((rows) => (rows ?? []).some((row) => row?.verificationStatus === 'field_checked'));
 }
 
-export function profileSourceLine(fieldChecked: boolean): string {
-  return fieldChecked ? '자료기준: 건축물대장·현장 확인' : '자료기준: 건축물대장';
+export function profileSourceLine(fieldChecked: boolean, basis: RegisterBasis = 'official'): string {
+  const field = fieldChecked ? '·현장 확인' : '';
+  if (basis === 'official') return `자료기준: 건축물대장${field}`;
+  if (basis === 'mixed') return `자료기준: 건축물대장·일부 입력값${field}`;
+  if (basis === 'input') return `자료기준: 입력값${field} · 계약 전 건축물대장 확인`;
+  return fieldChecked ? '자료기준: 현장 확인 · 계약 전 건축물대장 확인' : '계약 전 건축물대장 확인';
 }
+
+/*
+ * Register attribution (owner decision 2026-12-28): a page or card cites 건축물대장·토지이용계획 only for values confirmed
+ * from official data (verification.officialFields). 'official' keeps the MASTER wording; some typed-in values → 'mixed';
+ * only typed-in values → 'input'; nothing printed, or an older Snapshot without the list → 'none' (no source claimed).
+ */
+export type RegisterBasis = 'official' | 'mixed' | 'input' | 'none';
+export function registerBasis(officialFields: string[] | undefined, printed: Array<[key: string, value: unknown]>): RegisterBasis {
+  const keys = printed.filter(([, value]) => value !== null && value !== undefined && value !== '' && value !== false).map(([key]) => key);
+  if (!officialFields || !keys.length) return 'none';
+  const official = keys.filter((key) => officialFields.includes(key)).length;
+  return official === keys.length ? 'official' : official ? 'mixed' : 'input';
+}
+
+const pick = (official: string, mixed: string, input: string, none: string) => (basis: RegisterBasis) => ({ official, mixed, input, none })[basis];
+export const overviewSourceLine = pick('자료기준: 건축물대장·토지이용계획', '자료기준: 건축물대장·토지이용계획·일부 입력값', '자료기준: 입력값 · 계약 전 공적 자료 확인', '계약 전 공적 자료 확인');
+export const overviewBasisCopy = pick('건축물대장·토지이용계획 기준, 계약 전 재확인', '건축물대장·토지이용계획·일부 입력값 기준, 계약 전 재확인', '입력값 기준, 계약 전 공적 자료 확인', '계약 전 공적 자료 확인');
+export const useBasisTitle = pick('활용 판단 기준 (건축물대장)', '활용 판단 기준 (건축물대장·일부 입력값)', '활용 판단 기준 (입력값)', '활용 판단 기준');
+export const buildingSourceLine = pick('자료기준: 일반건축물대장', '자료기준: 일반건축물대장·일부 입력값', '자료기준: 입력값 · 계약 전 건축물대장 확인', '계약 전 건축물대장 확인');
+export const landUseCardMeta = pick('자료: 토지이용계획 · 계약 전 확인원 재발급', '자료: 토지이용계획·일부 입력값 · 계약 전 확인원 재발급', '입력값 · 계약 전 토지이용계획 확인', '계약 전 토지이용계획 확인');
+export const buildingCardMeta = pick('자료: 일반건축물대장 · 위반건축물 여부 확인', '자료: 일반건축물대장·일부 입력값 · 위반건축물 여부 확인', '입력값 · 계약 전 건축물대장·위반건축물 확인', '계약 전 건축물대장·위반건축물 확인');
 
 /*
  * Page 3 location source: only a field check of the surroundings counts, i.e. a field_checked spatial media item whose
