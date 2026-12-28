@@ -19,6 +19,7 @@ import type { Property } from '../../types';
 import { lines } from '../../utils/format';
 import { priceLayerCells, type AchievablePriceEstimate } from '../../domain/professionalReport/priceLayerView';
 import { DAON_ONE_PAGE_MASTER_TEMPLATE_ID, DAON_ONE_PAGE_MASTER_TEMPLATE_VERSION } from '../../domain/professionalReport/templateIds';
+import { isBlankText } from '../../domain/professionalReport/reportBlankFields';
 import { equalColumns } from '../../domain/professionalReport/reportLayoutFill';
 
 // Blank-value policy (owner decision 2026-10-30): a missing value is hidden, never printed as a '확인 필요' placeholder.
@@ -85,6 +86,8 @@ export function DaonOnePageMaster({ property: p, priceEstimate = null }: { prope
   const occupancySummary = shortOrFirstLine(p.shortOccupancyLabel, p.occupancyStatus);
   const roadSummary = shortOrFirstLine(p.shortRoadLabel, p.roadCondition);
   const roadAddress = roadCellAddress(p.address);
+  // Owner rule 2026-11-11: an empty box is not printed. Without station data the other two cells share the row.
+  const hasTransit = !isBlankText(p.nearbyStation) || !isBlankText(p.stationDistance);
   const highlightItems = [
     { text: roadSummary, icon: <LocationOnOutlined /> },
     { text: occupancySummary, icon: <GroupsOutlined /> },
@@ -185,9 +188,9 @@ export function DaonOnePageMaster({ property: p, priceEstimate = null }: { prope
         </div>
       </section>
 
-      <section className="d1-mini-grid">
+      <section className={`d1-mini-grid${hasTransit ? '' : ' d1-mini-grid-2'}`}>
         <article><b>ROAD ACCESS</b><div className="d1-road-diagram"><i/><span>본건</span></div>{roadAddress && <p>{roadAddress}</p>}{p.roadCondition && <small>{p.roadCondition}</small>}</article>
-        <article><b>TRANSIT</b><div className="d1-transit-diagram"><i/><i/></div>{p.nearbyStation && <p>{p.nearbyStation}</p>}{p.stationDistance && <small>{p.stationDistance}</small>}</article>
+        {hasTransit && <article><b>TRANSIT</b><div className="d1-transit-diagram"><i/><i/></div>{p.nearbyStation && <p>{p.nearbyStation}</p>}{p.stationDistance && <small>{p.stationDistance}</small>}</article>}
         <article><b>LIVING NETWORK</b><div className="d1-network"><span>주거</span><span>본건</span><span>상권</span></div>{first(p.locationAnalysis, '') && <p>{first(p.locationAnalysis, '')}</p>}</article>
       </section>
 
