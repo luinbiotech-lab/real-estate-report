@@ -41,6 +41,8 @@ const FIXTURES = [
   { key: 'long', title: '긴 문구(짧은 문구 없음) + 담당자 이름', short: false, broker: false, sparse: false, managerName: 'QA 담당자', reportPages: 9 },
   { key: 'sparse', title: '자료 적음(선택 쪽 생략)', short: false, broker: false, sparse: true, managerName: '', reportPages: 5 },
   { key: 'longaddr', title: '아주 긴 물건명·주소', short: false, broker: true, sparse: false, managerName: '', reportPages: 9, overrides: { name: LONG_NAME, address: LONG_ADDRESS, detailAddress: '' } },
+  // No station data: the 1P TRANSIT cell is not printed (owner decision 2026-12-28); every other fixture has a station and keeps three cells.
+  { key: 'nostation', title: '역 정보 없음(교통 칸 생략)', short: false, broker: false, sparse: true, managerName: '', reportPages: 5, overrides: { nearbyStation: ' ', stationDistance: '' } },
 ];
 
 // ---- tiny grayscale PNG / PGM helpers (no extra dependencies) ----
