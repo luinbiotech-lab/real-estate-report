@@ -215,7 +215,7 @@ export function acquisitionFallbackCopy(verified: boolean, decisionBasis: string
 /**
  * Short address of the 1P ROAD ACCESS cell: road name + building number, or 동 + lot number. Floor, building name and
  * bracketed notes such as "(숭인동)" are left out, so the cell never prints half of one. When neither pattern is found,
- * the last two parts are used as before. It is an address only; it says nothing about road access.
+ * the last two parts are used as before. "815번지 11호" (= 815-11) stays as written: 815 alone is another lot. It is an address only; it says nothing about road access.
  */
 export function roadCellAddress(address: string | null | undefined): string {
   let text = String(address ?? '');
@@ -223,6 +223,6 @@ export function roadCellAddress(address: string | null | undefined): string {
   text = text.replace(/[(（[].*$/, ' ').replace(/\s+/g, ' ').trim();
   const end = '(?:번지)?(?=$|[\\s,;]|외)';
   const road = new RegExp(`(?:^|\\s)(\\S*(?:로|길)(?: \\d+(?:-\\d+)?번?길)? (?:지하 ?)?\\d+(?:-\\d+)?)${end}`).exec(text);
-  const lot = new RegExp(`(?:^|\\s)((?:\\S*(?:로|동) \\d가|\\S*(?:동|리|\\d가)) (?:산 ?)?\\d+(?:-\\d+)?)${end}`).exec(text);
+  const lot = new RegExp(`(?:^|\\s)((?:\\S*(?:로|동) \\d가|\\S*(?:동|리|\\d가)) (?:산 ?)?\\d+(?:-\\d+|번지 ?\\d+호?)?)${end}`).exec(text);
   return road?.[1] ?? lot?.[1] ?? text.split(/[\s,]+/).filter(Boolean).slice(-2).join(' ');
 }
