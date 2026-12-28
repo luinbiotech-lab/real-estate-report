@@ -23,6 +23,14 @@ export function normalizeAddressForMatch(value: string | undefined | null) {
 
 export interface DiscoveryAddressLike { officialAddress?: string; roadAddress?: string; lotAddress?: string }
 
+/** The written address names the looked-up lot; words after it (building name, floor) are allowed: '난계로 233 BYC빌딩'. */
+export function isSameLotAddress(address: DiscoveryAddressLike | undefined | null, written: string | undefined | null): boolean {
+  if (!address) return false;
+  const targets = new Set([address.officialAddress, address.roadAddress, address.lotAddress].map(normalizeAddressForMatch).filter(Boolean));
+  const words = String(written ?? '').replace(/,/g, ' ').trim().split(/\s+/);
+  return words.some((_, index) => targets.has(normalizeAddressForMatch(words.slice(0, index + 1).join(' '))) && !/^[-~]/.test(words[index + 1] ?? ''));
+}
+
 export function findRegisteredMatches<T extends Pick<Property, 'id' | 'address'>>(address: DiscoveryAddressLike | undefined, rows: T[]): T[] {
   if (!address) return [];
   const targets = new Set([address.officialAddress, address.roadAddress, address.lotAddress].map(normalizeAddressForMatch).filter(Boolean));

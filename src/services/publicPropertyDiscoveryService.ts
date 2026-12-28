@@ -234,6 +234,8 @@ export const publicPropertyDiscoveryService = {
   async persist(propertyId: string, result: PropertyDiscoveryResult, current?: Partial<Property>) {
     if (!result.address) return;
     const now = result.collectedAt || new Date().toISOString();
+    // Which lot the register and land rows describe: they outlive a later lookup that returns no register.
+    const lookupAddress = { officialAddress: result.address.officialAddress, roadAddress: result.address.roadAddress, lotAddress: result.address.lotAddress };
     await propertyDataRoomRepository.saveDataSource({
       id: `public-address:${propertyId}`, propertyId, fieldKey: 'address', resourceType: 'address_resolution',
       sourceType: 'map_provider', sourceName: result.sources?.address || 'Kakao Local Address API',
@@ -248,7 +250,7 @@ export const publicPropertyDiscoveryService = {
         sourceDate: result.landProfile.standardYear ? `${result.landProfile.standardYear}-01-01` : undefined,
         verificationStatus: 'confirmed',
         metadata: {
-          landProfile: result.landProfile,
+          landProfile: result.landProfile, lookupAddress,
           explicitFields: ['officialLandPricePerSqm','officialLandPriceYear','landCategory','landUseSituation','landAreaSqm','landAreaPyeong','zoning','roadCondition'],
         },
         createdAt: now,
@@ -292,7 +294,7 @@ export const publicPropertyDiscoveryService = {
         sourceType: 'public_api', sourceName: result.sources?.building || '국토교통부 건축HUB 건축물대장정보',
         sourceReference: result.building.rawPk || result.address.lotAddress, collectedAt: now,
         verificationStatus: 'confirmed',
-        metadata: { building: titleOnlyBuilding(result.building), ...((result.buildingCandidates?.length ?? 0) > 1 ? { buildingTitles: result.buildingCandidates!.map(titleOnlyBuilding) } : {}), floors: result.floors || [], landUseZones: result.landUseZones || [], explicitFields: fieldList.filter((key) => !recapFields.includes(key)) }, createdAt: now,
+        metadata: { building: titleOnlyBuilding(result.building), lookupAddress, ...((result.buildingCandidates?.length ?? 0) > 1 ? { buildingTitles: result.buildingCandidates!.map(titleOnlyBuilding) } : {}), floors: result.floors || [], landUseZones: result.landUseZones || [], explicitFields: fieldList.filter((key) => !recapFields.includes(key)) }, createdAt: now,
       });
       if (result.building.recapTitle && recapFields.length) {
         await propertyDataRoomRepository.saveDataSource({

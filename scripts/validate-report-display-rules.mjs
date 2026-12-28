@@ -296,9 +296,10 @@ console.log('Report display rules (short labels, calculated coverage, device fit
 {
   const { officialReportFields } = await importTs('src/domain/propertyDataRoom/officialReportFields.ts');
   const { registerBasis, overviewSourceLine, overviewBasisCopy, useBasisTitle, buildingSourceLine, landUseCardMeta, buildingCardMeta, profileSourceLine } = rules;
-  const property = { id: 'p', landAreaSqm: 100, totalFloorAreaSqm: 266, zoning: '제2종일반주거지역', completionDate: '1990-01-02', buildingCoverageRate: 0, roadCondition: '북측 6m 도로' };
+  const address = '서울 종로구 숭인동 1-2';
+  const property = { id: 'p', address, landAreaSqm: 100, totalFloorAreaSqm: 266, zoning: '제2종일반주거지역', completionDate: '1990-01-02', buildingCoverageRate: 0, roadCondition: '북측 6m 도로' };
   const row = (over) => ({ id: 'r', propertyId: 'p', sourceType: 'public_api', verificationStatus: 'confirmed', createdAt: '2026-12-01', sourceReference: 'a', metadata: {}, ...over });
-  const register = row({ resourceType: 'building_register_title', metadata: { building: { landAreaSqm: 100, totalFloorAreaSqm: 266, completionDate: '19900102', buildingCoverageRate: 0 }, landUseZones: [{ name: '제2종일반주거지역' }] } });
+  const register = row({ resourceType: 'building_register_title', metadata: { lookupAddress: { lotAddress: address }, building: { landAreaSqm: 100, totalFloorAreaSqm: 266, completionDate: '19900102', buildingCoverageRate: 0 }, landUseZones: [{ name: '제2종일반주거지역' }] } });
   const kinds = (p, b) => officialReportFields({ ...property, ...p }, { dataSources: [], verifications: [], verificationCandidates: [], spaces: [], ...b });
   const run = (p = {}, b = {}) => Object.keys(kinds(p, b)).join(',');
   eq(run(), '', 'typed-in values with no Data Room source → nothing official');
@@ -319,16 +320,23 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   eq(run({}, { ...approved('official_document', '북측 6m 도로'), verificationCandidates: [] }), '', 'an approval that can no longer be compared is not used');
   eq(run({ totalFloorAreaPyeong: 100 }, { dataSources: [register] }).includes('totalFloorAreaPyeong'), false, 'a typed 평 that is not the register ㎡ converted is not official');
   eq(run({ totalFloorAreaPyeong: 80.46 }, { dataSources: [register] }).includes('totalFloorAreaPyeong'), true, '평 converted from the register ㎡ is official');
-  const titles = row({ resourceType: 'building_register_title', metadata: { building: { totalFloorAreaSqm: 266, structure: '벽돌구조' }, buildingTitles: [{ totalFloorAreaSqm: 266, structure: '벽돌구조' }, { totalFloorAreaSqm: 300, structure: '철근콘크리트구조' }] } });
+  const titles = row({ resourceType: 'building_register_title', metadata: { lookupAddress: { lotAddress: address }, building: { totalFloorAreaSqm: 266, structure: '벽돌구조' }, buildingTitles: [{ totalFloorAreaSqm: 266, structure: '벽돌구조' }, { totalFloorAreaSqm: 300, structure: '철근콘크리트구조' }] } });
   eq(run({ totalFloorAreaSqm: 300, structure: '철근콘크리트구조' }, { dataSources: [titles] }).includes('totalFloorAreaSqm,totalFloorAreaPyeong,structure'), true, 'the building the user chose on a multi-register lot counts');
   eq(run({ totalFloorAreaSqm: 300, structure: '벽돌구조', zoning: '' }, { dataSources: [titles] }).split(',').filter((key) => ['totalFloorAreaSqm', 'structure'].includes(key)).length, 1, 'values are never mixed from two register titles');
   eq(run({ totalFloorAreaSqm: 300, autoFillLog: { source: 'public_discovery', values: { totalFloorAreaSqm: 300 } } }, { dataSources: [register] }).includes('totalFloorAreaSqm'), false, 'a value left in the auto-fill log from another lot does not count');
+  const at = (written, extra = {}) => run({ address: written, ...extra }, { dataSources: [register] }).includes('totalFloorAreaSqm');
+  eq(at('서울특별시 종로구 숭인동 1-2 BYC 빌딩'), true, 'same lot written with 서울특별시 and a building name');
+  eq(at('서울 종로구 숭인동 1-20'), false, 'another lot number does not match by prefix');
+  eq(at('서울 종로구 숭인동 900-1'), false, 'a register row left from the previous address does not count');
+  const legacy = (when) => run({}, { dataSources: [{ ...register, collectedAt: 't1', metadata: { ...register.metadata, lookupAddress: undefined } }, row({ resourceType: 'address_resolution', sourceType: 'map_provider', collectedAt: when, metadata: { lotAddress: address } })] }).includes('totalFloorAreaSqm');
+  eq(legacy('t1'), true, 'an older row is tied to the lot by the address row of the same lookup');
+  eq(legacy('t2'), false, 'an older row from a different lookup does not count');
   const byDocument = (documentType, fieldKey, value) => kinds({ [fieldKey]: value }, { documents: [{ id: 'd', propertyId: 'p', documentType }], dataSources: [row({ fieldKey, sourceType: 'official_document', sourceReference: 'd', verificationStatus: 'verified', metadata: { verificationCandidateId: 'c' } })], verifications: [{ id: 'v', propertyId: 'p', fieldKey, status: 'verified' }], verificationCandidates: [{ id: 'c', propertyId: 'p', fieldKey, candidateValue: value }] })[fieldKey];
   eq(byDocument('land_register', 'landAreaSqm', 100), 'land_register', '대지면적 approved from 토지대장 names 토지대장');
   eq(byDocument('cadastral_map', 'landAreaSqm', 100), 'official_document', '지적도 is not called 건축물대장');
   eq(byDocument('building_register', 'totalFloorAreaSqm', 266), 'building', '건축물대장 document names 건축물대장');
   eq(profileSourceLine(false, registerBasis({ landAreaSqm: 'land_register' }, [['landAreaSqm', 100]])), '자료기준: 토지대장', 'printed document is the approving one');
-  const landRow = row({ resourceType: 'official_land_profile', metadata: { landProfile: { landCategory: '대', officialLandPricePerSqm: 9_000_000 } } });
+  const landRow = row({ resourceType: 'official_land_profile', metadata: { lookupAddress: { lotAddress: address }, landProfile: { landCategory: '대', officialLandPricePerSqm: 9_000_000 } } });
   const landOnly = kinds({ landCategory: '대', officialLandPricePerSqm: 9_000_000 }, { dataSources: [landRow] });
   eq(JSON.stringify(landOnly), JSON.stringify({ landCategory: 'land_profile', officialLandPricePerSqm: 'land_profile' }), 'land profile values keep their own document');
   // Printed wording for every page and card: MASTER wording only when each named document backs a value.
