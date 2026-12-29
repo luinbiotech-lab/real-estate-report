@@ -11,6 +11,9 @@
 // Usage:
 //   node scripts/rehearsal-report1.mjs [outDir] [--fixture tests/fixtures/report1-byc.json] [--port 4197] [--build]
 //                                      [--expect-7p 8]
+//   --discovery F  F = saved /api/property-discovery response. The app's own service fills the empty fields and stores the
+//                  Data Room source records (same path as the '조회하고 자동 입력' button), so sources print as in production.
+//                  Kakao station fields are not filled (not public data, storage under review).
 //   --build       run `npx vite build` first (also done automatically when dist/render.html is missing)
 //   --expect-7p N make the 7P page count a PASS/FAIL check (default: recorded only, v0.3 rehearsal had 8 pages)
 // Exit code 1 when any check FAILs. WARN / RECORD lines are printed for people to read and do not change the exit code.
@@ -27,9 +30,10 @@ import { waitForSeed } from './lib/report-qa-fixtures.mjs';
 const argv = process.argv.slice(2);
 const flag = (name) => argv.includes(name);
 const option = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback; };
-const positional = argv.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--fixture', '--port', '--expect-7p'].includes(argv[i - 1])));
+const positional = argv.filter((a, i) => !a.startsWith('--') && !(i > 0 && ['--fixture', '--port', '--expect-7p', '--discovery'].includes(argv[i - 1])));
 const OUT = path.resolve(positional[0] || process.env.REHEARSAL_OUT || path.join(os.tmpdir(), 'daon-rehearsal-report1'));
 const FIXTURE = path.resolve(option('--fixture', 'tests/fixtures/report1-byc.json'));
+const DISCOVERY = option('--discovery', '');
 const PORT = Number(option('--port', '4197'));
 const EXPECT_7P = option('--expect-7p', '') ? Number(option('--expect-7p', '')) : null;
 const RECORDED_7P = 8; // v0.3 rehearsal (with draft sentences C1–C11): cover + 6 detail pages + closing
@@ -103,7 +107,7 @@ async function inspectRender(page) {
 
 const fixture = JSON.parse(await readFile(FIXTURE, 'utf8'));
 const status = fixture?._meta?.status || '';
-if (!/SAMPLE\/REHEARSAL/.test(status)) { console.error(`fixture에 SAMPLE/REHEARSAL 표시가 없습니다: ${FIXTURE}`); process.exit(2); }
+if (!/SAMPLE\/REHEARSAL|DRAFT — not issued/.test(status)) { console.error(`fixture에 SAMPLE/REHEARSAL 또는 DRAFT 표시가 없습니다: ${FIXTURE}`); process.exit(2); }
 await mkdir(OUT, { recursive: true });
 console.log(`DA:ON 대표 1호 보고서 리허설 — ${status}\nfixture: ${path.relative(repoRoot, FIXTURE)} · out: ${OUT} · port ${PORT}`);
 const commit = (() => { try { return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { return ''; } })();
@@ -143,6 +147,23 @@ try {
     const db = await new Promise((res, rej) => { const r = indexedDB.open('real-estate-report'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
     try { await new Promise((res, rej) => { const tx = db.transaction('properties', 'readwrite'); tx.objectStore('properties').put(p); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); } finally { db.close(); }
   }, property);
+
+  if (DISCOVERY) {
+    const discovery = JSON.parse(await readFile(path.resolve(DISCOVERY), 'utf8'));
+    const applied = await page.evaluate(async ({ p, d }) => {
+      const { publicPropertyDiscoveryService: service } = await import('/src/services/publicPropertyDiscoveryService.ts');
+      const { patch, filled } = service.fillEmpty(p, d);
+      delete patch.nearbyStation; delete patch.stationDistance;
+      const next = { ...p, ...patch };
+      await service.persist(p.id, d, p);
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('real-estate-report'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+      try { await new Promise((res, rej) => { const tx = db.transaction('properties', 'readwrite'); tx.objectStore('properties').put(next); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); } finally { db.close(); }
+      return { patch, filled, property: next };
+    }, { p: property, d: discovery });
+    log.discovery = { collectedAt: discovery.collectedAt, filled: applied.filled, patch: applied.patch };
+    await writeFile(path.join(OUT, 'property-used.json'), JSON.stringify(applied.property, null, 1));
+    record('공공자료 자동 입력(기록)', 'RECORD', `${applied.filled.length}칸, 조회 ${discovery.collectedAt}`);
+  }
 
   async function savePdf(kind, url, readySelector) {
     current = kind;
