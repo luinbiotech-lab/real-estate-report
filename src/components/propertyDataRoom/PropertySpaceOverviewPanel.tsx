@@ -18,10 +18,11 @@ function formatArea(areaSqm?: number) {
   return `${areaSqm.toFixed(2)}㎡ · ${pyeong.toFixed(2)}평`;
 }
 
-export default function PropertySpaceOverviewPanel({ spaces, sources }: { spaces: PropertySpace[]; sources: PropertyDataSource[] }) {
-  const rows = [...spaces].sort((left, right) => floorRank(right.floor) - floorRank(left.floor));
+export default function PropertySpaceOverviewPanel({ spaces, sources, registerFloors = [] }: { spaces: PropertySpace[]; sources: PropertyDataSource[]; registerFloors?: PropertySpace[] }) {
+  const rows = [...spaces, ...registerFloors].sort((left, right) => floorRank(right.floor) - floorRank(left.floor));
   const sourceRows = sources.filter((source) => source.resourceType === 'property_space');
-  const sourceNames = [...new Set(sourceRows.map((source) => source.sourceReference || source.sourceName).filter(Boolean))];
+  const registerSource = registerFloors.length ? sources.find((source) => source.resourceType === 'building_register_title')?.sourceName : undefined;
+  const sourceNames = [...new Set([registerSource && `${registerSource} 층별개요`, ...sourceRows.map((source) => source.sourceReference || source.sourceName)].filter(Boolean))];
   const totalArea = rows.reduce((sum, row) => sum + (row.areaSqm || 0), 0);
   const distinctFloorCount = new Set(rows.map((row) => String(row.floor || '').trim().toUpperCase()).filter(Boolean)).size;
 

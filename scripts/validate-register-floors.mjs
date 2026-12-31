@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { importTs } from './lib/ts-module-loader.mjs';
 
 // 저장된 공공 건축물대장 층별개요 → 보고서 층별 면적표. 합계가 연면적과 맞고 같은 필지일 때만, 사람이 연결한 층이 없을 때만 쓴다.
-const { registerFloorRows, registerFloorLabel, publicRegisterFloors } = await importTs('src/domain/propertyDiscovery/registerFloors.ts');
+const { registerFloorRows, registerFloorLabel, publicRegisterFloors, registerFloorSpaces } = await importTs('src/domain/propertyDiscovery/registerFloors.ts');
 const { officialReportFields } = await importTs('src/domain/propertyDataRoom/officialReportFields.ts');
 let passed = 0;
 const check = (fn, label) => { fn(); passed += 1; console.log(`PASS ${label}`); };
@@ -28,6 +28,9 @@ check(() => assert.equal(publicRegisterFloors(property, bundle({ spaces: [{ id: 
 check(() => assert.equal(publicRegisterFloors(property, bundle({ dataSources: [source({ buildingTitles: [{}, {}] })] })), null), '한 필지에 건물이 둘 이상이면 쓰지 않는다');
 check(() => assert.equal(publicRegisterFloors(property, bundle({ dataSources: [source({}, { verificationStatus: 'imported' })] })), null), '확인되지 않은 기록은 쓰지 않는다');
 check(() => assert.equal(publicRegisterFloors(property, bundle({ dataSources: [source({}, { propertyId: 'q' })] })), null), '다른 매물의 기록은 쓰지 않는다');
+check(() => assert.equal(publicRegisterFloors(property, bundle({ dataSources: [source({ lookupAddress: undefined }), { ...source(), id: 'a', resourceType: 'address_resolution', metadata: lot }] })), null), '지번이 적히지 않은 옛 기록은 쓰지 않는다(다시 조회하면 나온다)');
+check(() => assert.deepEqual(registerFloorSpaces(property, bundle()).map((s) => [s.floor, s.verificationStatus]), [['B1', 'imported'], ['1F', 'imported'], ['2F', 'imported']]), '보고서가 말하는 층을 자료실에서도 모두 볼 수 있다');
+check(() => { assert.match(readFileSync('src/pages/PropertyDataRoomPage.tsx', 'utf8'), /<PropertySpaceOverviewPanel [^>]*registerFloors=\{registerFloorSpaces\(property, bundle\)\}/); assert.match(readFileSync('src/pages/PropertyHubPage.tsx', 'utf8'), /!publicRegisterFloors\(property, bundle\) && \{ label: '층별 데이터 미연결'/); }, '자료실 층별 표와 매물 화면 안내에 연결');
 const builder = readFileSync('src/services/reportEngine/reportDataBuilder.ts', 'utf8');
 check(() => assert.match(builder, /publicRegisterFloors\(property, bundle\)[\s\S]*const floorSpaces = registerFloors \? registerFloors\.rows[\s\S]*verificationStatus: 'imported' as const, sourceIds: \[registerFloors\.sourceId\][\s\S]*: connectedFloors;[\s\S]*floors: floorSpaces,/), "보고서 자료에 연결, 상태는 '가져온 값'");
 console.log(`PASS validate-register-floors ${passed}/${passed}`);

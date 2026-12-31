@@ -1,3 +1,4 @@
+import { publicRegisterFloors } from '../domain/propertyDiscovery/registerFloors';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AssessmentRounded, DescriptionRounded, GavelRounded, FactCheckRounded, ImageRounded, MapRounded, PaidRounded, RateReviewRounded, ThreeDRotationRounded } from '@mui/icons-material';
 import { Alert, Button, Chip, CircularProgress } from '@mui/material';
@@ -72,7 +73,7 @@ export default function PropertyHubPage({ section = 'summary' }: { section?: 'su
     reportRequiredBlanks.length > 0 && { label: `보고서 필수 빈칸 ${reportRequiredBlanks.length}개`, detail: `${reportRequiredBlanks.map((field) => field.label).join(' · ')} · 입력하기`, action: () => navigate(`/property/${property.id}/edit`) },
     !summary?.reportReady && { label: '문서 준비도', detail: documentReadiness, action: () => navigate(`/property/${id}?tab=documents`) },
     (summary?.verificationPending ?? 0) > 0 && { label: `검증 대기 ${summary?.verificationPending}건`, detail: '자료 검증에서 승인·반려', action: () => navigate(`/property/${id}?tab=verification`) },
-    !floors.length && { label: '층별 데이터 미연결', detail: '도면·층별에서 연결', action: () => navigate(`/property/${id}?tab=spatial`) },
+    !floors.length && !publicRegisterFloors(property, bundle) && { label: '층별 데이터 미연결', detail: '도면·층별에서 연결', action: () => navigate(`/property/${id}?tab=spatial`) },
   ].filter(Boolean) as Array<{ label: string; detail: string; action: () => void }>;
   const cards = [
     { label: '사진 · 미디어', detail: `${summary?.media ?? 0}개 미디어 · 내부사진 정책 적용`, icon: <ImageRounded />, action: () => navigate(`/property/${id}?tab=media`) },
