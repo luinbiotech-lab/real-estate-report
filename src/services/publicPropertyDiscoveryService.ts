@@ -1,5 +1,6 @@
 import type { Property } from '../types';
 import { discoveryFillEmpty, discoveryPatchFrom, recapPropertyFields, recapVerificationCandidates, titleOnlyBuilding } from '../domain/propertyDiscovery/discoveryPatch';
+import { planPublicFloorSpaces } from '../domain/propertyDiscovery/registerFloors';
 import { propertyDataRoomRepository } from '../repositories/propertyDataRoomRepository';
 import { ACHIEVABLE_PRICE_SOURCE_PREFIX, type AchievablePriceEstimate } from '../domain/professionalReport/priceLayerView';
 
@@ -304,6 +305,20 @@ export const publicPropertyDiscoveryService = {
           // A 총괄표제부 value is a register value pending human verification, never printed as a verified fact.
           verificationStatus: 'unverified',
           metadata: { recapTitle: result.building.recapTitle, needsHumanVerification: true, recapValues: Object.fromEntries(result.building.recapTitle.filledFields.map((key) => [key, (result.building as unknown as Record<string, unknown>)[key] ?? null])), fieldSources: result.building.fieldSources || {}, explicitFields: recapFields, semantics: 'register_recap_value_not_calculated' },
+          createdAt: now,
+        });
+      }
+      // 층별개요 rows feed the report floor table until a person connects a register document (2026-12-31, G1).
+      const floorPlan = planPublicFloorSpaces(propertyId, result, await propertyDataRoomRepository.getSpaces(propertyId), now);
+      for (const space of floorPlan.remove) await propertyDataRoomRepository.saveSpace({ ...space, deletedAt: now, updatedAt: now });
+      for (const { space, row } of floorPlan.save) {
+        await propertyDataRoomRepository.saveSpace(space);
+        await propertyDataRoomRepository.saveDataSource({
+          id: `source:${space.id}`, propertyId, fieldKey: `space:${space.id}`, resourceType: 'property_space',
+          sourceType: 'public_api', sourceName: `${result.sources?.building || '국토교통부 건축HUB 건축물대장정보'} 층별개요`,
+          sourceReference: String(result.building.rawPk || result.address.lotAddress), collectedAt: now,
+          verificationStatus: 'confirmed',
+          metadata: { spaceId: space.id, floor: row.floor, officialUse: row.officialUse, areaSqm: row.areaSqm, lookupAddress },
           createdAt: now,
         });
       }
