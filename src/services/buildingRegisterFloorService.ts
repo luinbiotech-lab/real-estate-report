@@ -1,4 +1,5 @@
 import type { PropertyDocument, PropertySpace, SpaceType, VerificationStatus } from '../domain/propertyDataRoom/types';
+import { PUBLIC_FLOOR_PREFIX, inferSpaceType } from '../domain/propertyDiscovery/registerFloors';
 import { propertyDataRoomRepository } from '../repositories/propertyDataRoomRepository';
 
 export interface OfficialBuildingFloorInput {
@@ -19,16 +20,6 @@ function floorLabel(raw: string) {
   const ground = value.match(/^(\d+)층$/);
   if (ground) return `${ground[1]}F`;
   return normalizedFloor(raw);
-}
-
-function inferSpaceType(officialUse: string): SpaceType {
-  if (/주택|주거|다가구|다세대|아파트/i.test(officialUse)) return 'residential';
-  if (/점포|근린생활|상가|판매|소매/i.test(officialUse)) return 'retail';
-  if (/사무|업무|오피스/i.test(officialUse)) return 'office';
-  if (/주차/i.test(officialUse)) return 'parking';
-  if (/창고/i.test(officialUse)) return 'storage';
-  if (/기계|전기실/i.test(officialUse)) return 'mechanical';
-  return 'other';
 }
 
 function sourceStatus(document: PropertyDocument): VerificationStatus {
@@ -183,6 +174,11 @@ export const buildingRegisterFloorService = {
         updatedAt: now,
       });
       saved.push(space);
+    }
+
+    // The reviewed document replaces the floor rows of the public lookup, so no floor is listed twice.
+    for (const space of existingSpaces.filter((item) => item.id.startsWith(PUBLIC_FLOOR_PREFIX))) {
+      await propertyDataRoomRepository.saveSpace({ ...space, deletedAt: now, updatedAt: now });
     }
 
     return saved;
