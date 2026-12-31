@@ -1,82 +1,61 @@
-import type { PropertySpace, SpaceType } from '../propertyDataRoom/types';
+import type { DataRoomBundle, PropertyDataSource } from '../propertyDataRoom/types';
+import { isSameLotAddress, type DiscoveryAddressLike } from '../propertyDetail/discoveryMatch';
 
 /**
- * Floor rows of the public register lookup (건축HUB 층별개요) → one row per floor for the Data Room floor table.
- * The rows are kept only when they add up to the register total floor area (within 1%), so a partial answer, an annex
- * building or a second building on the lot never becomes a floor table. 옥탑 is normally outside 연면적: it is used only
- * when the total needs it, otherwise it stays in the raw lookup record.
+ * Floor rows of the public register lookup (건축HUB 층별개요), read from the stored lookup record when a report is built.
+ * Nothing is copied into the floor/space records: those stay the rows a person, document or agent connected, and they
+ * always win. The rows are used only when they add up to the register total floor area (within 1%), so a partial answer,
+ * an annex or a second building never becomes a floor table. 옥탑 is normally outside 연면적: it is used only when the
+ * total needs it.
  */
-export interface RegisterFloorRow { floor: string; officialUse: string; areaSqm: number; spaceType: SpaceType }
+export interface RegisterFloorRow { floor: string; officialUse: string; areaSqm: number }
 interface LookupFloor { floorType?: string; floor?: string; areaSqm?: number; mainUse?: string }
-interface LookupResult {
-  building?: { totalFloorAreaSqm?: number; rawPk?: string | number } | null;
-  buildingCandidates?: unknown[]; floors?: LookupFloor[];
-}
 
-export const PUBLIC_FLOOR_PREFIX = 'public-floor:';
 const TOLERANCE = 0.01;
-
-export function registerFloorLabel(raw: string): string {
-  const value = raw.replace(/\s+/g, '');
-  if (value === '지층') return 'B1';
-  const basement = value.match(/^지하(?:(\d+)층?)?$/);
-  if (basement) return `B${basement[1] ?? 1}`;
-  const ground = value.match(/^(?:지상)?(\d+)층?$/);
-  return ground ? `${ground[1]}F` : value.toUpperCase();
-}
-
-export function inferSpaceType(officialUse: string): SpaceType {
-  if (/주택|주거|다가구|다세대|아파트/i.test(officialUse)) return 'residential';
-  if (/점포|근린생활|상가|판매|소매/i.test(officialUse)) return 'retail';
-  if (/사무|업무|오피스/i.test(officialUse)) return 'office';
-  if (/주차/i.test(officialUse)) return 'parking';
-  if (/창고/i.test(officialUse)) return 'storage';
-  if (/기계|전기실/i.test(officialUse)) return 'mechanical';
-  return 'other';
-}
-
-const round = (value: number) => Math.round(value * 100) / 100;
+const TRUSTED = new Set(['verified', 'confirmed']);
 const isRooftop = (row: LookupFloor) => /옥탑/.test(`${row.floorType ?? ''}${row.floor ?? ''}`);
 
-export function registerFloorRows(result: LookupResult): RegisterFloorRow[] {
-  const total = Number(result.building?.totalFloorAreaSqm);
-  if (!(total > 0) || (result.buildingCandidates?.length ?? 1) > 1) return [];
-  const rows = (result.floors ?? []).filter((row) => Number(row.areaSqm) > 0 && (row.floor ?? '').trim() && (row.mainUse ?? '').trim());
+export function registerFloorLabel(row: LookupFloor): string {
+  const value = String(row.floor ?? '').replace(/\s+/g, '');
+  if (isRooftop(row)) return '옥탑';
+  const below = /지하/.test(row.floorType ?? '') || /^(지하|지층|지\d|B\d)/i.test(value);
+  const number = value.match(/^(?:지하|지상|지|B)?(\d+)(?:층|F)?$/i)?.[1];
+  if (below) return number || !value || /^(지하|지층|지하층)$/.test(value) ? `B${Number(number ?? 1)}` : `지하 ${value}`;
+  return number ? `${Number(number)}F` : value;
+}
+
+export function registerFloorRows(totalFloorAreaSqm: unknown, floors: LookupFloor[]): RegisterFloorRow[] {
+  const total = Number(totalFloorAreaSqm);
+  const rows = floors.filter((row) => Number(row.areaSqm) > 0);
+  if (!(total > 0) || !rows.length || rows.some((row) => !String(row.floor ?? '').trim() && !/지하|옥탑/.test(row.floorType ?? ''))) return [];
   const fits = (list: LookupFloor[]) => list.length > 0 && Math.abs(list.reduce((sum, row) => sum + Number(row.areaSqm), 0) - total) <= total * TOLERANCE;
   const main = rows.filter((row) => !isRooftop(row));
   const used = fits(main) ? main : fits(rows) ? rows : [];
   const byFloor = new Map<string, { uses: Set<string>; areaSqm: number }>();
   for (const row of used) {
-    const floor = registerFloorLabel(row.floor!);
+    const floor = registerFloorLabel(row);
     const entry = byFloor.get(floor) ?? { uses: new Set<string>(), areaSqm: 0 };
-    entry.uses.add(row.mainUse!.trim());
+    entry.uses.add(String(row.mainUse ?? '').trim() || '용도 미기재');
     entry.areaSqm += Number(row.areaSqm);
     byFloor.set(floor, entry);
   }
-  return [...byFloor].map(([floor, { uses, areaSqm }]) => {
-    const officialUse = [...uses].join(' + ');
-    return { floor, officialUse, areaSqm: round(areaSqm), spaceType: inferSpaceType(officialUse) };
-  });
+  return [...byFloor].map(([floor, { uses, areaSqm }]) => ({ floor, officialUse: [...uses].join(' + '), areaSqm: Math.round(areaSqm * 100) / 100 }));
 }
 
-/**
- * What a lookup changes in the stored floor rows. Rows from a document, a person or an agent always win: public rows are
- * then removed, never mixed in. A lookup that returned no floor rows for the same building keeps the earlier ones.
- */
-export function planPublicFloorSpaces(propertyId: string, result: LookupResult, existing: PropertySpace[], now: string): { save: Array<{ space: PropertySpace; row: RegisterFloorRow }>; remove: PropertySpace[] } {
-  if (!result.building) return { save: [], remove: [] };
-  const mine = existing.filter((space) => space.id.startsWith(PUBLIC_FLOOR_PREFIX));
-  if (existing.some((space) => space.floor && !space.id.startsWith(PUBLIC_FLOOR_PREFIX))) return { save: [], remove: mine };
-  const scope = `${PUBLIC_FLOOR_PREFIX}${propertyId}:${result.building.rawPk || 'lot'}:`;
-  const save = registerFloorRows(result).map((row) => {
-    const id = `${scope}${row.floor}`;
-    return { row, space: {
-      id, propertyId, name: row.officialUse, spaceType: row.spaceType, floor: row.floor, areaSqm: row.areaSqm,
-      sourceType: 'manual' as const, verificationStatus: 'imported' as const,
-      createdAt: mine.find((space) => space.id === id)?.createdAt ?? now, updatedAt: now,
-    } };
-  });
-  const kept = new Set(save.map(({ space }) => space.id));
-  const noAnswer = !(result.floors ?? []).length;
-  return { save, remove: mine.filter((space) => !kept.has(space.id) && !(noAnswer && space.id.startsWith(scope))) };
+/** The lot a stored lookup row describes. Rows saved before 2026-12-28 carry no lot; the address row of the same lookup names it. */
+export function lookupLot(row: PropertyDataSource, sources: PropertyDataSource[]): DiscoveryAddressLike | null {
+  const addressRow = sources.find((item) => item.resourceType === 'address_resolution');
+  return (row.metadata?.lookupAddress ?? (addressRow?.collectedAt === row.collectedAt ? addressRow.metadata : null)) as DiscoveryAddressLike | null;
+}
+
+/** Register floors for the lot the property is written at, or null when a connected floor row exists or the record does not qualify. */
+export function publicRegisterFloors(property: { id: string; address?: string }, bundle: Pick<DataRoomBundle, 'dataSources'> & Partial<Pick<DataRoomBundle, 'spaces'>>): { sourceId: string; rows: RegisterFloorRow[] } | null {
+  if ((bundle.spaces ?? []).some((space) => space.floor)) return null;
+  const sources = bundle.dataSources.filter((row) => row.propertyId === property.id);
+  const row = sources.find((item) => item.resourceType === 'building_register_title' && item.sourceType === 'public_api'
+    && TRUSTED.has(item.verificationStatus) && isSameLotAddress(lookupLot(item, sources), property.address));
+  const { building, buildingTitles, floors } = (row?.metadata ?? {}) as { building?: { totalFloorAreaSqm?: number }; buildingTitles?: unknown[]; floors?: LookupFloor[] };
+  if (!row || (buildingTitles?.length ?? 0) > 1 || !Array.isArray(floors)) return null;
+  const rows = registerFloorRows(building?.totalFloorAreaSqm, floors);
+  return rows.length ? { sourceId: row.id, rows } : null;
 }
