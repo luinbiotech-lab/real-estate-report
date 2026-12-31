@@ -1,4 +1,4 @@
-import type { DataRoomBundle, PropertyDataSource } from '../propertyDataRoom/types';
+import type { DataRoomBundle, PropertySpace } from '../propertyDataRoom/types';
 import { isSameLotAddress, type DiscoveryAddressLike } from '../propertyDetail/discoveryMatch';
 
 /**
@@ -42,20 +42,25 @@ export function registerFloorRows(totalFloorAreaSqm: unknown, floors: LookupFloo
   return [...byFloor].map(([floor, { uses, areaSqm }]) => ({ floor, officialUse: [...uses].join(' + '), areaSqm: Math.round(areaSqm * 100) / 100 }));
 }
 
-/** The lot a stored lookup row describes. Rows saved before 2026-12-28 carry no lot; the address row of the same lookup names it. */
-export function lookupLot(row: PropertyDataSource, sources: PropertyDataSource[]): DiscoveryAddressLike | null {
-  const addressRow = sources.find((item) => item.resourceType === 'address_resolution');
-  return (row.metadata?.lookupAddress ?? (addressRow?.collectedAt === row.collectedAt ? addressRow.metadata : null)) as DiscoveryAddressLike | null;
-}
-
 /** Register floors for the lot the property is written at, or null when a connected floor row exists or the record does not qualify. */
 export function publicRegisterFloors(property: { id: string; address?: string }, bundle: Pick<DataRoomBundle, 'dataSources'> & Partial<Pick<DataRoomBundle, 'spaces'>>): { sourceId: string; rows: RegisterFloorRow[] } | null {
   if ((bundle.spaces ?? []).some((space) => space.floor)) return null;
   const sources = bundle.dataSources.filter((row) => row.propertyId === property.id);
+  // The lot must be written on the record itself: records without it also cannot tell whether the lot held several buildings.
   const row = sources.find((item) => item.resourceType === 'building_register_title' && item.sourceType === 'public_api'
-    && TRUSTED.has(item.verificationStatus) && isSameLotAddress(lookupLot(item, sources), property.address));
+    && TRUSTED.has(item.verificationStatus) && isSameLotAddress(item.metadata?.lookupAddress as DiscoveryAddressLike | undefined, property.address));
   const { building, buildingTitles, floors } = (row?.metadata ?? {}) as { building?: { totalFloorAreaSqm?: number }; buildingTitles?: unknown[]; floors?: LookupFloor[] };
   if (!row || (buildingTitles?.length ?? 0) > 1 || !Array.isArray(floors)) return null;
   const rows = registerFloorRows(building?.totalFloorAreaSqm, floors);
   return rows.length ? { sourceId: row.id, rows } : null;
+}
+
+/** The same floors as display rows for the Data Room, so every floor the report counts can be opened there. Never saved. */
+export function registerFloorSpaces(property: { id: string; address?: string }, bundle: Parameters<typeof publicRegisterFloors>[1]): PropertySpace[] {
+  const found = publicRegisterFloors(property, bundle);
+  const at = bundle.dataSources.find((row) => row.id === found?.sourceId)?.collectedAt ?? '';
+  return (found?.rows ?? []).map((row) => ({
+    id: `register-floor:${row.floor}`, propertyId: property.id, name: row.officialUse, spaceType: 'other', floor: row.floor, areaSqm: row.areaSqm,
+    sourceType: 'manual', verificationStatus: 'imported', createdAt: at, updatedAt: at,
+  }));
 }
