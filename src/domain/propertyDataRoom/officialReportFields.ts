@@ -11,6 +11,7 @@
 import type { Property } from '../../types';
 import { discoveryPatchFrom } from '../propertyDiscovery/discoveryPatch';
 import { isSameLotAddress, type DiscoveryAddressLike } from '../propertyDetail/discoveryMatch';
+import { publicRegisterFloors } from '../propertyDiscovery/registerFloors';
 import { isOfficialSource, officialFieldKeys } from './officialEvidence';
 import type { DataRoomBundle, DocumentType, PropertyDataSource } from './types';
 
@@ -97,6 +98,6 @@ export function officialReportFields(property: Property, bundle: Pick<DataRoomBu
     && isOfficialSource(row) && TRUSTED.has(row.verificationStatus)
     && (blank(row.metadata?.areaSqm) || same('areaSqm', row.metadata.areaSqm, space.areaSqm))
     && (blank(row.metadata?.officialUse) || same('officialUse', row.metadata.officialUse, space.name)));
-  if (floors.length && floors.every(floorSource)) official.floors = 'building';
+  if (floors.length ? floors.every(floorSource) : publicRegisterFloors(property, bundle)) official.floors = 'building';
   return official;
 }

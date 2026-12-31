@@ -1,3 +1,4 @@
+import { publicRegisterFloors } from '../../domain/propertyDiscovery/registerFloors';
 import { summarizeLeases } from '../../domain/lease/leaseRoll';
 import { findPriceEstimate } from '../../domain/professionalReport/priceLayerView';
 import type { DataRoomBundle, DocumentType, VerificationStatus } from '../../domain/propertyDataRoom/types';
@@ -154,7 +155,9 @@ export function buildProfessionalReportViewModel(property: Property, inputBundle
       }),
     ),
   };
-  const floorSpaces = [...(bundle.spaces ?? [])]
+  // No connected floor row: use the register lookup's own floor rows (same lot, sum = 연면적), marked as imported.
+  const registerFloors = publicRegisterFloors(property, bundle);
+  const connectedFloors = [...(bundle.spaces ?? [])]
     .filter((space) => space.floor)
     .sort((left, right) => floorSortKey(right.floor) - floorSortKey(left.floor) || left.name.localeCompare(right.name, 'ko'))
     .map((space) => {
@@ -175,6 +178,12 @@ export function buildProfessionalReportViewModel(property: Property, inputBundle
         sourceIds,
       };
     });
+  const floorSpaces = registerFloors ? registerFloors.rows
+    .map((row) => ({
+      id: `register-floor:${row.floor}`, floor: row.floor, name: row.officialUse, spaceType: 'other' as const, areaSqm: row.areaSqm,
+      use: row.officialUse, currentCondition: '', verificationStatus: 'imported' as const, sourceIds: [registerFloors.sourceId],
+    }))
+    .sort((left, right) => floorSortKey(right.floor) - floorSortKey(left.floor)) : connectedFloors;
   // 12/22: a new property starts every area at 0, so 0 means "not entered" and must not print as '건축면적 0평'.
   const area = (fieldKey: 'totalFloorAreaSqm' | 'totalFloorAreaPyeong' | 'buildingAreaPyeong', unit: '평' | '㎡') => {
     const raw = property[fieldKey] as number | undefined;

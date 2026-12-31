@@ -13,6 +13,7 @@ import LocationPanel from '../components/propertyScreen/LocationPanel';
 import ComparableTransactionPanel from '../components/propertyDataRoom/ComparableTransactionPanel';
 import DocumentExtractionPanel from '../components/propertyDataRoom/DocumentExtractionPanel';
 import MediaClassificationPanel from '../components/propertyDataRoom/MediaClassificationPanel';
+import { registerFloorSpaces } from '../domain/propertyDiscovery/registerFloors';
 import PropertySpaceOverviewPanel from '../components/propertyDataRoom/PropertySpaceOverviewPanel';
 import SpatialDataRoomPanel from '../components/propertyDataRoom/SpatialDataRoomPanel';
 import { DOCUMENT_TYPE_LABELS, SOURCE_TYPE_LABELS, VERIFICATION_LABELS } from '../domain/propertyDataRoom/labels';
@@ -372,7 +373,7 @@ function Overview({ property, bundle, missing, counts, onTab }: { property: Prop
     <details className="data-room-fold" open={missing.length > 0}><summary>자료 준비 현황 {missing.length ? <VerificationBadge status="missing" /> : null}</summary>{missing.length ? <><p className="readiness-copy">보고서의 근거자료 완성도를 높이려면 아래 자료를 확인해 주세요.</p><div className="missing-list">{missing.map((type) => <span key={type}>{DOCUMENT_TYPE_LABELS[type]} <VerificationBadge status="missing" /></span>)}</div><Button onClick={() => onTab('documents')}>문서 등록하기</Button></> : <Alert severity="success">필수 공적자료가 모두 등록되어 있습니다.</Alert>}</details>
     <details className="data-room-fold"><summary>출처와 검증 <small>{bundle.dataSources.length}개 출처 · {bundle.verifications.length}개 검증 기록</small></summary>{bundle.dataSources.length || bundle.verifications.length ? <p>{bundle.dataSources.length}개 출처 · {bundle.verifications.length}개 필드 검증 기록</p> : <EmptyState title="검증 이력이 없습니다." detail="공식자료와 데이터 출처가 연결되면 이곳에서 신뢰도를 확인할 수 있습니다." />}</details>
     <details className="data-room-fold"><summary>물건 기본정보</summary><div className="section-heading-row"><div /><VerificationBadge status="confirmed" /></div><dl>{overview.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></details>
-    <details className="data-room-fold"><summary>층별 공간</summary><PropertySpaceOverviewPanel spaces={bundle.spaces ?? []} sources={bundle.dataSources} /></details>
+    <details className="data-room-fold"><summary>층별 공간</summary><PropertySpaceOverviewPanel spaces={bundle.spaces ?? []} sources={bundle.dataSources} registerFloors={registerFloorSpaces(property, bundle)} /></details>
     <details className="data-room-fold"><summary>비교거래 요약</summary><ComparableTransactionOverviewPanel sources={bundle.dataSources} onOpenMarket={() => onTab('market')} /></details>
   </div>;
 }
