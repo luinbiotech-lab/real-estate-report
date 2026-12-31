@@ -35,7 +35,7 @@ export default function PropertySpaceOverviewPanel({ spaces, sources, registerFl
     {!rows.length ? <Alert severity="info" sx={{ m: 2 }}>연결된 층별 공간정보가 없습니다. 건축물대장 추출 또는 공간자료 검토 후 이 영역에 층별 구성이 표시됩니다.</Alert> : <div style={{ padding: 14 }}>
       <div style={{ display: 'grid', gridTemplateColumns: '30px minmax(0,1.2fr) minmax(58px,1fr) 76px', gap: 6, padding: '7px 10px', color: '#667085', fontSize: 11, fontWeight: 700 }}><span>층</span><span>공부상 용도 / 공간명</span><span>면적</span><span>검증상태</span></div>
       {rows.map((space) => <div key={space.id} style={{ display: 'grid', gridTemplateColumns: '30px minmax(0,1.2fr) minmax(58px,1fr) 76px', gap: 6, padding: '11px 10px', borderTop: '1px solid #edf0f4', alignItems: 'center' }}>
-        <strong style={{ wordBreak: 'keep-all' }}>{space.floor || '층 미확인'}</strong>
+        <strong style={{ wordBreak: 'keep-all', ...(space.floor && space.floor.length < 4 ? {} : { fontSize: 10 }) }}>{space.floor || '층 미확인'}</strong>
         <div><strong style={{ fontSize: 13 }}>{space.name}</strong>{space.currentCondition && <small style={{ display: 'block', marginTop: 3, color: '#667085' }}>현장상태: {space.currentCondition}</small>}</div>
         <span style={{ fontSize: 13 }}>{formatArea(space.areaSqm).split(' · ').map((part) => <span key={part} style={{ display: 'inline-block', whiteSpace: 'nowrap', marginRight: 8 }}>{part}</span>)}</span>
         <Chip size="small" sx={{ '& .MuiChip-label': { px: '5px', fontSize: 11.5 } }} color={space.verificationStatus === 'verified' || space.verificationStatus === 'confirmed' ? 'success' : space.verificationStatus === 'imported' ? 'info' : 'warning'} variant="outlined" label={VERIFICATION_LABELS[space.verificationStatus]} />
