@@ -26,7 +26,7 @@ check(() => { const moved = { ...property, address: '서울 강남구 역삼동 
 check(() => { const b = bundle({ spaces: [{ id: 's', propertyId: 'p', floor: '1F', name: '카페', areaSqm: 50 }] }); assert.equal(publicRegisterFloors(property, b), null); assert.equal(kinds(property, b), undefined); }, '사람이 연결한 층이 있으면 그것만 쓴다');
 check(() => assert.equal(publicRegisterFloors(property, bundle({ spaces: [{ id: 's', propertyId: 'p', name: '회의실' }] })).rows.length, 3), '층이 없는 공간 기록은 막지 않는다');
 check(() => assert.equal(publicRegisterFloors(property, bundle({ dataSources: [source({ buildingTitles: [{}, {}] })] })), null), '한 필지에 건물이 둘 이상이면 쓰지 않는다');
-check(() => assert.equal(publicRegisterFloors(property, bundle({ dataSources: [source({}, { verificationStatus: 'imported' })] })), null), '확인되지 않은 기록은 쓰지 않는다');
+check(() => assert.equal(publicRegisterFloors(property, bundle({ dataSources: [source({}, { verificationStatus: 'unverified' })] })), null), '확인되지 않은 기록은 쓰지 않는다');
 check(() => assert.equal(publicRegisterFloors(property, bundle({ dataSources: [source({}, { propertyId: 'q' })] })), null), '다른 매물의 기록은 쓰지 않는다');
 check(() => assert.equal(publicRegisterFloors(property, bundle({ dataSources: [source({ lookupAddress: undefined }), { ...source(), id: 'a', resourceType: 'address_resolution', metadata: lot }] })), null), '지번이 적히지 않은 옛 기록은 쓰지 않는다(다시 조회하면 나온다)');
 check(() => assert.deepEqual(registerFloorSpaces(property, bundle()).map((s) => [s.floor, s.verificationStatus]), [['B1', 'imported'], ['1F', 'imported'], ['2F', 'imported']]), '보고서가 말하는 층을 자료실에서도 모두 볼 수 있다');

@@ -305,6 +305,7 @@ const INVENTORY = {
   'src/domain/propertyDataRoom/officialReportFields.ts': [3, 'read'], // 저장된 공공자료 값과 현재 값을 비교만(쓰기 없음)
   'src/domain/propertyDetail/locationSummary.ts': [8, 'read'],
   'src/domain/propertyDiscovery/discoveryPatch.ts': [3, 'write'],
+  'src/domain/propertyDiscovery/lookupProvenance.ts': [2, 'read'], // 조회가 준 칸만 골라 현재 값과 비교(쓰기 없음)
   'src/pages/ExcelImport.tsx': [4, 'read'],
   'src/pages/PropertyDiscoveryPage.tsx': [9, 'write'],
   'src/pages/PropertyForm.tsx': [2, 'write'],
