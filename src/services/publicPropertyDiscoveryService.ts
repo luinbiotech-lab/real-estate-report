@@ -1,7 +1,7 @@
 import type { Property } from '../types';
 import { discoveryFillEmpty, discoveryPatchFrom, recapPropertyFields, recapVerificationCandidates, titleOnlyBuilding } from '../domain/propertyDiscovery/discoveryPatch';
 import { propertyDataRoomRepository } from '../repositories/propertyDataRoomRepository';
-import { addressValues, explainedFields, landProfileValues, registerValues, supersededLookup } from '../domain/propertyDiscovery/lookupProvenance';
+import { addressValues, explainedFields, landProfileValues, registerValues, sameValue, stationValues, supersededLookup } from '../domain/propertyDiscovery/lookupProvenance';
 import type { PropertyDataSource } from '../domain/propertyDataRoom/types';
 import { ACHIEVABLE_PRICE_SOURCE_PREFIX, type AchievablePriceEstimate } from '../domain/professionalReport/priceLayerView';
 
@@ -262,18 +262,20 @@ export const publicPropertyDiscoveryService = {
     }
     if (result.nearestStation?.name) {
       // Kakao map POI + straight-line distance: an observation, never a confirmed fact (walking time not measured).
-      await propertyDataRoomRepository.saveDataSource({
-        id: `nearest-station:${propertyId}`, propertyId, fieldKey: 'nearbyStation', resourceType: 'nearest_station_observation',
+      const stationFields = explainedFields(stationValues(result.nearestStation), current);
+      await saveLookup({
+        id: `nearest-station:${propertyId}`, propertyId, fieldKey: stationFields.includes('nearbyStation') ? 'nearbyStation' : undefined, resourceType: 'nearest_station_observation',
         sourceType: 'map_provider', sourceName: result.nearestStation.basis || 'Kakao Local 지하철역(SW8)',
         sourceReference: result.address.lotAddress || result.address.officialAddress, collectedAt: now,
         verificationStatus: 'imported',
-        metadata: { nearestStation: result.nearestStation, explicitFields: ['nearbyStation','stationDistance'], distanceSemantics: 'straight_line_from_parcel_point' },
+        metadata: { nearestStation: result.nearestStation, explicitFields: stationFields, distanceSemantics: 'straight_line_from_parcel_point' },
         createdAt: now,
       });
     }
     if (result.landProfile?.estimatedOfficialLandValue) {
-      await propertyDataRoomRepository.saveDataSource({
-        id: `official-land-value-calculation:${propertyId}`, propertyId, fieldKey: 'estimatedOfficialLandValue',
+      const landValueFields = explainedFields({ estimatedOfficialLandValue: result.landProfile.estimatedOfficialLandValue }, current);
+      await saveLookup({
+        id: `official-land-value-calculation:${propertyId}`, propertyId, fieldKey: landValueFields.length ? 'estimatedOfficialLandValue' : undefined,
         resourceType: 'official_land_value_calculation', sourceType: 'calculated',
         sourceName: '개별공시지가 × 공개 토지면적 계산',
         sourceReference: result.landProfile.pnu || result.address.lotAddress, collectedAt: now,
@@ -284,7 +286,7 @@ export const publicPropertyDiscoveryService = {
           officialLandPricePerSqm: result.landProfile.officialLandPricePerSqm,
           landAreaSqm: result.landProfile.landAreaSqm,
           estimatedOfficialLandValue: result.landProfile.estimatedOfficialLandValue,
-          explicitFields: ['estimatedOfficialLandValue'],
+          explicitFields: landValueFields,
           semantics: 'derived_value_not_appraisal_or_market_value',
         },
         createdAt: now,
@@ -298,7 +300,7 @@ export const publicPropertyDiscoveryService = {
         sourceType: 'public_api', sourceName: result.sources?.building || '국토교통부 건축HUB 건축물대장정보',
         sourceReference: result.building.rawPk || result.address.lotAddress, collectedAt: now,
         verificationStatus: 'imported',
-        metadata: { building: titleOnlyBuilding(result.building), lookupAddress, ...((result.buildingCandidates?.length ?? 0) > 1 ? { buildingTitles: result.buildingCandidates!.map(titleOnlyBuilding) } : {}), floors: result.floors || [], landUseZones: result.landUseZones || [], explicitFields: explainedFields(registerValues(result), current).filter((key) => !recapFields.includes(key)) }, createdAt: now,
+        metadata: { building: titleOnlyBuilding(result.building), lookupAddress, ...((result.buildingCandidates?.length ?? 0) > 1 ? { buildingTitles: result.buildingCandidates!.map(titleOnlyBuilding) } : {}), floors: result.floors || [], landUseZones: result.landUseZones || [], explicitFields: explainedFields(registerValues({ ...result, titles: result.buildingCandidates }), current).filter((key) => !recapFields.includes(key)) }, createdAt: now,
       });
       if (result.building.recapTitle && recapFields.length) {
         await propertyDataRoomRepository.saveDataSource({
@@ -307,7 +309,7 @@ export const publicPropertyDiscoveryService = {
           sourceReference: String(result.building.recapTitle.rawPk || result.address.lotAddress), collectedAt: now,
           // A 총괄표제부 value is a register value pending human verification, never printed as a verified fact.
           verificationStatus: 'unverified',
-          metadata: { recapTitle: result.building.recapTitle, needsHumanVerification: true, recapValues: Object.fromEntries(result.building.recapTitle.filledFields.map((key) => [key, (result.building as unknown as Record<string, unknown>)[key] ?? null])), fieldSources: result.building.fieldSources || {}, explicitFields: recapFields, semantics: 'register_recap_value_not_calculated' },
+          metadata: { recapTitle: result.building.recapTitle, needsHumanVerification: true, recapValues: Object.fromEntries(result.building.recapTitle.filledFields.map((key) => [key, (result.building as unknown as Record<string, unknown>)[key] ?? null])), fieldSources: result.building.fieldSources || {}, explicitFields: recapFields.filter((key) => !current || sameValue(key, (current as Record<string, unknown>)[key], (result.building as unknown as Record<string, unknown>)[key === 'parkingSpaces' ? 'parkingOfficial' : key])), semantics: 'register_recap_value_not_calculated' },
           createdAt: now,
         });
       }

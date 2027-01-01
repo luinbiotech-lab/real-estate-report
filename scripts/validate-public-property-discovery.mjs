@@ -573,7 +573,7 @@ console.log('PASS residential sale/jeonse/monthly complex comparison (Issue #37 
 
   // Service: the recap values carry their own Data Room source, and 토지대장 면적 (VWorld) keeps precedence for 대지면적.
   if (!service.includes("id: `building-register-recap:${propertyId}`") || !service.includes("resourceType: 'building_register_recap_title'")) throw new Error('총괄표제부 값은 별도 출처(building-register-recap)로 저장해야 합니다');
-  if (!service.includes('explicitFields: explainedFields(registerValues(result), current).filter((key) => !recapFields.includes(key))')) throw new Error('총괄표제부가 채운 칸은 표제부 출처에서 빼야 합니다');
+  if (!service.includes('explicitFields: explainedFields(registerValues({ ...result, titles: result.buildingCandidates }), current).filter((key) => !recapFields.includes(key))')) throw new Error('총괄표제부가 채운 칸은 표제부 출처에서 빼야 합니다');
   // Re-review (2026-12-24): 총괄표제부 values never reach Property automatically — patchFrom/fillEmpty use the 표제부's own
   // values only; each recap value is a pending verification candidate that only a human approval copies into Property.
   {
