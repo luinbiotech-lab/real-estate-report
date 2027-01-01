@@ -1,6 +1,8 @@
 import type { Property } from '../types';
 import { discoveryFillEmpty, discoveryPatchFrom, recapPropertyFields, recapVerificationCandidates, titleOnlyBuilding } from '../domain/propertyDiscovery/discoveryPatch';
 import { propertyDataRoomRepository } from '../repositories/propertyDataRoomRepository';
+import { addressValues, explainedFields, landProfileValues, registerValues, supersededLookup } from '../domain/propertyDiscovery/lookupProvenance';
+import type { PropertyDataSource } from '../domain/propertyDataRoom/types';
 import { ACHIEVABLE_PRICE_SOURCE_PREFIX, type AchievablePriceEstimate } from '../domain/professionalReport/priceLayerView';
 
 export interface DiscoveredAddress {
@@ -135,13 +137,6 @@ export interface PropertyDiscoveryResult {
   sources?: Record<string,string>; collectedAt?: string;
 }
 
-const fieldList = [
-  'address','buildingName','latitude','longitude','landAreaSqm','landAreaPyeong','buildingAreaPyeong',
-  'totalFloorAreaSqm','totalFloorAreaPyeong','buildingCoverageRate','floorAreaRatio','structure','mainUse',
-  'groundFloors','basementFloors','completionDate','parkingOfficial','parkingSpaces','elevator',
-  'officialLandPricePerSqm','estimatedOfficialLandValue','officialLandPriceYear','landCategory','landUseSituation','zoning'
-];
-
 export { recapPropertyFields, recapVerificationCandidates, titleOnlyBuilding };
 
 export const publicPropertyDiscoveryService = {
@@ -236,22 +231,31 @@ export const publicPropertyDiscoveryService = {
     const now = result.collectedAt || new Date().toISOString();
     // Which lot the register and land rows describe: they outlive a later lookup that returns no register.
     const lookupAddress = { query: result.address.query, officialAddress: result.address.officialAddress, roadAddress: result.address.roadAddress, lotAddress: result.address.lotAddress };
-    await propertyDataRoomRepository.saveDataSource({
-      id: `public-address:${propertyId}`, propertyId, fieldKey: 'address', resourceType: 'address_resolution',
+    // An automatic lookup is '외부자료' (imported); only a person's approval makes a value confirmed. Each row names just the
+    // fields it returned and the Property still holds; a replaced lookup that explains a value in use is kept (lookupProvenance).
+    const stored = new Map((await propertyDataRoomRepository.getDataSources(propertyId)).map((row) => [row.id, row]));
+    const saveLookup = async (row: PropertyDataSource) => {
+      const earlier = supersededLookup(stored.get(row.id), row, current);
+      if (earlier) await propertyDataRoomRepository.saveDataSource(earlier);
+      await propertyDataRoomRepository.saveDataSource(row);
+    };
+    const addressFields = explainedFields(addressValues(result.address), current);
+    await saveLookup({
+      id: `public-address:${propertyId}`, propertyId, fieldKey: addressFields.includes('address') ? 'address' : undefined, resourceType: 'address_resolution',
       sourceType: 'map_provider', sourceName: result.sources?.address || 'Kakao Local Address API',
       sourceReference: result.address.lotAddress || result.address.officialAddress, collectedAt: now,
-      verificationStatus: 'confirmed', metadata: { ...result.address, explicitFields: ['address','latitude','longitude'] }, createdAt: now,
+      verificationStatus: 'imported', metadata: { ...result.address, explicitFields: addressFields }, createdAt: now,
     });
     if (result.landProfile) {
-      await propertyDataRoomRepository.saveDataSource({
+      await saveLookup({
         id: `official-land-profile:${propertyId}`, propertyId, resourceType: 'official_land_profile',
         sourceType: 'public_api', sourceName: result.sources?.landProfile || '국토교통부 VWorld NED 토지정보',
         sourceReference: result.landProfile.pnu || result.address.lotAddress, collectedAt: now,
         sourceDate: result.landProfile.standardYear ? `${result.landProfile.standardYear}-01-01` : undefined,
-        verificationStatus: 'confirmed',
+        verificationStatus: 'imported',
         metadata: {
           landProfile: result.landProfile, lookupAddress,
-          explicitFields: ['officialLandPricePerSqm','officialLandPriceYear','landCategory','landUseSituation','landAreaSqm','landAreaPyeong','zoning','roadCondition'],
+          explicitFields: explainedFields(landProfileValues(result.landProfile), current),
         },
         createdAt: now,
       });
@@ -289,12 +293,12 @@ export const publicPropertyDiscoveryService = {
     if (result.building) {
       // Fields that 총괄표제부 filled are attributed to their own source, not to the 표제부 (2026-12-24, G1).
       const recapFields = recapPropertyFields(result);
-      await propertyDataRoomRepository.saveDataSource({
+      await saveLookup({
         id: `building-register:${propertyId}`, propertyId, resourceType: 'building_register_title',
         sourceType: 'public_api', sourceName: result.sources?.building || '국토교통부 건축HUB 건축물대장정보',
         sourceReference: result.building.rawPk || result.address.lotAddress, collectedAt: now,
-        verificationStatus: 'confirmed',
-        metadata: { building: titleOnlyBuilding(result.building), lookupAddress, ...((result.buildingCandidates?.length ?? 0) > 1 ? { buildingTitles: result.buildingCandidates!.map(titleOnlyBuilding) } : {}), floors: result.floors || [], landUseZones: result.landUseZones || [], explicitFields: fieldList.filter((key) => !recapFields.includes(key)) }, createdAt: now,
+        verificationStatus: 'imported',
+        metadata: { building: titleOnlyBuilding(result.building), lookupAddress, ...((result.buildingCandidates?.length ?? 0) > 1 ? { buildingTitles: result.buildingCandidates!.map(titleOnlyBuilding) } : {}), floors: result.floors || [], landUseZones: result.landUseZones || [], explicitFields: explainedFields(registerValues(result), current).filter((key) => !recapFields.includes(key)) }, createdAt: now,
       });
       if (result.building.recapTitle && recapFields.length) {
         await propertyDataRoomRepository.saveDataSource({

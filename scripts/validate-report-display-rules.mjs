@@ -305,7 +305,8 @@ console.log('Report display rules (short labels, calculated coverage, device fit
   eq(run(), '', 'typed-in values with no Data Room source → nothing official');
   eq(run({}, { dataSources: [register] }), 'landAreaSqm,landAreaPyeong,totalFloorAreaSqm,totalFloorAreaPyeong,zoning,completionDate,buildingCoverageRate:unrecorded,floorAreaRatio:unrecorded', 'public lookup values that still match are official; register blank ratio may say 미기재');
   eq(run({ totalFloorAreaSqm: 300 }, { dataSources: [register] }).includes('totalFloorAreaSqm'), false, 'a value changed by hand after the lookup is no longer official');
-  eq(run({}, { dataSources: [{ ...register, verificationStatus: 'imported' }] }), '', 'unconfirmed row is not official');
+  eq(run({}, { dataSources: [{ ...register, verificationStatus: 'unverified' }] }), '', 'unconfirmed row is not official');
+  eq(run({}, { dataSources: [{ ...register, verificationStatus: 'imported' }] }), run({}, { dataSources: [register] }), 'an automatic register lookup (imported) still cites the register for equal values');
   eq(run({}, { dataSources: [{ ...register, propertyId: 'other' }] }), '', 'another property\'s source never counts');
   eq(run({}, { dataSources: [{ ...register, resourceType: 'building_register_recap_title' }] }), '', '총괄표제부 fill-in needs a person\'s approval');
   const approved = (sourceType, candidateValue) => ({ dataSources: [row({ fieldKey: 'roadCondition', sourceType, verificationStatus: 'verified', metadata: { verificationCandidateId: 'c' } })], verifications: [{ id: 'v', propertyId: 'p', fieldKey: 'roadCondition', status: 'verified' }], verificationCandidates: [{ id: 'c', propertyId: 'p', fieldKey: 'roadCondition', candidateValue }] });

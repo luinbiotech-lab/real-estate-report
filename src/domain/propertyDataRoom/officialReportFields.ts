@@ -11,6 +11,7 @@
 import type { Property } from '../../types';
 import { discoveryPatchFrom } from '../propertyDiscovery/discoveryPatch';
 import { isSameLotAddress, type DiscoveryAddressLike } from '../propertyDetail/discoveryMatch';
+import { LOOKUP_STATUSES } from '../propertyDiscovery/lookupProvenance';
 import { publicRegisterFloors } from '../propertyDiscovery/registerFloors';
 import { isOfficialSource, officialFieldKeys } from './officialEvidence';
 import type { DataRoomBundle, DocumentType, PropertyDataSource } from './types';
@@ -52,7 +53,7 @@ export function officialReportFields(property: Property, bundle: Pick<DataRoomBu
   // returns no register. Rows saved before 2026-12-28 carry no lot, so the address row of the same lookup names it.
   const addressRow = sources.find((row) => row.resourceType === 'address_resolution');
   const lotOf = (row: PropertyDataSource) => (row.metadata?.lookupAddress ?? (addressRow?.collectedAt === row.collectedAt ? addressRow.metadata : null)) as DiscoveryAddressLike | null;
-  const rowOf = (resourceType: string) => sources.find((row) => row.resourceType === resourceType && row.sourceType === 'public_api' && TRUSTED.has(row.verificationStatus) && isSameLotAddress(lotOf(row), property.address));
+  const rowOf = (resourceType: string) => sources.find((row) => row.resourceType === resourceType && row.sourceType === 'public_api' && LOOKUP_STATUSES.has(row.verificationStatus) && isSameLotAddress(lotOf(row), property.address));
   const register = rowOf('building_register_title')?.metadata ?? {};
   const landProfile = rowOf('official_land_profile')?.metadata?.landProfile;
   const lookup = (parts: Record<string, unknown>) => discoveryPatchFrom({ address: {}, ...parts } as unknown as DiscoveryInput) as unknown as Record<string, unknown>;

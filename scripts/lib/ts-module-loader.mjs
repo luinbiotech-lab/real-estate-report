@@ -16,7 +16,8 @@ function loadTypeScript() {
 const ts = loadTypeScript();
 
 // Transpile a TS module and its relative TS imports into a temp dir so plain Node can import it (no tsx needed in CI).
-export async function importTs(entry) {
+// `stubs` maps a source path to replacement JS, e.g. an in-memory repository for a service test.
+export async function importTs(entry, stubs = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'daon-nav-'));
   const seen = new Map();
   const emit = (path) => {
@@ -24,7 +25,8 @@ export async function importTs(entry) {
     if (seen.has(abs)) return seen.get(abs);
     const target = join(dir, relative(process.cwd(), abs).replace(/\.tsx?$/, '.mjs'));
     seen.set(abs, target);
-    let code = ts.transpileModule(readFileSync(abs, 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
+    const stub = stubs[relative(process.cwd(), abs).split(sep).join('/')];
+    let code = stub ?? ts.transpileModule(readFileSync(abs, 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
     code = code.replace(/from\s+['"](\.{1,2}\/[^'"]+)['"]/g, (_, spec) => {
       const base = resolve(dirname(abs), spec);
       const source = [base + '.ts', base + '.tsx', join(base, 'index.ts')].find((candidate) => existsSync(candidate));

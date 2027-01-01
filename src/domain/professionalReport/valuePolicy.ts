@@ -1,4 +1,5 @@
 import type { PropertyDataSource, PropertyVerification, VerificationStatus } from '../propertyDataRoom/types';
+import { SUPERSEDED_LOOKUP } from '../propertyDiscovery/lookupProvenance';
 import type { ReportValue, ReportValueState } from './types';
 
 export const REPORT_VALUE_LABELS: Record<ReportValueState, string> = {
@@ -25,11 +26,14 @@ const toState = (status?: VerificationStatus, calculated?: boolean): ReportValue
 
 function contextFor(fieldKey: string, verifications: PropertyVerification[], sources: PropertyDataSource[]) {
   const verification = [...verifications].reverse().find((item) => item.fieldKey === fieldKey);
-  const relatedSources = sources.filter((item) => {
+  const matched = sources.filter((item) => {
     if (item.fieldKey === fieldKey || item.resourceType === fieldKey) return true;
     const explicitFields = item.metadata?.explicitFields;
     return Array.isArray(explicitFields) && explicitFields.some((value) => String(value) === fieldKey);
   });
+  // A replaced lookup stands in only while no other row explains the value.
+  const currentSources = matched.filter((item) => item.resourceType !== SUPERSEDED_LOOKUP);
+  const relatedSources = currentSources.length ? currentSources : matched;
   const sourceStatus = relatedSources.at(-1)?.verificationStatus;
   return { verificationStatus: verification?.status ?? sourceStatus, sourceIds: relatedSources.map((item) => item.id) };
 }

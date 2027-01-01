@@ -1,4 +1,5 @@
 import type { DataRoomBundle, PropertySpace } from '../propertyDataRoom/types';
+import { LOOKUP_STATUSES } from './lookupProvenance';
 import { isSameLotAddress, type DiscoveryAddressLike } from '../propertyDetail/discoveryMatch';
 
 /**
@@ -12,7 +13,6 @@ export interface RegisterFloorRow { floor: string; officialUse: string; areaSqm:
 interface LookupFloor { floorType?: string; floor?: string; areaSqm?: number; mainUse?: string }
 
 const TOLERANCE = 0.01;
-const TRUSTED = new Set(['verified', 'confirmed']);
 const isRooftop = (row: LookupFloor) => /옥탑/.test(`${row.floorType ?? ''}${row.floor ?? ''}`);
 
 export function registerFloorLabel(row: LookupFloor): string {
@@ -48,7 +48,7 @@ export function publicRegisterFloors(property: { id: string; address?: string },
   const sources = bundle.dataSources.filter((row) => row.propertyId === property.id);
   // The lot must be written on the record itself: records without it also cannot tell whether the lot held several buildings.
   const row = sources.find((item) => item.resourceType === 'building_register_title' && item.sourceType === 'public_api'
-    && TRUSTED.has(item.verificationStatus) && isSameLotAddress(item.metadata?.lookupAddress as DiscoveryAddressLike | undefined, property.address));
+    && LOOKUP_STATUSES.has(item.verificationStatus) && isSameLotAddress(item.metadata?.lookupAddress as DiscoveryAddressLike | undefined, property.address));
   const { building, buildingTitles, floors } = (row?.metadata ?? {}) as { building?: { totalFloorAreaSqm?: number }; buildingTitles?: unknown[]; floors?: LookupFloor[] };
   if (!row || (buildingTitles?.length ?? 0) > 1 || !Array.isArray(floors)) return null;
   const rows = registerFloorRows(building?.totalFloorAreaSqm, floors);
